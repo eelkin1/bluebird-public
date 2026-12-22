@@ -5,8 +5,8 @@ Team argues that they are wrong, and a Chief writes the briefing. A Python packa
 cite. The agents argue in physical terms ("the clouds hold in, so the low is 3°F warmer") and code turns that into odds.
 
 This is the public copy of a private project that one person uses every day. It holds the code, the agents'
-instructions, the settings and most of the tests. It leaves out that person's records (questions, plans, travel, past
-briefings), data that belongs to others, and the build history. Names, places, dates and ids that pointed at the owner
+instructions, the settings and most of the tests, plus one table of daily snow chances. It leaves out that person's records
+(questions, plans, travel, past briefings), data that belongs to others, and the build history. Names, places, dates and ids that pointed at the owner
 are swapped for examples, so you will meet an "Owner" who travels to "East Sampleton".
 
 ## How a question becomes a forecast
@@ -32,6 +32,7 @@ are swapped for examples, so you will meet an "Owner" who travels to "East Sampl
 | `config/` | Places, models, thresholds, limits. Values live here, not in code |
 | `app/` | The app page (`app/src/` builds `app/page.html`) and the Home Screen widget |
 | `ops/` | Hooks and policies that limit what an agent may do, and the steps each scheduled run follows |
+| `records/` | Daily snow chances at four airports since December 2026, and what happened |
 | `schemas/` | The shape of a forecaster's memo |
 
 ## Try the tests
@@ -54,7 +55,7 @@ Several hundred tests are skipped here because they replay recorded days that ar
 - Forecast data comes from NOAA/NWS, ECMWF open data, Environment and Climate Change Canada, the Iowa Environmental
   Mesonet, Open-Meteo.com (CC BY 4.0) and Google DeepMind's WeatherNext 3 (experimental). Each has its own terms.
 - Free to use, change and share under the [MIT licence](LICENSE), as long as you keep its copyright notice. The licence
-  covers this project's own code and text. Weather data and weather service text, in `data/` and in the tests, stay under
-  their sources' terms.
+  covers this project's own code and text. Weather data and weather service text, in `data/`, `records/` and the tests, stay
+  under their sources' terms.
 
 This copy is made by a script from the private repository. Changes made here directly are overwritten.
