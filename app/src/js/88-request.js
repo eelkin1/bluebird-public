@@ -42,7 +42,8 @@ function requestDocPut(req, extra) {
   if (!state.db || BB_PREVIEW) return;
   const doc = Object.assign({ request_id: req.id, text: req.text, mode: req.mode, action: req.action, door: req.door,
     sent_utc: req.sent_utc, deadline_utc: deadlineOf(req), status: "sent",
-    device: window.matchMedia("(min-width: 900px)").matches ? "desktop" : "phone" }, req.target ? { target: req.target } : {}, extra || {});
+    device: window.matchMedia("(min-width: 900px)").matches ? "desktop" : "phone" }, req.target ? { target: req.target } : {}, req.change_id ? { change_id: req.change_id } : {}, req.fact_id ? { fact_id: req.fact_id } : {},
+    req.chat ? { chat: req.chat } : {}, extra || {});
   Promise.resolve().then(() => state.db.collection("requests").doc(req.id).set(doc)).catch(() => {});
 }
 function requestSaveInstant(turn) {
@@ -69,35 +70,76 @@ function pendingPut(entry) { const list = pendingAll().filter((x) => x.req.id !=
 
 /** Requests to show: reply cards first, then this device's pending ones that have no card yet. */
 function requestRows() {
-  const replies = model.replies();
+  const replies = model.replies(), docs = new Map(requestDocs().map((d) => [d.request_id, d])), pend = new Map(pendingAll().map((p) => [p.req.id, p.req]));
+  // what was sent, from the shared document or this device: a retry sends all of it again, not just the words
+  const asSent = (id) => docs.get(id) || pend.get(id) || {};
   const seen = new Set(replies.map((r) => str(r.request_id)));
   const rows = replies.map((r) => ({ id: str(r.request_id), text: str(r.request_text), mode: str(r.mode), action: str(r.action),
     status: str(r.status) || "received", at: str(r.received_utc || r.card.issued_utc), eta: str(r.eta_utc), steps: arr(r.steps),
     links: arr(r.links), error: str(r.error), answer: str(r.answer_md), undo: r.undo || null, confirm: r.confirm || null,
+    change_id: str(r.change_id) || str(asSent(str(r.request_id)).change_id), fact_id: str(r.fact_id) || str(asSent(str(r.request_id)).fact_id),
+    sent: str(asSent(str(r.request_id)).sent_utc) || str(r.sent_utc) || str(r.received_utc), done: str(r.done_utc),
     target: r.target || null, case: str(r.case), reply: r }));
   const now = nowDate().getTime();
   // C1-8: past its deadline with no reply: it didn't come back (the reply card would have closed it)
-  const late = (r, deadline) => { if (requestOpen(r) && deadline && Date.parse(deadline) < now) { r.status = "overdue"; r.error = r.error || DIDNT_COME_BACK; } return r; };
+  const late = (r, deadline) => { if (requestOpen(r) && deadline && Date.parse(deadline) < now) { r.status = "overdue"; r.bad = deadline; r.error = r.error || DIDNT_COME_BACK; } return r; };
   for (const r of rows) {
     const d = requestDocs().find((x) => x.request_id === r.id);
     // the same rule as the watchdog's push (bb/requestwatch.py overdue): a briefing the team is on (working, with its
-    // case) is never "didn't come back" (the sweep finishes it); a later ETA moves the deadline.
-    if (d && !(r.status === "working" && r.case)) late(r, str(r.eta) && Date.parse(r.eta) > Date.parse(d.deadline_utc) ? r.eta : str(d.deadline_utc));
+    // case) has team_grace_hours more (the sweep finishes it well inside that); a later ETA moves the deadline.
+    if (!d) continue;
+    const due = str(r.eta) && Date.parse(r.eta) > Date.parse(d.deadline_utc) ? r.eta : str(d.deadline_utc);
+    late(r, r.status === "working" && r.case ? iso(new Date(Date.parse(due) + Number(REQ_FACTS.team_grace_hours || 6) * 3600e3)) : due);
   }
   for (const d of requestDocs()) {
     if (seen.has(d.request_id)) continue;
     seen.add(d.request_id);
     rows.push(late({ id: d.request_id, text: str(d.text), mode: str(d.mode), action: str(d.action) || "ask", status: "sent", at: str(d.sent_utc),
-      eta: "", steps: [], links: [], error: "", answer: "", undo: null, confirm: null, target: d.target || null, case: "", doc: true }, str(d.deadline_utc)));
+      eta: "", steps: [], links: [], error: "", answer: "", undo: null, confirm: null, change_id: str(d.change_id), fact_id: str(d.fact_id), sent: str(d.sent_utc), done: "", target: d.target || null, case: "", doc: true }, str(d.deadline_utc)));
   }
   for (const p of pendingAll()) {
     if (seen.has(p.req.id)) continue;
     rows.push(late({ id: p.req.id, text: p.req.text, mode: p.req.mode, action: p.req.action, status: p.status, at: p.req.sent_utc,
-      eta: "", steps: [], links: [], error: p.error || "", answer: "", undo: null, confirm: null, target: p.req.target || null, case: "", local: true },
+      eta: "", steps: [], links: [], error: p.error || "", answer: "", undo: null, confirm: null, change_id: str(p.req.change_id), fact_id: str(p.req.fact_id), sent: p.req.sent_utc, done: "", target: p.req.target || null, case: "", local: true },
       p.status === "failed" ? "" : deadlineOf(p.req)));
   }
   return rows.sort((a, b) => b.at.localeCompare(a.at));
 }
+const REQUEST_ROW_HOURS = 6;      // how long one that went wrong stays on screen, from when it did
+function requestBad(r) { return r.status === "failed" || r.status === "overdue"; }
+function askKey(r) {
+  let m = PLACE_REQ.exec(r.text);
+  if (m) return "place:" + str(m[3]).split(",")[0].trim().toLowerCase();
+  m = PLAN_ASK_REQ.exec(r.text);
+  if (m) return "plan:" + m[3];
+  if (WHERE_REQ.test(r.text)) return "where";
+  return r.action + ":" + str(r.text).trim().replace(/\s+/g, " ").toLowerCase();
+}
+function sameAsk(a, b) {
+  if (askKey(a) !== askKey(b)) return false;
+  return !(a.action === b.action && ((a.change_id && b.change_id && a.change_id !== b.change_id) || (a.fact_id && b.fact_id && a.fact_id !== b.fact_id)));
+}
+function requestsShown() {
+  const all = requestRows(), cut = nowDate().getTime() - REQUEST_ROW_HOURS * 3600e3, cleared = seenState().marks;
+  const newer = (x, r) => x !== r && x.sent > r.sent && sameAsk(x, r);
+  return all.filter((r) => {
+    if (requestOpen(r)) return !all.some((x) => newer(x, r) && !requestBad(x) && x.mode === r.mode);
+    if (!requestBad(r) || !(Date.parse(r.bad || r.done || r.at) > cut) || cleared["cleared:" + r.id]) return false;
+    return !all.some((x) => newer(x, r) || (x !== r && x.status === "done" && x.done > r.sent && sameAsk(x, r)));
+  });
+}
+/** Send a request again exactly as it was (its change, its case, its conversation), with a new id. The conversation follows. */
+function retryRequest(r, o) {
+  const p = pendingAll().find((x) => x.req.id === r.id), d = requestDocs().find((x) => x.request_id === r.id), was = obj(p ? p.req : d);
+  const req = makeRequest({ text: str(was.text) || r.text, mode: r.mode, action: r.action, target: was.target || r.target, change_id: r.change_id, fact_id: r.fact_id });
+  if (r.mode === "chat") req.mode = "chat";
+  if (was.chat) req.chat = was.chat;
+  const th = teamThread(), turns = th.turns.filter((t) => t.req === r.id);
+  for (const t of turns) t.req = req.id;
+  if (turns.length) teamSave();
+  return sendRequest(Object.assign({ req, sentText: "Sent again." }, o || {}));
+}
+
 const PLACE_REQ = /^(Undo: )?(Stop watching this place|Watch this place again|Watch this place, no dates): (.+?)(?: \((place-[a-z0-9-]+)\))?$/;
 function placeTaps() {
   const sent = new Map(requestDocs().map((d) => [d.request_id, str(d.sent_utc)]).concat(pendingAll().map((p) => [p.req.id, p.req.sent_utc])));
@@ -110,7 +152,29 @@ function placeTaps() {
 }
 function sameTown(a, b) { const t = (x) => str(x).split(",")[0].trim().toLowerCase(); return !!t(a) && t(a) === t(b); }
 /** The Stop watching button and its Undo: the page has already shown the result, so no strip and no second toast. */
-function isPlaceTap(text) { return /^(Stop watching this place|Watch this place again): .+ \(place-[a-z0-9-]+\)$/.test(str(text)); }
+function isPlaceTap(text) { return /^(Stop watching this place|Watch this place again): .+ \(place-[a-z0-9-]+\)$/.test(str(text)) || PLAN_ASK_REQ.test(str(text)) || /^Hour by hour chart: /.test(str(text))
+  || /^(I'm here now: .+ \(where [a-z0-9-]+\)|Follow my calendar again)$/.test(str(text)); }
+
+const PLAN_ASK_REQ = /^(Yes, add|No, skip|Ask me again about|Remove|Drop|Put|Change the time of) this plan(?: back)?: (.+) \(plan ([a-z]{2}-[a-z0-9-]+)\)(?: to (\S+Z)\/(\S+Z))?$/;
+const PLAN_SAY = { "Yes, add": "yes", "No, skip": "no", "Ask me again about": "ask", Remove: "remove", Drop: "remove", Put: "restore", "Change the time of": "change" };
+function planTaps() {
+  const sent = new Map(requestDocs().map((d) => [d.request_id, str(d.sent_utc)]).concat(pendingAll().map((p) => [p.req.id, p.req.sent_utc])));
+  const staged = new Map(model.replies().filter((r) => r.plan_change && r.confirm).map((r) => [str(r.confirm.change_id), r.plan_change]));
+  const out = new Map();
+  for (const r of requestRows()) {
+    if (r.status === "failed" || r.status === "overdue") continue;
+    const at = sent.get(r.id) || r.at, m = PLAN_ASK_REQ.exec(r.text), pc = r.action === "confirm" ? staged.get(r.change_id) : null;
+    const t = m ? { id: m[3], title: m[2], say: PLAN_SAY[m[1]], start: m[4] || "", end: m[5] || "" }
+      : pc ? { id: str(pc.id) || r.change_id, title: str(pc.title), say: { remove: "remove", change: "change", add: "yes" }[pc.action], start: str(pc.start), end: str(pc.end), type: str(pc.type), full: true } : null;
+    const add = !t && requestOpen(r) && /^Add this plan: (?:.* \[([^\]]+)\]|(.+))$/.exec(r.text);
+    if (add) {
+      const [place, when] = (add[1] || add[2]).split("; ");
+      out.set("p-" + r.id, { id: "p-" + r.id, say: "yes", type: "plan", title: place + (when && !/^want: /.test(when) ? ", " + when : ""), start: "", end: "", at, open: true });
+    }
+    if (t && (!out.has(t.id) || out.get(t.id).at < at)) out.set(t.id, Object.assign(t, { at, open: requestOpen(r) }));
+  }
+  return out;
+}
 function requestOpen(r) { return ["sending", "sent", "received", "working"].includes(r.status); }
 
 const DIDNT_COME_BACK = "This one didn't come back. Try again.";
@@ -203,7 +267,8 @@ function replyActions(r) {
   for (const [key, action, cls] of [["confirm", "confirm", "button.btn.primary.small-btn"], ["undo", "undo", "button.btn.small-btn"]]) {
     const a = obj(r[key]), ch = str(a.change_id);
     if (!ch) continue;
-    const done = sent.includes(action + ":" + ch);
+    const last = requestRows().filter((x) => x.action === action && x.change_id === ch).sort((x, y) => y.sent.localeCompare(x.sent))[0];
+    const done = last ? !requestBad(last) : sent.includes(action + ":" + ch);
     out.push(h(cls, { type: "button", "data-act": action, disabled: done ? "" : null,
       onclick: (e) => {
         store.set("bb-acted", ((store.get("bb-acted") || "") + " " + action + ":" + ch).slice(-600));
@@ -220,18 +285,19 @@ function requestRow(r) {
   const row = h("div.req-row", { "data-req": r.id },
     h("span.dot." + tone + (requestOpen(r) ? ".pulse" : "")),
     h("div.req-body",
-      h("div.req-text", r.text.replace(/ \(place-[a-z0-9-]+\)$/, "") || (r.action === "undo" ? "Undo" : r.action)),
+      h("div.req-text", r.text.replace(/ \((place-|plan |where )[a-z0-9-]+\)( to \S+)?$/, "") || (r.action === "undo" ? "Undo" : r.action)),
       h("div.req-meta", requestStatusLine(r))));
   const tail = h("div.req-tail");
   const reply = r.reply && typeof r.reply === "object" ? r.reply : null;
-  if (reply && !requestOpen(r) && (r.answer || reply.debate)) tail.append(h("button.chip", { type: "button", "data-act": "read", onclick: () => openAnswer(reply) }, "Read answer"));
+  if (reply && !requestOpen(r) && !(r.error && r.answer === r.error) && (r.answer || reply.debate)) tail.append(h("button.chip", { type: "button", "data-act": "read", onclick: () => openAnswer(reply) }, "Read answer"));
   const onScreen = String(location.hash || "").toLowerCase();
   for (const l of r.links.slice(0, 2)) {
     const href = linkHash(l);
     if (!href || href.toLowerCase() === onScreen) continue;
     tail.append(h("a.chip", { href }, l.tab === "briefings" ? "Open briefing" : "Open"));
   }
-  if (r.status === "failed" || r.status === "overdue") tail.append(h("button.chip", { type: "button", onclick: () => sendRequest({ text: r.text, mode: r.mode, action: r.action, target: r.target }) }, "Try again"));
+  if (requestBad(r)) tail.append(h("button.chip", { type: "button", "data-act": "retry", onclick: () => retryRequest(r) }, "Try again"),
+    h("button.chip", { type: "button", "data-act": "clear", onclick: () => { markSeen(["cleared:" + r.id]); render(false); } }, "Clear"));
   if (!requestOpen(r)) tail.append(...replyActions(r));
   if (tail.childNodes.length) row.append(tail);
   if ((r.status === "failed" || r.status === "overdue") && r.error) row.append(h("p.req-err", r.error));
@@ -239,7 +305,7 @@ function requestRow(r) {
 }
 
 function workStrip() {
-  const open = requestRows().filter((r) => requestOpen(r) && !isPlaceTap(r.text));
+  const open = requestsShown().filter((r) => requestOpen(r) && !isPlaceTap(r.text));
   if (!open.length) return null;
   const r = open[0];
   const step = arr(r.steps).length ? str(arr(r.steps)[arr(r.steps).length - 1].text) : "";

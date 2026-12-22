@@ -29,7 +29,7 @@ from zoneinfo import ZoneInfo
 from bb import backtest, cards, config, runmeta
 
 ROOT = Path("ledger")
-KINDS = ("prediction", "twc_forecast", "outcome_phys", "outcome_call", "outcome_event")
+KINDS = ("prediction", "twc_forecast", "outcome_phys", "outcome_call", "outcome_check", "outcome_event", "vote")
 CHECKPOINTS = ("s", "by_2am")
 
 
@@ -258,6 +258,20 @@ def call_lines(taps: list[dict], seen: set[str]) -> list[dict]:
     return out
 
 
+def vote_lines(taps: list[dict], lines: list[dict]) -> list[dict]:
+    """One line for each new useful / not tap on a briefing (step 4 P1). Never an outcome."""
+    seen = {ln.get("tap_id") for ln in lines if ln.get("kind") == "vote"}
+    return [{"kind": "vote", "event": f"vote:{t['case']}", "case": t["case"], "useful": t["value"], "tap_id": t["tap_id"],
+             "tapped_utc": t["tapped_utc"]} for t in sorted(taps, key=lambda t: t["tapped_utc"])
+            if t["kind"] == "vote" and t["tap_id"] not in seen]
+
+
+def votes(lines: list[dict]) -> dict[str, bool]:
+    """"""
+    got = sorted((ln for ln in lines if ln.get("kind") == "vote"), key=lambda ln: (ln["tapped_utc"], ln["tap_id"]))
+    return {ln["case"]: bool(ln["useful"]) for ln in got}
+
+
 def latest_calls(lines: list[dict]) -> list[dict]:
     """E_call lines with corrections applied: for each night and checkpoint the latest tap
     (by tapped_utc, then tap_id) wins, so a "No grace" tapped after a mistaken "Grace" (or the
@@ -310,7 +324,7 @@ def main(argv: list[str] | None = None) -> int:
             valid, rejected = cards.sort_taps(cards.load_listing_dir(args.listing_dir))
             for r in rejected:
                 print(f"tap rejected: {r['reason']}", file=sys.stderr)
-            lines = call_lines(valid, logged_tap_ids(args.root))
+            lines = call_lines(valid, logged_tap_ids(args.root)) + vote_lines(valid, read(args.root))
         else:
             lines = phys_lines(date.fromisoformat(args.night), json.loads(args.readings.read_text()), args.evidence)
         if not lines:

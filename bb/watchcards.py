@@ -150,8 +150,8 @@ def build(rec: dict, prev: dict | None, slot: str, now: datetime, version: str |
                    and date.fromisoformat(x["first"]) <= b + timedelta(days=1)
                    and date.fromisoformat(x["last"]) >= a - timedelta(days=1) for x in rec["cards"])
 
-    since = {p["id"]: p["from"] for p in rec["places"] if p.get("from")}
-    until = {p["id"]: p["to_date"] for p in rec["places"] if p.get("role") == "plan" and p.get("to_date")}
+    since = {p["id"]: p["from"] for p in rec["places"] if p.get("from") and not p.get("here")}
+    until = {p["id"]: p["to_date"] for p in rec["places"] if p.get("role") == "plan" and p.get("to_date") and not p.get("here")}
     for c in (prev or {}).get("cards", []):
         if c["last"] < since.get(c["place"], ""):
             continue
@@ -238,7 +238,13 @@ def spot_cards(rec: dict, slot: str, now: datetime, updated: str, root: Path | N
 def write_batch(rec: dict, prev: dict | None, slot: str, now: datetime, path: Path) -> int:
     path.unlink(missing_ok=True)
     n = 0
-    for c in build(rec, prev, slot, now)[: cards.MAX_WRITES]:
+    built = build(rec, prev, slot, now)
+    try:                       # step 4 V4: each case's chance over time
+        from bb import pictures
+        pictures.attach(built, rec, now)
+    except Exception:  # noqa: BLE001 - a picture must never stop the morning's cards
+        pass
+    for c in built[: cards.MAX_WRITES]:
         cards.add_to_batch(path, c)
         n += 1
     return n

@@ -1,10 +1,5 @@
 """V1 The Column, segment 4: truth checks (Track A2 accuracy rule 4). A scene that fails a check says so.
 
-1. Ceilometer: the scene's run (HRRR, same cycle) at the flip station against that station's METAR ceiling.
-2. Balloon: the same model run's sounding at the nearest balloon site (BUFKIT) against the balloon (IEM RAOB) at
-   00Z/12Z: temperature RMS on the mandatory levels and the freezing level.
-3. Echo top: the top of the scene's computed 18 dBZ echo at the spot against MRMS's 18 dBZ echo top.
-
     PYTHONPATH=. uv run --frozen python -m bb.columncheck SCENE_DIR      # adds `checks` and rewrites the parts
 """
 
@@ -22,7 +17,7 @@ import sys
 from pathlib import Path
 from urllib.parse import urlencode
 
-from bb import bufkit, column, columnmodels, grib, obs as station_obs, sounding, units
+from bb import bufkit, column, columnmodels, columnwhy, grib, obs as station_obs, sounding, units
 
 UTC = dt.timezone.utc
 FT = 0.3048
@@ -72,6 +67,46 @@ def metar_ceilings(text: str, types: list[str]) -> list[tuple[dt.datetime, float
     return out
 
 
+def metar_layers(text: str) -> list[tuple[dt.datetime, list[tuple[str, float | None]]]]:
+    """(time, [(amount, base in m above ground)]) for every report that gives the sky."""
+    out = []
+    for row in csv.DictReader(io.StringIO(text)):
+        try:
+            t = dt.datetime.strptime(row["valid"], "%Y-%m-%d %H:%M").replace(tzinfo=UTC)
+        except (KeyError, ValueError):
+            continue
+        ls = [(row.get(f"skyc{i}") or "M", row.get(f"skyl{i}") or "M") for i in range(1, 5)]
+        if any(c != "M" for c, _ in ls):
+            out.append((t, [(c, None if h == "M" else float(h) * FT) for c, h in ls if c != "M"]))
+    return out
+
+
+def high_cloud(valid: str, layers: list[tuple[str, float | None]], snd: dict, cfg: dict, src: str) -> dict:
+    """HRRR's cloud cover above the ceilometers' reach against the observer's report, for one hour."""
+    c, top = cfg["checks"]["high_cloud"], float(cfg["checks"]["ceilometer"]["top_m"])
+    if any(a in cfg["checks"]["ceilometer"]["ceiling_types"] and (h is None or h <= top) for a, h in layers):
+        return result("high_cloud", valid, EMPTY, "lower cloud hides the high cloud from the ground", src)
+    lv = [l for l in snd["levels"] if l.get("z_m") is not None]
+    up = [l["cloud_frac_pct"] for l in lv if l["z_m"] - lv[0]["z_m"] > top and l.get("cloud_frac_pct") is not None]
+    if not up:
+        return result("high_cloud", valid, "no data", "the model sounding has no cloud cover up there", src)
+    model = max(up)
+    seen = [(float(c["amount_pct"].get(a, 0)), a, h) for a, h in layers if h is not None and h > top]
+    ob = max(seen, default=(0.0, "", None))
+    words = {"FEW": "a few clouds", "SCT": "scattered cloud", "BKN": "mostly cloudy", "OVC": "overcast"}
+    saw = f"{words.get(ob[1], ob[1])} at {_m(ob[2])}" if ob[2] is not None else "none"
+    detail = f"above 12,000 ft: model covers {round(model)}% of the sky, observer reports {saw}"
+    if ob[0] == 0 and model < 10:
+        return result("high_cloud", valid, EMPTY, "no cloud above 12,000 ft in either", src)
+    little, most = float(c["little_pct"]), float(c["most_pct"])
+    bad = (model < little and ob[0] >= most) or (ob[0] < little and model >= most)
+    return result("high_cloud", valid, "fail" if bad else "pass", detail, src)
+
+
+def reports_high(st: dict | None, cfg: dict) -> bool:
+    return bool(st) and any(s["id"] == st["id"] and s.get("high_cloud") for s in cfg["stations"])
+
+
 def model_ceiling(snd: dict, frac_pct: float) -> float | None:
     """Lowest level (m above the model's ground) whose cloud fraction reaches frac_pct: the model's ceiling."""
     lv = [l for l in snd["levels"] if l.get("z_m") is not None]
@@ -103,6 +138,7 @@ def ceilometer(scene: dict, now: dt.datetime, cfg: dict, getter=grib.http_get) -
         text, source = station_obs.asos_text(asos_url(st["id"], start, end), getter, backup=True)
         src = src.replace("IEM ASOS", source, 1)
         obs = metar_ceilings(text, c["ceiling_types"])
+        high = metar_layers(text) if reports_high(st, cfg) else []
         snds = bufkit.parse(getter(sounding.url("hrrr", cycle, station=st["id"]), None).decode("latin-1"))["soundings"]
     except (OSError, ValueError) as e:
         return [result("ceilometer", "", "no data", f"fetch failed: {e}"[:120], src)]
@@ -114,6 +150,10 @@ def ceilometer(scene: dict, now: dt.datetime, cfg: dict, getter=grib.http_get) -
         if not near or not model:
             out.append(result("ceilometer", f["valid_utc"], "no data", "no report or no model sounding at this hour", src))
             continue
+        seen = [(abs((o[0] - t).total_seconds()), o[1]) for o in high
+                if abs((o[0] - t).total_seconds()) <= c["window_min"] * 60]
+        if seen:
+            out.append(high_cloud(f["valid_utc"], min(seen, key=lambda x: x[0])[1], model[0], cfg, src))
         ob = min(near, key=lambda x: x[0])[1][1]
         sc = model_ceiling(model[0], float(c["ceiling_frac_pct"]))
         top = float(c["top_m"])
@@ -132,7 +172,7 @@ def ceilometer(scene: dict, now: dt.datetime, cfg: dict, getter=grib.http_get) -
 
 
 def _m(x: float | None) -> str:
-    return "none below 12,000 ft" if x is None else units.render(x, "height")
+    return "none below 12,000 ft" if x is None else columnwhy._h(x)
 
 
 # ---- 2. balloon ----------------------------------------------------------------------------------------------
@@ -365,7 +405,7 @@ def _top(x: float | None) -> str:
 
 # ---- summary -------------------------------------------------------------------------------------------------
 
-NAMES = {"ceilometer": "cloud base", "balloon": "temperature profile", "echo_top": "echo top"}
+NAMES = {"ceilometer": "cloud base", "high_cloud": "high cloud", "balloon": "temperature profile", "echo_top": "echo top"}
 
 
 def _local(valid: str, tz: str, day: bool = False) -> str:
@@ -431,6 +471,9 @@ def run(scene: dict, now: dt.datetime, getter=grib.http_get, mrms_getter=None) -
     echo = echo_top(scene, now, cfg, mrms_getter) if mrms_getter else \
         [result("echo_top", "", "no data", "MRMS not reachable from runs yet", "MRMS EchoTop_18")]
     checks = ceilometer(scene, now, cfg, getter) + balloon(scene, now, cfg, getter) + echo
+    st = (scene.get("flip") or {}).get("station")
+    if not reports_high(st, cfg):
+        checks.append(result("high_cloud", "", "no data", "no nearby station reports cloud above 12,000 ft", "METAR"))
     scene["checks"] = checks
     scene["checks_summary"] = summary(checks, place_tz(scene))
     return scene

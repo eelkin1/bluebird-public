@@ -169,6 +169,11 @@ def build_cards(rec: dict, now: datetime, slot: str, root: Path | None = None) -
         out += modelcards.build(rec.get("places") or [], now, slot, root)
     except Exception:  # noqa: BLE001 - a by-model card must never stop the refresh
         pass
+    try:            # step 4 V4: each case's chance over time (the hours charts are written by file: bb.watchdog step_charts)
+        from bb import pictures
+        pictures.attach(out, rec, now, root)
+    except Exception:  # noqa: BLE001 - a picture must never stop the refresh
+        pass
     return out
 
 

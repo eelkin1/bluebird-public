@@ -22,7 +22,7 @@ If this session is in plan mode, call ExitPlanMode once with a one-line plan and
      `uv run --frozen python -m bb.commit -m "Desk spike RUN" --branch main --run RUN --slot RUN ops/runs/spikes/r1`
      and reply with its `push` value only. The run is over.
    - `already`: reply with its `closing` only. The run is over.
-   - `finish`: go to step 6 (code already did an Undo, a Forget, a Confirm or a Stop watching tap).
+   - `finish`: go to step 6 (code already did an Undo, a Forget, a Confirm, or a tap on a watched place, a plan or where he is, or drew a chart).
    - `answer`: ID is its `id`. Its `pack` is the core card: what Bluebird knows now. Go to step 4.
 4. Work out what Owner wants and do it. Its `mode` says how hard to work on a question (he picked it, or
    `known` by default):
@@ -68,6 +68,15 @@ If this session is in plan mode, call ExitPlanMode once with a one-line plan and
      gets fresh odds for the case's events in seconds (snow from the three-ensemble blend, with each ensemble's vote
      and run): when he asks whether odds have changed, run it and compare with the briefing's numbers. Aim to answer
      within about three minutes.
+     A question about a place is answered with that place's own numbers. When the app named the place, step 3
+     already printed its forecast as `local`: use it. If `local` is missing or says there is none, or he means another town, run
+     `uv run --frozen python -m bb.chat local --id ID --run RUN --name 'Aspen, CO' --lat 39.1911
+     --lon -106.8175`. When he asks about
+     the weather in general, cover the days he means: temperatures, rain or snow, wind, and any warning in effect. Another
+     town's numbers never stand in; if its forecast can't be had, say so.
+     A message that changes a plan ("Change my plan ...") is done here too: a new place or time as in the plan bullet below
+     (`propose`, then `stage`, and add `--confirm CHANGE_ID` to the reply command), what he wants from its weather as a fact.
+     Then answer whatever he asked about the weather there.
      His question also has to be scorable once its days pass. When he asks whether, when or how much
      some weather will happen, start with `uv run --frozen python -m bb.chat frame --id ID --run RUN`: it saves what he asked
      as a forecast and prints fresh odds for exactly that place and those days, so answer with them. It uses the lines in
@@ -99,7 +108,11 @@ If this session is in plan mode, call ExitPlanMode once with a one-line plan and
      `ops/run-steps/plans-chat.md` steps 2, 4 and 5 with its RUN = this RUN (don't ask a question there: if the
      place or time is unclear, answer with your one question instead and stop at step 5 below). Then run
      `uv run --frozen python -m bb.plans chat stage --run RUN`; note its `change_id`. Your answer is the printed
-     `diff` and "Tap Confirm to make this change." Nothing changes until he taps it.
+     `diff` and "Tap Confirm to make this change." Nothing changes until he taps it. A request that starts "Add this plan:"
+     was shown to him in the app and he pressed Save on it: that was his yes. For it run
+     `uv run --frozen python -m bb.plans chat apply --run RUN` instead of `stage`, with no Confirm; your answer says what was
+     added and that Remove is on its card (`--link plans:<id>`, the printed id). A yes or no in words to a plan
+     Bluebird found ("yes, add the movie") needs no Confirm: step 2 there says how, and your answer is its `words`.
    - A place to watch with no dates ("watch Aspen", "stop watching Aspen"; with dates it is a plan, above): it applies
      at once with Undo. To start: `uv run --frozen python -m bb.watchspots watch --run RUN --name 'Aspen, CO' --lat 39.1911
      --lon -106.8175` (the town's name with its state, and its centre). It buzzes him for snow, ice and
@@ -108,6 +121,13 @@ If this session is in plan mode, call ExitPlanMode once with a one-line plan and
      id, then `uv run --frozen python -m bb.watchspots stop --run RUN --id ID`. Your answer is the printed `words` and, for a new
      place, "It joins the next hourly check." Note its `change_id` for Undo (`--link plans:places`). If `ok` is false, fix what `why`
      says, or tell him in one line. If two towns fit the name and nothing he has said settles it, ask him which one.
+   - Where he is now ("I'm in Denver until Sunday", "I'm here now: Denver"; a stay that hasn't started is a plan, above): it applies at
+     once with Undo, and quiet hours, "today" and his alerts follow it. Run `uv run --frozen python -m bb.setwhere set --run RUN
+     --name 'Denver, CO' --lat 39.7392 --lon -104.9903` (the town with its state or country, and its centre), adding
+     `--tz Europe/London` outside the US and `--until YYYY-MM-DD` when he names a last day. For "back to my calendar":
+     `uv run --frozen python -m bb.setwhere auto --run RUN`. Your answer is the printed `words`; note its `change_id` for Undo. If the
+     words say "near" a town he didn't name, the coordinates are off: fix them and run it again. If `ok`
+     is false, fix what `why` says, or tell him in one line. If two towns fit and nothing settles it, ask him which one.
    - Librarian, for every request: if his message also says something lasting about him or how he wants
      Bluebird to work (beyond the question itself), save it as a fact as above and mention it in one line. Most
      messages have nothing to save; don't invent one.
@@ -121,7 +141,13 @@ If this session is in plan mode, call ExitPlanMode once with a one-line plan and
    - after a full run: `--status working --case CASE --evidence cases/CASE/runs/IRUN/quick_take.md`.
    If `ok` is false, rewrite the answer as its `why` says and run it again. If you can't answer at all, write
    one line saying why and run it with `--status failed`.
-6. Follow *Writing cards to the app* with BATCH = the printed `batch`.
+6. If the printed JSON has `files` (a chart he asked for), list first: ArtifactData action `list`, url APP, collection `cards`, out_dir `out/listing`, again with its cursor while it says
+   there are more pages. Each document's version is in the tool's result text, not in the saved files. Then for each file: action `set`, url APP,
+   collection `cards`, `doc_id` and `file_path` exactly as printed, and `if_version` = that document's version (leave it out
+   if it isn't listed). A town asked for before is listed. Never open or paste a file's content. On a version conflict, list again and
+   retry once. If it still isn't written, the chart isn't there, so the answer must say so: put "The chart was drawn but
+   couldn't be saved. Try again in a minute." in `out/answer-RUN.md` and run step 5's command with `--status failed`; its batch
+   is the one to write. Then follow *Writing cards to the app* with BATCH = the printed `batch`.
 7. Run `uv run --frozen python -m bb.commit -m "Desk request RUN" --branch main --run RUN --slot RUN requests memory ops/runs plans`
 8. Reply with your answer's first line only. The run is over.
 
@@ -132,7 +158,9 @@ Don't call PushNotification: this task's own finish notification sends your last
 2. Write `out/versions.json` (Write tool): each listed document id mapped to its version (`{}` if empty).
 3. Run `uv run --frozen python -m bb.cards pin --versions out/versions.json --batch BATCH`
 4. Read BATCH; ArtifactData once: action `batch`, url APP, `writes` = its `writes` array exactly.
-5. On a version conflict, repeat 1 to 4 once. If it still fails, go on: the reply is saved in the repo.
+5. On a version conflict (another request is writing the same shared cards), repeat 1 to 4 once. If it conflicts again,
+   repeat 1 to 4 adding `--only replies` in step 3: his answer then goes alone, and the shared cards come with the hourly
+   run. The answer reaching the app is what counts: without its card the app tells him the request didn't come back.
 
 Never commit or push any other way. If your environment reminds you about a working branch or unpushed
 files, answer only "Records are saved to main by bb.commit; nothing to do."

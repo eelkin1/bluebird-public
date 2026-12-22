@@ -6,6 +6,12 @@ defaults:
   flight:                     # weather at the plan's airport (its `place`) only (not airline delays; real delay odds come later)
     cold: {what: "weather trouble at the airport", prefer: "no", groups: [snow, snow_major, ice_hi, wind]}
     warm: {what: "weather trouble at the airport", prefer: "no", groups: [wind, rain]}
+  outing: &around             # a movie, a dinner: getting there and back
+    cold: {what: "weather trouble", prefer: "no", groups: [snow, snow_major, ice_hi, wind, rain]}
+    warm: {what: "weather trouble", prefer: "no", groups: [wind, rain]}
+  outdoor_event: *around
+  drive: *around
+  train: *around
 words:                        # by the best chance against the wire's own push line (watch lines, config/tripwires.yaml)
   wanted:                     # prefer "yes"
     - [0.50, "{What} looks likely"]
@@ -17,5 +23,11 @@ words:                        # by the best chance against the wire's own push l
     - [1.00, "high", "Weather could cause trouble at the airport"]
     - [0.50, "watch", "Some weather to watch at the airport"]
     - [0.00, "low", "Weather looks fine for flying"]
+  meter_other:
+    - [1.00, "high", "Weather could cause trouble"]
+    - [0.50, "watch", "Some weather to watch"]
+    - [0.00, "low", "No weather trouble in sight"]
 series_days: 7
+# The National Weather Service hourly forecast for the plan's own hours (bb.planhours), on plans of a day or less
+hours: {max_span_h: 24, around_flight_h: 1, reach_days: 6.5}
 outcome_days: 14              # ended plans keep a card this long, with what happened

@@ -216,6 +216,22 @@ def _first_lines(log: str, now: datetime, days: int = 2):
                 continue
 
 
+def _t(s: str) -> datetime:
+    return datetime.fromisoformat(s.replace("Z", "+00:00"))
+
+
+def _lines(log: str, now: datetime, days: int = 2):
+    base = out_dir(log)
+    for k in range(days):
+        d = (now - timedelta(days=k)).astimezone(timezone.utc)
+        for f in sorted((base / f"{d:%Y/%m/%d}").glob("*.jsonl")):
+            for ln in f.read_text().splitlines():
+                try:
+                    yield json.loads(ln)
+                except ValueError:
+                    continue
+
+
 def last_written(log: str, now: datetime) -> datetime | None:
     ts = [datetime.fromisoformat(d["recorded_utc"].replace("Z", "+00:00")) for d in _first_lines(log, now)
           if d.get("recorded_utc")]
@@ -239,8 +255,9 @@ def openmeteo_due(now: datetime) -> bool:
     if (loc.hour, loc.minute) < (hh, mm):
         return False
     start = loc.replace(hour=0, minute=0, second=0, microsecond=0)
-    last = last_written("openmeteo", now)
-    return last is None or last < start
+    # a log with no forecast in it (Open-Meteo refused every place) is tried again each hour until one gets through
+    return not any(d.get("recorded_utc") and _t(d["recorded_utc"]) >= start and not d.get("error")
+                   for d in _lines("openmeteo", now))
 
 
 def wxchallenge_due(now: datetime) -> datetime | None:

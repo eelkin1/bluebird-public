@@ -66,6 +66,17 @@ def pooled(members: dict, line_m: float) -> dict | None:
             "at_or_above": sum(1 for x in dots if x >= line_m - 1e-9), "families": fams}
 
 
+def by_model(members: dict, line_m: float) -> list[dict]:
+    """Step 4 V4: the same stay, one row an ensemble: ten real member totals at even ranks and the share of all its
+    members at or above the line."""
+    out = []
+    for c in [c for c in ORDER if members.get(c)]:
+        s = sorted(float(v) for v in members[c])
+        out.append({"centre": c, "dots_m": [round(s[min(len(s) - 1, int((j + 0.5) / 10 * len(s)))], 4) for j in range(10)],
+                    "share": round(sum(v >= line_m - 1e-9 for v in s) / len(s), 3)})
+    return out
+
+
 SLOT_H = 3
 EARLIEST_SHARE = 0.10        # "earliest reasonable start": the time by which 1 future in 10 has snow falling
 LIKELY_SHARE = 0.5

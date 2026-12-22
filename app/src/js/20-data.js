@@ -34,7 +34,7 @@ const model = {
 
   weatherNow() {
     const c = card("now/weather/here");
-    if (!c) return null;
+    if (!c || beforeMove(c)) return null;
     const p = obj(c.payload), obs = p.obs && typeof p.obs === "object" ? p.obs : null, m = obj(p.model), cur = obj(m.current);
     const useObs = obs && !obs.old && isNum(obs.temp_c);
     const temp = useObs ? obs.temp_c : cur.temp_c;
@@ -87,17 +87,18 @@ const model = {
       .filter((c) => !expired(c, now, today, "now/"))
       .map((c) => { const p = obj(c.payload); return { id: c.card_id, title: str(p.title) || str(p.verdict), why: str(p.why), level: str(p.level), kind: str(p.kind),
         // the watch card's own text states the whole percent (bb/watchcards.py), so the big figure matches it
-        pct: pct(p.probability), of: str(p.probability_of), updated: str(p.updated), card: c, stale: isStale(c) }; })
+        pct: pct(p.probability), of: str(p.probability_of), updated: str(p.updated), pic: p.picture && typeof p.picture === "object" ? p.picture : null, card: c, stale: isStale(c) }; })
       .sort((a, b) => ({ heads_up: 0, watching: 1, shown: 2, closed: 3 }[a.level] ?? 2) - ({ heads_up: 0, watching: 1, shown: 2, closed: 3 }[b.level] ?? 2));
   },
 
   homeSnow() {
     const now = Date.now(), today = ymdIn(model.where().tz);
+    const mine = "now/home-" + str(here().p.screen) + "/watch", first = (x) => (x.card_id === mine ? 0 : 1);
     const c = cardsUnder("now/").filter((x) => /^now\/home-[^/]+\/watch$/.test(x.card_id) && !expired(x, now, today, "now/"))
-      .sort((a, b) => str(b.issued_utc).localeCompare(str(a.issued_utc)))[0];
+      .sort((a, b) => first(a) - first(b) || str(b.issued_utc).localeCompare(str(a.issued_utc)))[0];
     if (!c) return null;
     const p = obj(c.payload);
-    return { id: c.card_id, title: str(p.title), why: str(p.why), updated: str(p.updated) || c.issued_utc, card: c, stale: isStale(c) };
+    return { id: c.card_id, place: c.card_id.split("/")[1].replace(/^home-/, ""), title: str(p.title), why: str(p.why), updated: str(p.updated) || c.issued_utc, card: c, stale: isStale(c) };
   },
 
   spots() {
@@ -121,15 +122,31 @@ const model = {
   },
 
   /** Plans: trips/<plan>/plan (v2); before go-live, v1 now/<plan>/trip lines fill plans with no v2 card. */
+  asks() {
+    const c = card("now/plans/asks"), taps = planTaps();
+    if (!c) return [];
+    return arr(obj(c.payload).asks).filter((a) => a && str(a.plan_id) && Date.parse(a.end) > Date.now() && !["yes", "no", "remove"].includes((planTap(taps, c, a.plan_id) || {}).say));
+  },
   plans() {
     const out = [], now = Date.now(), today = ymdIn(model.where().tz);
+    const ac = card("now/plans/asks"), taps = planTaps(), hidden = new Set(arr(obj(ac && ac.payload).hidden));
     for (const c of cardsUnder("trips/")) {
       if (!/^trips\/[^/]+\/plan$/.test(c.card_id)) continue;
       if (expired(c, now, today, "trips/")) continue;   // a cancelled plan's card is no longer rewritten (D12)
-      const p = obj(c.payload);
+      const p = obj(c.payload), pid = str(p.plan_id) || c.card_id.split("/")[1], t = planTap(taps, ac, pid);
+      const old = t && (t.open || str(c.issued_utc) < t.at);
+      if (t ? ["no", "ask", "remove"].includes(t.say) || (t.say === "yes" && old) : hidden.has(pid)) continue;
+      if (t && t.say === "change" && (old || p.start !== t.start || p.end !== t.end)) { out.push(editedPlan(p, pid, t, c)); continue; }
       out.push(Object.assign({}, p, { id: str(p.plan_id) || c.card_id.split("/")[1], card: c, stale: isStale(c), v: 2 }));
     }
     const have = new Set(out.map((p) => p.id));
+    for (const t of taps.values()) {
+      if (have.has(t.id) || !["yes", "restore"].includes((planTap(taps, ac, t.id) || {}).say) || (/^p-/.test(t.id) && !t.open)) continue;
+      const a = arr(obj(ac && ac.payload).asks).find((x) => x && x.plan_id === t.id) || {};
+      have.add(t.id);
+      out.push({ id: t.id, plan_id: t.id, type: str(a.type) || t.type || "plan", title: t.title, start: a.start || t.start, end: a.end || t.end, status_line: t.say === "restore" ? "Back in your plans" : "Added. Its weather is on the way",
+        want: null, meter: null, days: [], series: null, ended: false, outcome: [], card: null, adding: true, stale: false, v: 2 });
+    }
     for (const c of cardsUnder("now/")) {
       const m = /^now\/([^/]+)\/trip$/.exec(c.card_id);
       if (!m || have.has(m[1])) continue;
@@ -142,16 +159,29 @@ const model = {
 
   /** Briefings, newest first, with what is still being worked on. */
   briefings() {
-    const now = Date.now();
+    const now = Date.now(), subjects = obj(payload("ops/briefings/subjects").subjects);
     const list = cardsUnder("briefings/").filter((c) => /^briefings\/[^/]+\/latest$/.test(c.card_id)).map((c) => {
       const p = obj(c.payload);
       const ev = arr(p.events).filter((e) => e && typeof e === "object");
       const lead = ev.find((e) => isNum(e.display_pct)) || ev[0] || null;
       return { id: str(p.case) || c.card_id.split("/")[1], question: str(p.question), bottom: str(p.bottom_line), md: str(p.briefing_md),
+        subject: [p.subject, subjects[str(p.case)]].find((x) => x && str(x.id) && str(x.title)) || null,
         events: ev, lead, status: str(p.status), label: str(p.label), run: str(p.run_id), tier: str(p.tier), retry: p.retry || null,
         fallback: str(p.fallback_source), late: str(p.status) === "team_meeting" && Date.parse(p.late_after_utc) < now, follows: p.follows || null, issued: c.issued_utc, card: c, stale: false };
     });
     return list.sort((a, b) => str(b.issued).localeCompare(str(a.issued)));
+  },
+  /** The briefings by subject (bb.subjects): [{key, title, list}], the newest subject and the newest briefing first. One
+   * with no subject joins the briefing it follows up, else it stands alone under its question. */
+  briefingSubjects() {
+    const all = model.briefings(), by = new Map(all.map((b) => [b.id, b])), out = new Map();
+    const of = (b, seen) => { const f = b.follows && by.get(str(b.follows.case)); return b.subject || !f || seen.includes(b.id) ? b : of(f, seen.concat(b.id)); };
+    for (const b of all) {
+      const r = of(b, []), key = r.subject ? r.subject.id : r.id;
+      if (!out.has(key)) out.set(key, { key, title: r.subject ? r.subject.title : "", list: [] });
+      out.get(key).list.push(b);
+    }
+    return [...out.values()];
   },
   briefing(id) { return model.briefings().find((b) => b.id === id) || null; },
   /** The desk room for a case: the newest desk/<case>/<run> card. */
@@ -179,10 +209,10 @@ const model = {
     return { tonight, nights, ladder, track: t ? Object.assign({ card: t }, obj(t.payload)) : null };
   },
 
+  /** The last 48 hours of activity (now/digest/latest); what is new in it is `inbox` (25-seen.js). */
   digest() {
     const items = arr(payload("now/digest/latest").items).filter((x) => x && x.at_utc);
-    const seen = state.lastSeen ? Date.parse(state.lastSeen) : 0;
-    return { items, fresh: seen ? items.filter((x) => Date.parse(x.at_utc) > seen) : [] };
+    return { items };
   },
 
   /** Desk status rows for the Dashboard and the desktop rail: each run's last time, green/amber/red. */
@@ -211,7 +241,7 @@ const model = {
   knows(group) { return arr(payload("knows/" + group + "/list").items); },
   minuteStrip() {
     const c = card("now/minute/here");
-    if (!c || isStale(c)) return null;
+    if (!c || isStale(c) || beforeMove(c)) return null;
     const p = obj(c.payload), t0 = Date.parse(p.at_utc);
     const bars = arr(p.minutes).filter((x) => Array.isArray(x) && isNum(x[0]) && isNum(x[1])).map((x) => ({ at: t0 + x[0] * 6e4, p: x[1] }))
       .filter((x) => x.at >= Date.now() - 6e4);
@@ -235,8 +265,8 @@ const model = {
       const p = obj(pn.payload), lines = str(p.why).split("\n").map((l) => l.trim()).filter(Boolean);
       if (str(p.title) === "Plans not refreshed") out.push({ tone: "amber", title: "Plans not refreshed", why: lines[0] || "", at: pn.issued_utc, kind: "plans" });
       for (const l of lines) {
-        const m = /^(New plan detected|Plan removed \(gone from your calendar\)|Check your dates):\s*(.*)$/.exec(l);
-        if (m) out.push({ tone: m[1] === "New plan detected" ? "blue" : "amber", title: m[1], why: m[2], at: pn.issued_utc, kind: "plans" });
+        const m = /^(Plan removed \(gone from your calendar\)|Check your dates):\s*(.*)$/.exec(l);
+        if (m) out.push({ tone: "amber", title: m[1], why: m[2], at: pn.issued_utc, kind: "plans" });
         else if (/more new plans wait for tomorrow/.test(l)) out.push({ tone: "blue", title: "More new plans tomorrow", why: l, at: pn.issued_utc, kind: "plans" });
       }
     }
@@ -244,6 +274,20 @@ const model = {
   },
   pack() { const p = payload("context/pack/core"); return str(p.text) ? p : null; },
 };
+function planTap(taps, asksCard, id) {
+  const t = taps.get(id);
+  return t && (t.open || !asksCard || Date.parse(asksCard.issued_utc) < Date.parse(t.at) + 20 * 60e3) ? t : null;
+}
+function editedPlan(p, pid, t, c) {
+  const title = t.full ? t.title : str(p.title).replace(/,\s*(Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d.*$/, "") + ", " + planSpan(t.start, t.end);
+  return Object.assign({}, p, { id: pid, type: t.type || p.type, title, start: t.start, end: t.end, status_line: "Changed. Its weather is on the way", meter: null, days: [], hours: null,
+    dots: null, band: null, changed: null, answer: null, series: null, ended: false, card: c, updating: true, stale: false, v: 2 });
+}
+function planSpan(start, end) {
+  const s = ymdOf(start, ET), e = ymdOf(end, ET), t = (x) => clock(x, ET).replace(":00", ""), a = t(start), z = t(end);
+  const day = (d) => dateLabel(d).replace(",", "");
+  return s === e ? `${day(s)} ${a.slice(-2) === z.slice(-2) ? a.slice(0, -3) : a}-${z} ET` : `${day(s)} ${a} to ${day(e)} ET`;
+}
 function latestUnder(prefix) { return cardsUnder(prefix).sort((a, b) => str(b.issued_utc).localeCompare(str(a.issued_utc)))[0] || null; }
 /** Today's date "YYYY-MM-DD" in a zone. */
 function ymdIn(tz) {
@@ -256,10 +300,6 @@ function freshness(c, word, tz) {
   if (!c) return "";
   return (word || "Updated") + " " + when(c.issued_utc, tz || model.where().tz) + (isStale(c) ? " · old, a newer run is due" : "");
 }
-
-state.lastSeen = store.get("seen");
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") store.set("seen", iso(nowDate())); });
-window.addEventListener("pagehide", () => store.set("seen", iso(nowDate())));
 
 // for the render tests and debugging in the console; nothing in the page reads it
 globalThis.BluebirdPage = { model, state, get views() { return VIEWS; }, units: { cToF, kToF, msToMph, mmToIn, pct }, skyNow, sunTimes, clock, when };

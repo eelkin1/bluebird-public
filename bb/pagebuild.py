@@ -39,7 +39,7 @@ def _facts() -> str:
     """Config the live page needs (never constants in page code): request deadlines (config/requests.yaml)."""
     import yaml
     rq = yaml.safe_load((ROOT / "config" / "requests.yaml").read_text())
-    rq = {k: rq[k] for k in ("deadline_min", "keep_days")}     # the page's part only (push settings stay out)
+    rq = {k: rq[k] for k in ("deadline_min", "keep_days", "team_grace_hours")}     # the page's part only (push settings stay out)
     return "const BB_FACTS = " + json.dumps({"requests": rq, "places": place_words()}, sort_keys=True) + ";\n"
 
 

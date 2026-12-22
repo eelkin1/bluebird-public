@@ -1,4 +1,14 @@
 # "How it turned out": the morning after a trip, one plain card on what Bluebird said, when, and what happened.
-# bb/receipt.py. Add a trip under `receipts` to get one.
+# `every_trip` makes one for each trip by itself (bb/tripreceipt.py); `receipts` holds any set up by hand (bb/receipt.py).
 out_dir: reports/receipts           # <out_dir>/<plan_id>.json
+every_trip:
+  types: [trip]                     # a flight or a dinner has no receipt
+  groups: [snow, rain, wind, cold]  # what is checked; the weather you asked about always comes first
+  show_from: 0.2                    # weather you didn't ask for is on the receipt from this chance up, or when it happened
+  first_seen_h: 24                  # a trip added after it began: its first number within this many hours of the start
+  settle_h: 12                      # hours after the trip ends before the reports are asked for
+  every_h: 3                        # then this often, until every report is in
+  give_up_days: 5                   # after this it is finished with whatever is known
+  look_back_days: 14                # an older trip gets none
+  push_within_days: 6               # no push for a trip that ended longer ago than this
 receipts: []

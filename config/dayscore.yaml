@@ -1,0 +1,34 @@
+truth_dir: ledger/daytruth         # <truth_dir>/<yyyy>/<mm>/<run>.jsonl, one line per place and day, written once
+tz: America/New_York               # for a place whose own time zone isn't known
+settle_h: 2                        # hours after 7 am the next day before a day is looked up
+give_up_days: 5                    # after this a day is written with whatever is missing left empty
+look_back_days: 14                 # how far back a run looks for a day it hasn't written
+min_hour_share: 0.8                # share of the window's hours the airport must have reported
+as_of_max_h: 3                     # another forecaster's numbers count beside a morning's log when saved within this
+model_max_age_h: 30                # an older model run than this isn't "that morning's"
+same_day_h: 3                      # a log saved later than this into the daytime hours says nothing about that day's high
+max_lead: 7                        # days ahead
+wet_m: 0.000254                    # 0.01 in: a day with rain
+snow_m: 0.00254                    # 0.1 in: a day with snow
+interval_min_weeks: 4              # fewer whole weeks than this and no margin of error is worth giving
+# hours of a day's numbers, local time: the National Weather Service's own daytime high and overnight low
+high_hours: [7, 20]                # 7 am to 8 pm
+low_hours: [19, 9]                 # 7 pm the evening before to 9 am
+names:
+  nws: Weather Service
+  shown: What Bluebird showed
+  blend: National Blend
+  openmeteo: Open-Meteo (free app feed)
+  ecmwf: Raw European model
+  gefs_om: Raw American model
+  geps: Raw Canadian model
+  kalshi: Boston betting market
+kalshi: {series: {KXHIGHTBOS: high}, place: kbos}   # tomorrow's low opens after the morning log
+# "Did it beat the official forecast?" on one question or trip (bb/officialcall.py)
+call:
+  back_h: 12                       # the Weather Service forecast counted is the one saved nearest Bluebird's number: at most this long before it
+  after_h: 1                       # or this long after it (the log runs minutes later); an older one is no comparison
+  km: 25                           # saved for a point this near
+  open_h: 3                        # a forecast saved later than this into the question's hours isn't one of the whole question
+  rain_chance: 0.5                 # its chance of rain at or above this reads as "rain"
+  lean: [0.4, 0.6]                 # Bluebird between these didn't lean either way

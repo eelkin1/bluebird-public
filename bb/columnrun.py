@@ -167,6 +167,7 @@ def bake(run: str, now: dt.datetime, root: Path = ROOT, out_root: Path | None = 
                 res["errors"].append(f"{t['name']} re-check: {type(e).__name__}: {str(e)[:120]}")
                 rc = None
             if rc:
+                rc["card"]["writer"] = run      # the card of an earlier run, sent again by this one
                 batch_cards.append(rc["card"])
                 res.setdefault("rechecked", []).append({k: v for k, v in rc.items() if k != "scene"})
             continue
@@ -255,6 +256,8 @@ def recheck(key: str, now: dt.datetime, root: Path = ROOT, getter=None) -> dict 
     summ = columncheck.summary(merged, columncheck.place_tz(sc))
     card = json.loads(json.dumps(last["card"]))
     card["issued_utc"] = cards.utc_text(now)
+    # the same rule as column.card: checks run on past the scene's last hour, so the old time can be behind us
+    card["stale_after_utc"] = max(card["stale_after_utc"], cards.utc_text(now + dt.timedelta(hours=1)))
     card["payload"]["checks_summary"] = summ
     return {"key": key, "cycle_utc": last["cycle_utc"], "check_input": sc, "check_results": merged, "card": card,
             "checks": summ["line"], "rechecked_hours": sorted({c["valid_utc"] for c in new})}

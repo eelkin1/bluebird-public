@@ -27,7 +27,8 @@ if __package__ in (None, ""):
 from bb import config  # noqa: E402
 
 UTC = timezone.utc
-VARS = ["temperature_2m", "precipitation", "snowfall", "wind_gusts_10m"]
+VARS = ["temperature_2m", "precipitation", "snowfall", "wind_gusts_10m", "cloud_cover"]
+RANKS = 10                   # a model's futures kept as this many real members, evenly spaced from lowest to highest
 
 
 def settings() -> dict:
@@ -119,7 +120,7 @@ def _series(hourly: dict, key: str, member: str = "") -> list:
 def blocks(times: list[datetime], hourly: dict, init: datetime, native: list, member: str = "") -> list[dict]:
     """Native output times with the instant temperature/gust there and the precipitation and snow of the block
     ending there (Open-Meteo spreads a block's total over its hours; the block sum is the model's own total)."""
-    t2m, pr, sn, gu = (_series(hourly, k, member) for k in VARS)
+    t2m, pr, sn, gu, cl = (_series(hourly, k, member) for k in VARS)
     idx = {t: i for i, t in enumerate(times)}
     out = []
     for i, t in enumerate(times):
@@ -137,8 +138,48 @@ def blocks(times: list[datetime], hourly: dict, init: datetime, native: list, me
         tv = t2m[i] if i < len(t2m) else None
         gv = gu[i] if i < len(gu) else None
         out.append({"t": t, "step": step, "t_k": None if tv is None else tv + 273.15,
-                    "gust_ms": None if gv is None else gv / 3.6, "precip_m": p, "snow_m": s})
+                    "gust_ms": None if gv is None else gv / 3.6, "precip_m": p, "snow_m": s,
+                    "cloud_pct": cl[i] if i < len(cl) else None})
     return out
+
+
+def ranks(xs: list[float], nd: int) -> list[float]:
+    """RANKS of the values at even ranks (bb.dots.twenty's rule): each one is a real member's, never a blend of two."""
+    s = sorted(xs)
+    return [round(s[min(len(s) - 1, int((i + 0.5) / RANKS * len(s)))], nd) for i in range(RANKS)]
+
+
+def is_snow(precip_m: float, snow_m: float | None) -> bool:
+    """At least half of the block's water fell as snow (`snow_m` is depth at 10:1)."""
+    return snow_m is not None and snow_m / 10.0 >= precip_m / 2.0
+
+
+def ens_steps(times, hourly, init, native, wet_m: float) -> list[list]:
+    """[[valid_utc, step_h, temperatures K, gusts m/s, mean cloud %, share wet, share snowing], ...] at the model's own
+    output times. Wet: `wet_m` or more in the block ending then; the snowing share is part of the wet one."""
+    per: dict[datetime, list[dict]] = {}
+    for m in members_in(hourly):
+        for b in blocks(times, hourly, init, native, m):
+            per.setdefault(b["t"], []).append(b)
+    out = []
+    for t in sorted(per):
+        bs = per[t]
+        tk, gu, cl = ([b[k] for b in bs if b[k] is not None] for k in ("t_k", "gust_ms", "cloud_pct"))
+        pr = [b for b in bs if b["precip_m"] is not None]
+        if not tk or not pr:                     # the run's first hour has no block behind it yet
+            continue
+        wet = [b for b in pr if b["precip_m"] >= wet_m]
+        out.append([_utc(t), bs[0]["step"], ranks(tk, 1), ranks(gu, 1) if gu else None,
+                    round(statistics.fmean(cl)) if cl else None, round(len(wet) / len(pr), 3),
+                    round(sum(is_snow(b["precip_m"], b["snow_m"]) for b in wet) / len(pr), 3)])
+    return out
+
+
+def det_hours(times, hourly, init, native) -> list[list]:
+    """[[valid_utc, temperature K, gust m/s, cloud %, rain m, snow m], ...] for a single run's own hours."""
+    return [[_utc(b["t"]), round(b["t_k"], 1), None if b["gust_ms"] is None else round(b["gust_ms"], 1), b["cloud_pct"],
+             round(b["precip_m"], 5), None if b["snow_m"] is None else round(b["snow_m"], 4)]
+            for b in blocks(times, hourly, init, native) if b["t_k"] is not None and b["precip_m"] is not None]
 
 
 def days_of(bl: list[dict], tz: ZoneInfo, ndays: int, first: str) -> dict[str, dict]:
@@ -208,6 +249,8 @@ def ens_summary(times, hourly, init, native, tz, ndays, first, th: dict) -> list
             row["p_snow"] = round(sum(x >= th["snow_m"] for x in sn) / len(sn), 3)
         if gu:
             row["p_gust"] = round(sum(x >= th["gust_ms"] for x in gu) / len(gu), 3)
+        row["fan"] = {k: ranks(xs, nd) for k, xs, nd in (("high_k", hi, 1), ("low_k", lo, 1), ("precip_m", pr, 5),
+                                                         ("snow_m", sn, 4), ("gust_ms", gu, 1)) if xs}
         out.append(row)
     return out
 
@@ -266,8 +309,59 @@ def pull_open_meteo(spec: dict, places: list[dict], now: datetime, get, cfg: dic
         first = now.astimezone(tz).date().isoformat()
         args = (times, h, before, spec["native"], tz, int(cfg["summary_days"]), first)
         days = ens_summary(*args, cfg["thresholds"]) if ens else det_summary(*args)
-        out.append({"id": p["id"], "days": days})
+        row = {"id": p["id"], "days": days}
+        if ens:
+            row["steps"] = ens_steps(times, h, before, spec["native"], float(cfg["thresholds"]["rain_m"]))
+        elif spec.get("hourly_from_h"):
+            hrs = det_hours(times, h, before, spec["native"])
+            if hrs and _parse(hrs[-1][0]) - before >= timedelta(hours=float(spec["hourly_from_h"])):
+                row["hourly"] = hrs
+        out.append(row)
     return {"run": before, "places": out, "available": avail}
+
+
+def newest_long_hrrr(spec: dict, now: datetime, get) -> datetime | None:
+    """The newest HRRR run whose last hour is on NOAA's bucket: the whole run is there."""
+    from bb import point
+    base = now.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
+    for back in range(1, int(spec["back_h"]) + 1):
+        init = base - timedelta(hours=back)
+        if f"{init:%H}" in spec["cycles"] and point.idx_exists(point.url(point.Run("hrrr", init), int(spec["to_h"])) + ".idx", get):
+            return init
+    return None
+
+
+def pull_noaa_hours(spec: dict, places: list[dict], now: datetime, get, decode=None) -> dict:
+    """HRRR's own hours from now to the end of its newest long run, read from NOAA's files: `hourly` rows as `det_hours`
+    writes them. A run with an hour or a field missing is a gap, never a line with a hole in it."""
+    from bb import grib, point, watch
+    decode = decode or grib.point_value
+    run = newest_long_hrrr(spec, now, get)
+    if run is None:
+        return {"gap": "no whole HRRR run on NOAA's bucket"}
+    inside = [p for p in places if watch._in_box(p["lat"], p["lon"])]
+    out = [{"id": p["id"], "gap": "outside HRRR's map"} for p in places if p not in inside]
+    if not inside:
+        return {"run": run, "places": out}
+    fhs = range(max(1, int((now - run).total_seconds() // 3600)), int(spec["to_h"]) + 1)
+    urls = [point.url(point.Run("hrrr", run), f) for f in fhs]
+    jobs, keys = [], []
+    for f, u, text in zip(fhs, urls, grib.fetch_text_many([u + ".idx" for u in urls], getter=get)):
+        found, missing = point.entries_for(grib.parse_idx(text), f, list(spec["fields"]), spec)
+        if missing:
+            return {"gap": f"hour {f} has no {', '.join(missing)}"}
+        for name, e in found.items():
+            jobs.append((u, e))
+            keys.append((f, name))
+    msgs = grib.fetch_messages(jobs, getter=get)
+    for p in inside:
+        v: dict[int, dict] = {}
+        for (f, name), m in zip(keys, msgs):
+            v.setdefault(f, {})[name] = decode(m, p["lat"], p["lon"]).value
+        out.append({"id": p["id"], "hourly": [
+            [_utc(run + timedelta(hours=f)), round(x["t_k"], 1), round(x["gust_ms"], 1), round(x["cloud_pct"]), round(x["water_mm"] / 1000, 5),
+             round(x["snow_water_mm"] / 1000 * float(spec["snow_ratio"]), 4)] for f, x in sorted(v.items())]})
+    return {"run": run, "places": out}
 
 
 def newest_bufkit(model: str, now: datetime, get, station: str) -> tuple[datetime, dict]:
@@ -335,6 +429,8 @@ def newest_run(model: str, spec: dict, now: datetime, get, places: list[dict]) -
     """The newest run that is out, read cheaply (no data): Open-Meteo's metadata; BUFKIT/analysis read inside."""
     if spec["via"] in ("open_meteo", "open_meteo_ens"):
         return om_meta(spec["meta_url"], get)
+    if spec["via"] == "noaa_hours":
+        return newest_long_hrrr(spec, now, get)
     return None
 
 
@@ -344,6 +440,15 @@ def _parse(s: str | None) -> datetime | None:
     if not s:
         return None
     return datetime.strptime(s, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+
+
+def lacks(prev: dict | None, spec: dict, places: list[dict]) -> bool:
+    """"""
+    if not prev or not str(spec["via"]).startswith(("open_meteo", "noaa_hours")):
+        return False
+    got = {p["id"]: p for p in prev.get("places") or []}
+    return any(p["id"] not in got or (spec["via"] == "open_meteo_ens" and "steps" not in got[p["id"]] and "gap" not in got[p["id"]])
+               for p in places)
 
 
 def check(now: datetime, root: Path | None = None, get=None, places: list[dict] | None = None,
@@ -371,15 +476,18 @@ def check(now: datetime, root: Path | None = None, get=None, places: list[dict] 
         t = time.monotonic()
         prev = latest(out_root, model, cfg)
         have = _parse(prev.get("run_utc")) if prev else None
+        again = lacks(prev, spec, places)
         try:
             newest = newest_run(model, spec, now, get, places)
-            if newest is not None and have is not None and newest <= have:
+            if newest is not None and have is not None and newest <= have and not (again and newest == have):
                 res[model] = {"status": "have", "run_utc": _utc(have), "seconds": round(time.monotonic() - t, 1)}
                 continue
             if spec["via"] == "open_meteo":
                 got = pull_open_meteo(spec, places, now, get, cfg, ens=False)
             elif spec["via"] == "open_meteo_ens":
                 got = pull_open_meteo(spec, places, now, get, cfg, ens=True)
+            elif spec["via"] == "noaa_hours":
+                got = pull_noaa_hours(spec, places, now, get)
             elif spec["via"] == "bufkit":
                 got = pull_bufkit(spec, places, now, get, cfg)
             else:
@@ -392,7 +500,7 @@ def check(now: datetime, root: Path | None = None, get=None, places: list[dict] 
                           "run_utc": _utc(have) if have else None}
             continue
         run = got["run"]
-        if (have is not None and run <= have) or got["places"] is None:
+        if (have is not None and run <= have and not (again and run == have)) or got["places"] is None:
             res[model] = {"status": "have", "run_utc": _utc(max(run, have) if have else run), "seconds": secs}
             continue
         line = {"schema": "modelcheck.v1", "model": model, "run_utc": _utc(run), "pulled_utc": _utc(now),

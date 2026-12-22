@@ -5,6 +5,7 @@ deadline_min:
   debate: 25      # quick debate: about 5 minutes
   full: 90
   live: 90        # re-check with the team: about 40 minutes
+team_grace_hours: 6   # a briefing the team is on is not lost, but this long past when it was due it didn't come back
 overdue_push: true   # one push per request that didn't come back (never repeated); false = the watchdog skips it
 overdue_push_mode: "on"      # push table mode (config/alerts.yaml request_overdue): "on" sends, anything else shadows
 overdue_push_day_max: 3      # at most this many lost-request pushes a local day (each request still pushes once)

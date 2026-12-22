@@ -73,6 +73,32 @@ def line_place(lat: float, lon: float) -> str | None:
     return None
 
 
+def _near(a: dict, b: dict) -> bool:
+    from bb import anyplace, watchspots
+    return anyplace.km(a["lat"], a["lon"], b["lat"], b["lon"]) <= float(watchspots.cfg()["near_km"])
+
+
+def plan_there(where: dict, now: datetime, root: Path | None = None) -> dict | None:
+    """"""
+    from bb import plans
+    if where.get("source") != "manual" or where.get("base"):
+        return None
+    types = (wcfg().get("trip_daily") or {}).get("types", [])
+    try:
+        wp = plans.watch_places(now, root)
+    except Exception:  # noqa: BLE001
+        return None
+    for w in wp:
+        try:
+            soon = datetime.fromisoformat(str(w["start"]).replace("Z", "+00:00")) <= now + timedelta(days=int(wcfg()["days"]))
+        except (TypeError, ValueError):
+            continue
+        lp = line_place(w["lat"], w["lon"])
+        if soon and w.get("type") in types and _in_box(w["lat"], w["lon"]) and (_near(where, w) or (lp and lp in where.get("stations", []))):
+            return w
+    return None
+
+
 def places(now: datetime, root: Path | None = None) -> tuple[list[dict], dict, list[str]]:
     """"""
     from bb import plans, whereabouts
@@ -81,14 +107,24 @@ def places(now: datetime, root: Path | None = None) -> tuple[list[dict], dict, l
     notes: list[str] = []
     seen: set[str] = set()
     base = whereabouts.at(now, root=root, trips=False)
-    stations = list(where.get("stations", [])) + [s for s in base.get("stations", []) if s not in where.get("stations", [])]
+    trip = plan_there(where, now, root)
+    if trip and line_place(trip["lat"], trip["lon"]) in base.get("stations", []):
+        trip = None                       # the home base's own row covers it, as on any trip there
+    stations = ([] if trip else list(where.get("stations", []))) + [s for s in base.get("stations", []) if trip or s not in where.get("stations", [])]
     for st in stations:
         if st not in cfg()["replay"]["places"]:
             continue                      # kville: the K-ville tab covers it; krdu is the Durham wire
         pl = config.place(st)
         out.append({"id": st, "name": pl["name"], "lat": pl["lat"], "lon": pl["lon"], "role": "home",
-                    "line_place": st, "base": base.get("place")})
+                    "line_place": st, "base": where["place"] if where.get("source") == "manual" and st in where["stations"] else base.get("place")})
         seen.add(st)
+    if where.get("source") == "manual" and not trip and not seen & set(where["stations"]):
+        if _in_box(where["lat"], where["lon"]):
+            out.insert(0, {"id": where["id"], "name": where["place"], "lat": where["lat"], "lon": where["lon"], "role": "home",
+                           "line_place": None, "base": where["place"]})
+            seen.add(where["id"])
+        else:
+            notes.append(f"{where['place']} isn't covered (the screen covers the US only)")
     if not out:
         notes.append(f"{base.get('place', 'unknown')} isn't covered (the screen needs US weather stations)")
     horizon = now + timedelta(days=int(wcfg()["days"]))
@@ -128,6 +164,8 @@ def places(now: datetime, root: Path | None = None) -> tuple[list[dict], dict, l
              "plan_id": w["plan_id"], "line_place": lp, "from": first}
         if w.get("type"):
             q["plan_type"] = w["type"]
+        if trip and w["id"] == trip["id"]:
+            q["here"] = True
         if w.get("start") and w.get("end"):
             q["window"] = [str(w["start"]), str(w["end"])]   # step 3 3.1: the plan's own window, its question's
         try:
@@ -135,11 +173,11 @@ def places(now: datetime, root: Path | None = None) -> tuple[list[dict], dict, l
         except (KeyError, TypeError, ValueError):
             pass
         out.append(q)
-    out += _spots(root, seen, notes)
+    out += _spots(root, seen, notes, where if where.get("source") == "manual" else None)
     return out, where, notes
 
 
-def _spots(root: Path | None, seen: set[str], notes: list[str]) -> list[dict]:
+def _spots(root: Path | None, seen: set[str], notes: list[str], here: dict | None = None) -> list[dict]:
     """Step 4 V3"""
     from bb import watchspots
     out: list[dict] = []
@@ -151,7 +189,7 @@ def _spots(root: Path | None, seen: set[str], notes: list[str]) -> list[dict]:
     for s in spots:
         lp = line_place(s["lat"], s["lon"])
         key = lp or s["id"]
-        if key in seen:
+        if key in seen or (here and _near(here, s)):
             continue
         seen.add(key)
         q = {"id": key, "name": s["name"], "lat": s["lat"], "lon": s["lon"], "role": "place", "spot_id": s["id"], "line_place": lp}
@@ -489,8 +527,9 @@ def blend_votes(today: date, odds: list[dict], src: "Sources", gaps: list[str]) 
     pl = config.load("places")["places"]
     days = [(today + timedelta(days=i)).isoformat() for i in range(1, int(bc.get("days", 7)) + 1)]
     out = []
-    for pid in bc["places"]:
-        st = pl.get(pid) or {}
+    extra = {x["id"]: x for x in bc.get("extra") or []}      # scored only: never screened, never shown (step 4 Q4)
+    for pid in list(bc["places"]) + list(extra):
+        st = extra.get(pid) or pl.get(pid) or {}
         if st.get("lat") is None:
             gaps.append(f"blend {pid}: no coordinates")
             continue
@@ -516,7 +555,8 @@ def blend_votes(today: date, odds: list[dict], src: "Sources", gaps: list[str]) 
             nbm = {hz: _short_share(odds, pid, d, hz) for hz in thr}
             out.append({"place": pid, "date": d, "lead_days": i + 1, "votes": votes,
                         "nbm": {k: v for k, v in nbm.items() if v is not None},
-                        **({"votes_split": split} if split else {})})
+                        **({"votes_split": split} if split else {}),
+                        **({"at": {k: st[k] for k in ("name", "lat", "lon", "snow_station")}} if pid in extra else {})})
     return out
 
 
@@ -780,10 +820,9 @@ def cards_from(rec: dict, prev: dict | None = None) -> list[dict]:
                                                                      "partial": t.get("partial")}
     for f in rec["flags"]:
         hits.setdefault((f["place"], f["group"]), {}).setdefault(f["date"], {"why": f["what"], "p": None})
-    # a plan place opens cases only from the plan's first day (places()["from"]); home places have no "from"
-    since = {p["id"]: p["from"] for p in rec.get("places", []) if p.get("from")}
+    since = {p["id"]: p["from"] for p in rec.get("places", []) if p.get("from") and not p.get("here")}
     # step 1 F2 1.4: ...and only up to its last day; a watch never outlives the plan that brought the place in
-    until = {p["id"]: p["to_date"] for p in rec.get("places", []) if p.get("role") == "plan" and p.get("to_date")}
+    until = {p["id"]: p["to_date"] for p in rec.get("places", []) if p.get("role") == "plan" and p.get("to_date") and not p.get("here")}
     folded: dict[tuple, dict] = {}
     for j in rec["jumps"]:
         if j["date"] in hits.get((j["place"], j["group"]), {}) and j["date"] >= since.get(j["place"], ""):

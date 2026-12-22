@@ -1,7 +1,6 @@
 """The hourly watchdog calls `update`: once the trip has ended it fetches the reports and writes
 `<out_dir>/<plan_id>.json`, re-fetching each hour until every report is in or `give_up_after` passes; a finished
-receipt is never rewritten. bb.wants puts it on the trip's Past plans card (`receipt`). No push.
-
+receipt is never rewritten. bb.wants puts it on the trip's Past plans card (`receipt`). 
     python -m bb.receipt update [--now UTC] [--dry-run]
 """
 
@@ -183,13 +182,13 @@ def compose(rc: dict, plan: dict, said_rows: list[dict], reports: dict[str, dict
         lines.append("So: " + "; ".join(verdicts) + ".")
     return {"schema": "receipt.v1", "plan_id": plan["id"], "title": f"How {place} turned out",
             "lines": lines, "said": said_rows, "reports": reports, "station": rc["station"],
-            "total_snow_m": round(total, 5), "missing": missing, "complete": complete,
+            "total_snow_m": round(total, 5), "inner_snow_m": round(inner, 5), "missing": missing, "complete": complete,
             "written_utc": _utc(now)}
 
 
 def update(now: datetime, root: Path | None = None, get=None, dry_run: bool = False) -> list[str]:
     """Write or refresh every configured receipt whose trip has ended. Returns what changed (plan ids)."""
-    from bb import plans
+    from bb import plans, tripreceipt
     root = root or config.ROOT
     reg = plans.read_registry(root)
     changed = []
@@ -202,11 +201,15 @@ def update(now: datetime, root: Path | None = None, get=None, dry_run: bool = Fa
             continue
         d0, d1 = date.fromisoformat(rc["reports"][0]), date.fromisoformat(rc["reports"][-1])
         fetch = get or (lambda url: net.default().get(url, cache=False))
-        reports = parse_reports(fetch(acis_url(rc["station"], d0, d1)).decode("utf-8", "replace"))
+        try:
+            reports = parse_reports(fetch(acis_url(rc["station"], d0, d1)).decode("utf-8", "replace"))
+        except (OSError, ValueError, KeyError) as e:       # asked again next hour; the other trips' receipts still go ahead
+            print(f"bb.receipt: {rc['plan']}: {type(e).__name__}: {e}", file=sys.stderr)
+            continue
         reports = {d: v for d, v in reports.items() if d in rc["reports"]}
         give_up = now.astimezone(ZoneInfo(rc.get("tz", "America/New_York"))).date() > date.fromisoformat(rc["give_up_after"])
         complete = all(d in reports for d in rc["reports"]) or give_up
-        rec = compose(rc, plan, said(plan, root), reports, complete, now)
+        rec = tripreceipt.beside(compose(rc, plan, said(plan, root), reports, complete, now), plan, root)
         if old and {k: old.get(k) for k in ("lines", "complete")} == {k: rec[k] for k in ("lines", "complete")}:
             continue
         if not dry_run:
@@ -214,7 +217,7 @@ def update(now: datetime, root: Path | None = None, get=None, dry_run: bool = Fa
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(json.dumps(rec, indent=1, sort_keys=True, ensure_ascii=False) + "\n")
         changed.append(rc["plan"])
-    return changed
+    return changed + (tripreceipt.update(now, root, dry_run=dry_run) if get is None else [])
 
 
 def card_part(pid: str, root: Path | None = None) -> dict | None:
@@ -222,7 +225,7 @@ def card_part(pid: str, root: Path | None = None) -> dict | None:
     r = read(pid, root)
     if not r:
         return None
-    return {k: r.get(k) for k in ("title", "lines", "complete", "written_utc")}
+    return {k: r.get(k) for k in ("title", "lines", "complete", "written_utc", "rows")}
 
 
 def main(argv: list[str] | None = None) -> int:

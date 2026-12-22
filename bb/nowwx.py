@@ -67,7 +67,7 @@ def metar(here: dict, get: Getter, now: datetime) -> dict | None:
     """The observation for this place: the configured station, else the nearest in a box around it."""
     cfg = settings()
     sid = (cfg.get("stations") or {}).get(here.get("place"))
-    if not sid and here.get("source") == "home":
+    if not sid and here.get("source") in ("home", "manual"):
         sid = next((s.upper() for s in here.get("stations") or [] if s.lower().startswith("k")), None)
     if here.get("lat") is None and not sid:
         return None

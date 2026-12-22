@@ -101,7 +101,7 @@ def sharpen(first: str, today: date) -> str:
 
 
 def where(card: dict, rec: dict) -> str:
-    role = next((p["role"] for p in rec.get("places", []) if p["id"] == card["place"]), "home")
+    role = next(("home" if p.get("here") else p["role"] for p in rec.get("places", []) if p["id"] == card["place"]), "home")
     return "near you" if role == "home" else "at a place you watch" if role == "place" else "where you're headed"
 
 

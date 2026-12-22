@@ -1,11 +1,14 @@
-/* ------------------------------------------------------------------ The desk room (#room-<case>)
- * Who worked the case and what each said: the seats perched on a wire (gut number or "no move"), the seats not on
+/* ------------------------------------------------------------------ The forecasters' debate (#room-<case>)
+ * The chain first: one number, from the models through each forecaster to the Chief. Everyone's notes are folded under it:
+ * who worked the case and what each said: the seats perched on a wire (gut number or "no move"), the seats not on
  * this case, "How X% became Y%" drawn from the card's path steps, then one card per seat (memo summary, moves with
  * the Chief's and the Red Team's verdicts, evidence) and the Chief's own card. Every number is from desk/<case>/<run>.
  */
 const DEBATERS = ["local-analyst", "ensemble-analyst", "mesoscale-analyst", "observations-analyst", "red-team", "wildcard"];
 const SHORT_NAME = { "local-analyst": "Local", "ensemble-analyst": "Ensemble", "mesoscale-analyst": "Mesoscale",
   "observations-analyst": "Observations", "red-team": "Red Team", wildcard: "Wildcard", chief: "Chief" };
+const SEAT_WORD = { "mesoscale-analyst": "Storm-scale forecaster", "observations-analyst": "Observations forecaster", "local-analyst": "Local forecaster",
+  "ensemble-analyst": "Ensemble forecaster", "red-team": "Red Team", wildcard: "Wildcard" };
 const EVIDENCE_WORD = { observed: "Observed", model: "Model", judgment: "Judgment", history: "History", expert: "Expert" };
 
 function leadEvent(room) { const e = arr(room.events)[0]; return e ? str(e.event) : ""; }
@@ -24,35 +27,71 @@ function wireTag(s, room) {
   return { text: "no move", tone: "blue" };
 }
 
+/** The number they argued about: the first one a forecaster moved, else the first anyone put a number on, else the first. */
+function arguedEvent(room) {
+  const evs = arr(room.events).filter((e) => e && e.event && isNum(e.team_pct)), any = (f) => evs.find((e) => arr(room.seats).some((s) => arr(s[f]).some((x) => x && x.event === e.event)));
+  return any("moves") || any("gut") || evs[0] || null;
+}
+/** The debate about one number as a chain (step 4 Q4, item 2.9): where the models started, each forecaster's own estimate
+ * with an arrow against it and one line, what the Chief did. A name opens that forecaster's notes. Numbers are the card's. */
+function chainFor(room, ev) {
+  const path = arr(room.path).find((p) => p && p.event === ev.event), steps = path ? arr(path.steps).filter((s) => isNum(s.pct)) : [];
+  if (!steps.length || !isNum(ev.team_pct)) return null;
+  const base = steps[0].pct, final = ev.team_pct, silent = [];
+  const node = (cls, pct, who, line, note) => h("li.c-node." + cls, h("span.c-pct", pct), h("div", who, line ? h("div.small", line) : null, note ? h("div.small.c-note", note) : null));
+  const ol = h("ol.chain", node("base", base + "%", h("b", "Computer models"), "Where the forecasters start"));
+  for (const s of arr(room.seats).filter((x) => x && DEBATERS.includes(x.seat))) {
+    const g = arr(s.gut).find((x) => x && x.event === ev.event && isNum(x.pct)), m = arr(s.moves).find((x) => x && x.event === ev.event);
+    if (!g && !m && !(s.seat === "red-team" && s.filed)) { silent.push(SEAT_WORD[s.seat]); continue; }
+    const dir = !g || g.pct === base ? "same" : g.pct < base ? "down" : "up";
+    const name = h("button.c-who", { type: "button", "data-open-seat": s.seat, "aria-label": SEAT_WORD[s.seat] + ": open their notes" }, SEAT_WORD[s.seat],
+      dir === "same" ? null : h("span.c-arrow", { "aria-hidden": "true" }, dir === "down" ? "↓" : "↑"));
+    const why = m && !m.accepted ? str(m.reason) : "";
+    ol.append(node(dir, g ? g.pct + "%" : "·", name, firstSentences(s.memo_summary, 1),
+      m ? (m.accepted ? "Asked for a change; it went in." : "Asked for a change; it was turned down" + (why ? ": " + why : ".")) : ""));
+  }
+  const dec = arr(obj(room.chief).decisions).filter((d) => d && d.event === ev.event), took = dec.filter((d) => d.accepted).length;
+  ol.append(node("final", final + "%", h("b", "Chief, the final number"), final === base
+    ? took ? "Took " + took + " of " + dec.length + " changes; the number came out the same." : dec.length ? "Kept the models' number." : "Kept the models' number: nobody asked for a change."
+    : "Took " + took + " of " + dec.length + (dec.length === 1 ? " change." : " changes."),
+    steps.some((s) => s.kind === "cap") ? "The limit on how far the team can move a number set it at " + final + "%." : ""));
+  return h("div.chain-box", ol, silent.length ? h("p.small", "No number of their own on this: " + silent.join(", ") + ".") : null);
+}
 VIEWS.room = (id) => {
-  const room = model.room(id);
-  const b = model.briefing(id);
+  const room = model.room(id), b = model.briefing(id);
   const root = h("div.room");
   root.append(h("div.between.room-top", h("a.back", { href: "#briefing-" + id }, "‹ Briefing"), outcomeTag(id)));
-  if (!room) { root.append(h("p.empty", "The forecasters' room for this case isn't here yet. It appears when they publish the briefing.")); return root; }
-  const tz = model.where().tz;
-  root.append(h("div.eyebrow", "Desk room · briefed " + dayLabel(room.issued_utc || (b && b.issued), tz) + (room.night_desk ? " · night desk" : "")));
-  root.append(h("h1.b-title.serif", cap(str(room.question)) || id));
-  root.append(wireScene(room));
-
-  let n = 1;
-  for (const p of roomPaths(room)) { root.append(pathSection(p, n++)); }
+  if (!room) { root.append(h("p.empty", "The forecasters' debate for this case isn't here yet. It appears when they publish the briefing.")); return root; }
+  const tz = model.where().tz, lead = arguedEvent(room), chain = lead && chainFor(room, lead);
+  root.append(h("div.eyebrow", "The forecasters' debate · briefed " + dayLabel(room.issued_utc || (b && b.issued), tz) + (room.night_desk ? " · overnight" : "")));
+  root.append(h("h1.b-title.serif", plainPlaces(cap(str(room.question))) || id));
+  const paths = roomPaths(room), mainPath = lead && arr(room.path).find((p) => p && p.event === lead.event);
+  if (chain) {
+    root.append(h("p.chain-q", plainPlaces(cap(str(lead.wording)))));
+    const steps = arr(mainPath.steps).filter((s) => isNum(s.pct));
+    if (steps.length > 2) root.append(pathChart(steps));
+    root.append(chain);
+  }
   root.append(roomActions(id, room));
+  const keep = new Set(requestsShown().map((r) => r.id));
+  const mine = requestRows().filter((r) => ((r.target && r.target.case === id) || r.case === id) && (r.status === "done" || keep.has(r.id)));
+  if (mine.length) root.append(sect(1, "Your requests"), h("div.card.req-box", ...mine.slice(0, 5).map(requestRow)));
 
-  root.append(sect(n++, "The seats"));
   const list = h("div.seat-list");
   for (const s of arr(room.seats)) list.append(seatCard(s, room, id));
   list.append(chiefCard(room, b));
-  root.append(list);
-  const mine = requestRows().filter((r) => (r.target && r.target.case === id) || r.case === id);
-  if (mine.length) {
-    root.append(sect(n++, "Your requests"));
-    const box = h("div.card.req-box");
-    for (const r of mine.slice(0, 5)) box.append(requestRow(r));
-    root.append(box);
-  }
+  const others = paths.filter((p) => !chain || p !== mainPath);
+  root.append(h("details.fold.card.notes", { id: "room-notes", open: chain ? null : "" }, h("summary", h("span.serif", "Everyone's notes"), icon("chevron", 16)),
+    h("div.fold-body", wireScene(room), ...others.map((p) => pathSection(p, 0)), list)));
   return root;
 };
+document.addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-open-seat]"), f = $("room-notes");
+  if (!b || !f) return;
+  f.open = true; f.__user = true;
+  const c = f.querySelector('.seat-card[data-seat="' + b.dataset.openSeat + '"]');
+  if (c) c.scrollIntoView({ block: "center" });
+});
 
 function outcomeTag(id) {
   const parts = scoredParts(id);
@@ -111,7 +150,7 @@ function pathSection(p, n) {
   const moved = first.pct !== last.pct || steps.length > 2;
   const title = !moved ? "Why it stayed at " + first.pct + "%" : first.pct === last.pct ? "How " + first.pct + "% stayed " + last.pct + "%" : "How " + first.pct + "% became " + last.pct + "%";
   const box = h("div.path-box");
-  box.append(sect(n, title));
+  box.append(n ? sect(n, title) : h("h3.path-t.serif", title));
   box.append(pathChart(steps));
   const lines = h("ol.path-steps");
   for (const s of steps) lines.append(h("li", { "data-kind": s.kind }, h("span.ps-dot"), h("span", str(s.label)), h("span.ps-v", s.pct + "%")));

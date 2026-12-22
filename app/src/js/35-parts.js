@@ -35,6 +35,7 @@ function linkHash(link) {
   const tab = str(link.tab).toLowerCase(), id = str(link.id).toLowerCase().replace(/[^a-z0-9-]/g, "");
   if (tab === "briefings" && id) return "#briefing-" + id;
   if (tab === "desk" && id) return "#room-" + id;
+  if (tab === "hours" && id) return "#hours-" + id;
   if (TABS.includes(tab)) { if (id) state.focusId = id; return "#" + tab; }
   return null;
 }
@@ -108,6 +109,8 @@ function miniPlan(plan) {
     c.append(h("div.flight-line.small", h("span", [f.flight, dateLabel(ymdOf(plan.start, ET))].filter(Boolean).join(" · ")),
       h("span.dash"), icon("plane", 14), h("span.dash"), h("span", "Lands " + clock(plan.end, ET) + " ET")));
     if (plan.meter && str(plan.meter.label)) c.append(h("p.small", plainPlaces(plan.meter.label)));
+  } else if (plan.type !== "trip") {
+    c.append(...hoursLines(plan));
   } else if (arr(plan.days).length) {
     c.append(dayBars(plan));
   }
@@ -131,15 +134,15 @@ function miniKville(k) {
   return c;
 }
 /** A briefing as one row: question, date and status, the lead number. */
-function briefRow(b) {
+function briefRow(g) {
+  const b = g.list[0];
   const lead = b.lead && isNum(b.lead.display_pct) ? b.lead.display_pct : null;
   const sub = [dayLabel(b.issued, model.where().tz)];
   if (b.status === "partial") sub.push("partial");
   if (b.status === "team_unfinished") sub.push("code's answer");
   if (b.status === "team_meeting") sub.push(b.late ? "team not finished" : "team still meeting");
-  if (b.follows) sub.push("update");
   return h("a.brow", { href: "#briefing-" + b.id },
-    h("div", h("div.q", b.question || b.id), h("div.small", sub.join(" · "))),
+    h("div", h("div.q", g.title || plainPlaces(cap(b.question)) || b.id), h("div.small", sub.join(" · "))),
     lead == null ? h("span.num.s", "–") : figure(lead + "%", "s"));
 }
 function deskList(rows) {
@@ -147,3 +150,8 @@ function deskList(rows) {
   for (const r of rows) ul.append(h("li", h("span.dot-s", { "data-state": r.state }), h("span", r.label), h("span.at", r.at)));
   return ul;
 }
+/** The first n sentences of a memo, without a leading "Verdict: adjust." */
+const firstSentences = (t, n) => { const s = str(t).replace(/\*\*/g, "").replace(/\s+/g, " ").trim().replace(/^Verdict:\s*\w[\w-]*\.\s+/, "");
+  const all = (s.match(/.+?[.!?…](?=\s+[A-Z0-9"“]|$)/g) || [s]);
+  while (n < all.length && all.slice(0, n).join(" ").split(" ").length < 4) n++;      // "Held." alone says nothing
+  return all.slice(0, n).join(" "); };

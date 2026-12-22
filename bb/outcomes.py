@@ -663,13 +663,17 @@ def run(now: datetime, cases: Path = Path("cases"), root: Path = ledger.ROOT, ge
         d0, d1 = min(ds), min(max(ds), settled)
         if d0 <= d1 and place in config.load("places")["places"]:
             truth.load(place, d0, d1)
-    registry = _plan_places(notes) if any(f["type"] == "event" for f in frames.values()) else {}
+    known = config.load("places")["places"]
+    registry = _plan_places(notes) if any(f["type"] == "event" or f["place"] not in known for f in frames.values()) else {}
     for key, f in sorted(frames.items()):
         try:
             if f["type"] == "event":
                 ev = _with_place(f["event"], registry)
                 o = decide(ev, events.classify(ev), now, cached)
             elif f["type"] in ("screen_day", "screen_span"):
+                if f["place"] not in known and not f.get("at") and (registry.get(f["place"]) or {}).get("lat") is not None:
+                    pt = registry[f["place"]]        # a trip's line from before step 4 V3, written without its point
+                    f = {**f, "at": {k: pt[k] for k in ("name", "lat", "lon", "snow_station") if pt.get(k) is not None}}
                 if f["place"] not in config.load("places")["places"] and f.get("at") and f["group"] in SCREEN_EVENT:
                     o = decide_at(f, now, cached)
                     if o is not None:

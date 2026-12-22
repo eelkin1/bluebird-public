@@ -152,9 +152,12 @@ def plan_events(p: dict, now: datetime, cold: bool) -> tuple[str, str, list[dict
 
 def today_events(where: dict, now: datetime, cold: bool) -> tuple[str, str, list[dict]] | None:
     st = next((s for s in where.get("stations", []) if s != "kville"), None)
-    if not st:
+    if where.get("source") == "manual" and (not st or st not in config.load("places")["places"]):
+        pl, st = {"name": where["place"], "lat": where["lat"], "lon": where["lon"]}, None
+    elif not st:
         return None
-    pl = config.place(st)
+    else:
+        pl = config.place(st)
     if not _in_us(pl["lat"], pl["lon"]):
         return None
     z = ZoneInfo(cfg()["tz"])
@@ -162,7 +165,7 @@ def today_events(where: dict, now: datetime, cold: bool) -> tuple[str, str, list
     end = datetime(loc.year, loc.month, loc.day, tzinfo=z) + timedelta(days=1)
     t = cfg()["thresholds"]
     place = _place(pl["name"], pl["lat"], pl["lon"], pl.get("station") or st)
-    src = f"{st.upper()} observations (IEM), over the window"
+    src = f"{st.upper()} observations (IEM), over the window" if st else "NWS observations nearest the place (IEM), totals over the window"
     evs = [_ev(1, place, now, end, "precip_amount", "total", ">=", t["rain_measurable_m"], "m", src,
                f"Measurable rain or melted snow at {pl['name']} today")]
     if cold:
@@ -197,7 +200,10 @@ def home_alert_event(now: datetime, root: Path | None, where: dict, n: int) -> d
     z = ZoneInfo(cfg()["tz"])
     today = now.astimezone(z).date()
     tomorrow = (today + timedelta(days=1)).isoformat()
-    homes = {p["id"]: p for p in rec.get("places", []) if p.get("role") == "home"}
+    homes = {p["id"]: p for p in rec.get("places", []) if p.get("role") == "home" or p.get("here")}
+    if where.get("source") == "manual":
+        from bb import setwhere
+        homes = {k: p for k, p in homes.items() if k == setwhere.screen_id(where, now, root)}
     cands = [c for c in rec.get("cards", []) if c.get("level") in ("watching", "heads_up") and c.get("place") in homes
              and c.get("group") in HOME_GROUPS and c.get("first", "9999") <= tomorrow and c.get("last", "") >= today.isoformat()]
     if not cands:
@@ -247,7 +253,8 @@ def plan_watch_event(now: datetime, root: Path | None, p: dict, evs: list[dict])
         return None
     z = ZoneInfo(cfg()["tz"])
     p0, p1 = max(now, _parse(p["start"])), _parse(p["end"])
-    places = {x["id"] for x in rec.get("places", []) if x.get("plan_id") == p.get("id")}
+    from bb import wants
+    places = {r["id"] for r in (wants._row(p, x, rec) for x in wants._ends(p)[:1]) if r}      # near home, the home station's
     w = config.load("tripwires")["hazards"]
     pl = p["place"]
     place = _place(pl["name"], pl["lat"], pl["lon"], pl.get("code"))

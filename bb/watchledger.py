@@ -72,6 +72,8 @@ def lines(rec: dict) -> list[dict]:
                 continue
             frame = {"type": "screen_day", "place": b["place"], "date": b["date"], "group": g}
             ev = f"watch:{b['place']}:{b['date']}:{g}"
+            if b.get("at"):                  # an inland station outside config/places.yaml: checked at its own snow station
+                frame["at"] = b["at"]
             kw = {"lead_days": b["lead_days"], "families": sorted(v), "untested": True}
             for c, p in v.items():
                 out.append(pred(f"ens_{c}", ev, frame, p, **kw))

@@ -96,5 +96,7 @@ push_table:
   drill:            {budget: out, family: drill, cap: {n: 1, per: local_day}, quiet: standard}   # level 5.1 live drill only
   request_overdue:  {budget: in, family: requests, cap: {n: "requests:overdue_push_day_max", per: local_day}, quiet: standard,
                      mode: "requests:overdue_push_mode"}
+  plan_found:       {budget: in, family: plans, cap: {n: 1, per: local_day}, quiet: standard}
+  trip_receipt:     {budget: in, family: receipts, cap: {n: 1, per: request}, quiet: standard}
   minute_alert:     {budget: in, family: minute, quiet: standard}
   minute_warning:   {budget: over, family: minute, quiet: none}

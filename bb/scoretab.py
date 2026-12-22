@@ -1,4 +1,4 @@
-"""Five cards, written once a day by the hourly sweep (config/deskroom.yaml `scorecard.hour_local`, after the
+"""Six cards, written once a day by the hourly sweep (config/deskroom.yaml `scorecard.hour_local`, after the
 7:12 am scoring run), every number from files code already wrote:
 
     python -m bb.scoretab [--now UTC]       (prints the payloads)
@@ -90,7 +90,7 @@ def asks(root: Path) -> list[dict]:
             out.append({"case": case, "event": ev["id"], "key": f"{case}:{ev['id']}", "question": doc.get("question"),
                         "wording": ev.get("wording"), "asked_utc": doc.get("asked_utc") or w["start_utc"],
                         "start": _when(w["start_utc"]), "end": _when(w["end_utc"]),
-                        "place": pl, "what": (ev["variable"], ev["statistic"], th["op"], float(th["value"])),
+                        "place": pl, "ev": ev, "what": (ev["variable"], ev["statistic"], th["op"], float(th["value"])),
                         "auto": case.startswith("morning-"), "chat": case.startswith("chat-")})
     return out
 
@@ -155,7 +155,16 @@ def _said(scored: list[dict], order: list[str]) -> dict | None:
     return None
 
 
-def _row(a: dict, said: dict, scored: list[dict], outcome: dict, basis) -> dict:
+def _official(a: dict, said: dict, saved: list[dict]) -> dict:
+    """What the Weather Service's forecast said when this number was made, and who was right (bb.officialcall)."""
+    from bb import officialcall
+    got = officialcall.for_event(saved, a["ev"], _when(said["made_utc"]))
+    return {"official": None if got is None else {"words": got["words"], "yes": got["yes"], "right": got["yes"] == bool(said["y"] >= 0.5),
+                                                  "made_utc": got["made_utc"]},
+            "against_official": officialcall.verdict(said["p"], got, bool(said["y"] >= 0.5))}
+
+
+def _row(a: dict, said: dict, scored: list[dict], outcome: dict, basis, saved: list[dict] = ()) -> dict:
     y, cp = said["y"], said["checkpoint"]
     at = {r["issuer"]: r for r in scored if r["checkpoint"] == cp}
     base = at.get("desk_baseline") if said["by"] == "team" else None
@@ -177,13 +186,14 @@ def _row(a: dict, said: dict, scored: list[dict], outcome: dict, basis) -> dict:
             "team_pct": None if quick else _pct(said["p"]), "quick_pct": _pct(said["p"]) if quick else None,
             "quick_basis": basis if quick else None, "baseline_pct": None if base is None else _pct(base["p"]),
             "guidance": guide, "happened": bool(y >= 0.5), "measured": measured(outcome), "near_miss": bool(said.get("near")),
-            "brier_team": None if quick else round(bt, 4), "verdict": verdict, "auto": a["auto"], "chat": a["chat"]}
+            "brier_team": None if quick else round(bt, 4), "verdict": verdict, "auto": a["auto"], "chat": a["chat"],
+            **_official(a, said, saved)}
 
 
 def record(root: Path, now: datetime) -> dict:
     """"""
-    from bb import cards as _c, ledger, scoring
-    c = settings()
+    from bb import cards as _c, ledger, officialcall, scoring
+    c, saved = settings(), officialcall.saved(root)
     order = list(c["checkpoints"])
     lines = ledger.read(root / "ledger")
     quick = quick_lines(root, lines)
@@ -221,7 +231,7 @@ def record(root: Path, now: datetime) -> dict:
             # the forecast in force: the newest of them made before the window (else the first after it opened)
             best = min(gave, key=lambda a: (order.index(said[a["key"]]["checkpoint"]),
                                             -_when(said[a["key"]]["made_utc"]).timestamp()))
-            row = _row(best, said[best["key"]], scored[best["key"]], outs.get(best["key"], {}), basis.get(best["key"]))
+            row = _row(best, said[best["key"]], scored[best["key"]], outs.get(best["key"], {}), basis.get(best["key"]), saved)
             row.update(extra, earlier=[{"case": a["case"], "asked_utc": _c.utc_text(_when(a["asked_utc"])),
                                         "pct": _pct(said[a["key"]]["p"]) if said[a["key"]] else counts_pct(a)}
                                        for a in g if a is not best],
@@ -460,9 +470,10 @@ def usage_card(now: datetime, root: Path, version: str | None = None, writer: st
 
 def all_cards(now: datetime, root: Path | None = None, version: str | None = None, writer: str = "scoretab") -> list[dict]:
     """Every Scorecard card; one that fails is left out (the others still go)."""
+    from bb import proof
     root = root or config.ROOT
     out = []
-    for fn in (cases_card, archive_card, kville_card, seats_card, usage_card):
+    for fn in (proof.card, cases_card, archive_card, kville_card, seats_card, usage_card):
         try:
             c = fn(now, root, version, writer)
         except Exception:  # noqa: BLE001

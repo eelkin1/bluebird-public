@@ -17,6 +17,7 @@
      page on those cards on every tab (phone day and night, desktop) and every briefing, and refuses on any failure to
      draw, the page's self-report, a "snag" message, a script error or sideways overflow on the phone. Commit its
      record (`ops/runs/pagegate/`).
+     Also press everything on those cards: `node app/tests/press.js CARDS.json NOW_ISO OUT.json phone`, then `desktop`; 0 problems.
   3. `python -m bb.pagegate ok` must print "passed"; then compare `list_files` sha256 with the previous main copy,
      `publish_files` index.html from app/page.html, and compare the sha after.
   A refused page is fixed and gated again; the live page stays as it was.

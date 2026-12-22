@@ -154,7 +154,27 @@
     return out;
   }
 
+  const LOCAL = /^now\/[^/]+\/local$/, LOCAL_FRESH_MS = 6 * 3600e3, LOCAL_KM = 5;
+  const town = (s) => String(s || "").split(/[,(]/)[0].trim().toLowerCase();
+  const isPoint = (p) => !!p && typeof p.lat === "number" && typeof p.lon === "number" && isFinite(p.lat) && isFinite(p.lon);
+  const kmApart = (a, b) => Math.hypot((a.lat - b.lat) * 111.2, (a.lon - b.lon) * 111.2 * Math.cos(a.lat * Math.PI / 180));
+  /** The fresh local card for a place {name, lat, lon}: at its spot, never a neighbour's further than LOCAL_KM. */
+  function localFor(place, cards, now) {
+    if (!isPoint(place)) return null;
+    const t = now || Date.now();
+    return (cards || []).filter((c) => c && LOCAL.test(c.card_id) && isPoint(c.payload) && t - Date.parse(c.issued_utc) < LOCAL_FRESH_MS &&
+      !(c.payload.hide_after_utc && Date.parse(c.payload.hide_after_utc) < t) && kmApart(place, c.payload) <= LOCAL_KM)
+      .sort((a, b) => kmApart(place, a.payload) - kmApart(place, b.payload))[0] || null;
+  }
+  function localText(p, tz) {
+    const at = clockForms(p.forecast_utc, tz)[0];
+    return [`The forecast for ${p.name} itself (${p.source}${at ? ", updated " + at : ""})`]
+      .concat((p.periods || []).map((x) => `${x.name}: ${x.words}` + (x.chance ? ` Chance of rain or snow ${x.chance}.` : "")),
+        p.alerts ? (p.alerts.length ? p.alerts.map((a) => "In effect: " + a.headline) : ["No official alerts in effect."]) : []).join("\n");
+  }
+
   function cardText(card, tz) {
+    if (LOCAL.test(card.card_id)) return localText(card.payload, tz);
     return flatten(card.payload || {}, "", "", [], tz).join("\n");
   }
 
@@ -165,7 +185,16 @@
   function buildAssist(question, cards, pack, opts) {
     const o = Object.assign({ maxChars: 16000, tz: "America/New_York" }, opts || {});
     const q = words(question).filter((w) => !STOP.has(w));
-    const scored = (cards || []).filter((c) => c && c.card_id && c.payload).map((c) => {
+    // the hour-by-hour charts are arrays for drawing, unreadable as text and big enough to crowd out the rest
+    const pool = (cards || []).filter((c) => c && c.card_id && c.payload && !/^now\/[^/]+\/hours$/.test(c.card_id));
+    const asked = " " + words(String(question || "") + " " + String(o.about || "")).join(" ") + " ";
+    const where = (pool.find((c) => c.card_id === "now/where/here") || {}).payload;
+    const mine = localFor(where, pool, o.now);
+    const scored = pool.map((c) => {
+      if (LOCAL.test(c.card_id)) {
+        const name = " " + words(town(c.payload.name)).join(" ") + " ";
+        return { c, s: c === o.must ? 1000 : name.trim() && asked.includes(name) ? 100 : c === mine ? 50 : 0 };
+      }
       const t = (c.card_id + " " + JSON.stringify(c.payload)).toLowerCase();
       let s = ALWAYS.includes(c.card_id) ? 5 : 0;
       if (/^now\/home-[^/]+\/watch$/.test(c.card_id)) s += 3;
@@ -300,6 +329,10 @@
     }
     const tab = t.match(/^(?:open|show|go to|show me|take me to)?\s*(?:the\s+)?([a-z-]+)(?:\s+tab)?$/);
     if (has("open_tab") && tab && TABS[tab[1]]) return { action: "open_tab", args: { tab: TABS[tab[1]] } };
+    const hours = t.match(/^(?:show me |open )?(?:the |an? )?(?:hour[- ]by[- ]hour|hourly)(?: (?:chart|forecast|weather))*(?: (?:for|in|at) (.+))?$/);
+    // "Aspen tomorrow", "5 pm", "Boston on Friday": a question about a time, so it goes to the desk
+    const timed = hours && hours[1] && /\d|\b(today|tonight|tomorrow|now|noon|midnight|weekend|(this|next) \w+|(mon|tues|wednes|thurs|fri|satur|sun)day|on (mon|tue|wed|thu|fri|sat|sun))\b/.test(hours[1]);
+    if (has("open_hours") && hours && !timed) return { action: "open_hours", args: { place: hours[1] ? String(text).trim().replace(/[.!?]+$/, "").slice(-hours[1].length) : "" } };
     const seats = seatsIn(t);
     if (has("argue") && /\b(argue|debate|fight it out|go at it)\b/.test(t) && seats.length >= 2) {
       return { action: "argue", args: Object.assign({ seats }, topic(t) ? { topic: topic(t) } : {}) };
@@ -519,6 +552,8 @@
       "first person, plain English, two to four sentences each, in physical terms (air masses, wind, cloud, ground).",
       "Seats: " + (seats.length ? ["chief"].concat(seats).join(", ") : "chief, ensemble-analyst, local-analyst, observations-analyst, mesoscale-analyst, red-team") + ".",
       ...(askLine ? [askLine] : []),
+      "When he asks about the weather somewhere, answer from that town's own forecast below: the days he means, with temperatures,",
+      "rain or snow, wind, and any warning in effect. Never give another town's or airport's numbers in its place.",
       "Use only what is below. Repeat a number only exactly as it appears below; never compute or estimate one.",
       "Talk about the weather, never about how Bluebird works inside (cases, framing, runs, cards, code, the desk).",
       "If a good answer needs a number that isn't below (a fresher run, another place or time), still answer what you can,",
@@ -531,7 +566,10 @@
       "he means, both included (YYYY-MM-DD); lat and lon are the place's. These fields are not shown, so the number rules above",
       "don't apply to them. Use [] when he asks for no forecast (why, how sure, small talk, the past) or the question is still",
       "the one the desk room below already answers.",
+      "Set place to the town or spot whose coming weather he is asking about (also when he only says here or there), with its own",
+      "centre's lat and lon: not a nearby city's. Use null when he asks about no place's weather, or about the desk room's own question.",
       "Reply with JSON only: {\"turns\": [{\"seat\": \"<seat id>\", \"text\": \"...\"}], \"need_code\": \"\", \"full\": false,",
+      "\"place\": {\"name\": \"Aspen, CO\", \"lat\": 39.1911, \"lon\": -106.8175},",
       "\"forecast\": [{\"what\": \"snow\", \"over\": 0.1, \"place\": \"Boston, MA\", \"lat\": 42.36, \"lon\": -71.01, \"from\": \"2030-03-04\", \"to\": \"2030-03-06\"}]}",
       "", "## What Bluebird knows about Owner", (pack && pack.text) || "(nothing)",
       "", "## Desk room" + (room ? `: ${room.question || ""}` : ""), files,
@@ -554,9 +592,23 @@
         num(l.over) ? { over: l.over } : {}));
   }
   async function teamTurn(question, sample, ctx) {
-    const c = ctx || {};
+    const r = await teamOnce(question, sample, ctx || {}, null);
+    if (r.status === "error" || !r.place) return r;
+    const c = localFor(r.place, (ctx || {}).cards, (ctx || {}).now);
+    const fetchIt = () => Object.assign(r, { status: "need_code", turns: [], need_code: `the forecast for ${r.place.name} itself`, getting: r.place.name });
+    if (!c) return fetchIt();
+    if (r.used.includes(c.card_id)) return r;
+    const again = await teamOnce(question, sample, ctx || {}, c);          // its forecast is here, but wasn't in front of the Chief
+    return again.status === "error" ? fetchIt() : again;
+  }
+  function placeOf(v) {
+    const p = v && typeof v === "object" ? { name: String(v.name || "").trim().slice(0, 60), lat: v.lat, lon: v.lon } : null;
+    return p && p.name && isPoint(p) && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180 ? p : null;
+  }
+  async function teamOnce(question, sample, c, must) {
     const room = c.room || null;
-    const b = buildAssist(question, (c.cards || []).filter((x) => !/^desk\//.test(x.card_id)), c.pack, { tz: c.tz, maxChars: 9000 });
+    const b = buildAssist(question, (c.cards || []).filter((x) => !/^desk\//.test(x.card_id)), c.pack, { tz: c.tz, maxChars: 14000,
+      about: (c.history || []).slice(-4).map((t) => t.text).join(" "), must, now: c.now });
     const cardsBlock = b.input[0].content.split("## Cards\n")[1].split("\n\n## Question")[0];
     const transcript = (c.history || []).map((t) => ({ name: t.name || (t.who === "owner" ? "Owner" : t.who), text: t.text }));
     let res;
@@ -565,7 +617,7 @@
         Object.assign({ modelTier: "quick", cache: false }, c.sampleOpts || {}));
     } catch (e) { return { status: "error", turns: [], need_code: "", error: (e && (e.code || e.message)) || "error" }; }
     const d = parseTeamJson(res && res.text);
-    if (!d) return { status: "need_code", turns: [], need_code: "the instant answer didn't come back in shape", dropped: [] };
+    if (!d) return { status: "need_code", turns: [], need_code: "the instant answer didn't come back in shape", dropped: [], used: b.used };
     const allowed = allowedNumbers((room ? [{ payload: room }] : []).concat((c.cards || []).filter((x) => b.used.includes(x.card_id))), c.pack,
       { tz: c.tz, question: [question].concat((c.history || []).map((t) => t.text)).join(" ") });
     const turns = [], dropped = [];
@@ -579,7 +631,8 @@
     }
     let need = String(d.need_code || "").trim().slice(0, 300);
     if (!need && (dropped.length || !turns.length)) need = "check the numbers the instant answer couldn't back up";
-    return { status: need ? "need_code" : "ok", turns, need_code: need, dropped, full: d.full === true, forecast: forecastLines(d.forecast) };
+    return { status: need ? "need_code" : "ok", turns, need_code: need, dropped, full: d.full === true, forecast: forecastLines(d.forecast),
+      place: placeOf(d.place), used: b.used };
   }
   /** The `mode: "chat"` request (app/schema.md "Team chat"). history [{who, text}]. */
   function chatRequest(text, thread, history, need, room, seats, opts) {
@@ -591,12 +644,13 @@
       chat: { thread, need: String(need || "").slice(0, 300),
         history: (history || []).slice(-8).map((h) => ({ who: h.who, text: String(h.text || "").slice(0, 600) })) } };
     if (o.forecast && o.forecast.length) r.chat.forecast = o.forecast;
+    if (o.place) r.chat.place = o.place;
     if (room) r.target = { case: room.case, run: room.run_id || "", seats: (seats || []).filter((s) => s !== "chief").slice(0, 4), kind: "chat" };
     return r;
   }
 
   const api = { buildAssist, checkNumbers, routeIntent, answerInstant, allowedNumbers, localRoute, displayPct,
-    seatBrief, seatChat, argue, crossExamine, liveRequest, debateRequest, ROLES, teamTurn, chatRequest, TEAM_SPEAKERS,
+    seatBrief, seatChat, argue, crossExamine, liveRequest, debateRequest, ROLES, teamTurn, chatRequest, TEAM_SPEAKERS, localFor,
     renderings, ACTIONS, SEATS, valid, suggestMode };
   if (typeof module === "object" && module.exports) module.exports = api;
   root.BluebirdAssist = api;

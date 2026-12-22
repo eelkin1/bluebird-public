@@ -122,6 +122,7 @@ watch:
   blend_score:
     places: [krdu, kbos, khya, kewr]
     days: 7
+    extra: []                    # more places to score the same way, never screened or shown
   trip_daily:
     types: [trip]
     hazards: [snow_lo, snow_hi]

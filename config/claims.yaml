@@ -1,0 +1,16 @@
+out_dir: ledger/words              # <out_dir>/<yyyy>/<mm>/<run>.jsonl, one line per checked sentence, written once
+settle_h: 3                        # hours after a sentence's own hours are over before it is checked
+give_up_days: 5
+slack_h: 1                         # a start or stop within this of the hours it gave counts as right
+join_h: 3                          # dry gaps shorter than this don't break a spell of rain or snow
+near_h: 12                         # a spell this far from the hours given is another storm: "it didn't come"
+min_hour_share: 0.8
+dry_m: 0.000254                    # 0.01 in: less than this is dry
+parts:                             # local hours of a part of the day; night runs into the next morning
+  day: [0, 24]
+  by day: [7, 19]
+  morning: [6, 12]
+  afternoon: [12, 18]
+  evening: [17, 24]
+  night: [19, 31]
+  overnight: [24, 31]

@@ -73,7 +73,7 @@ const TZL = opts.tzLabel != null ? opts.tzLabel : " ET";
 const cleanup = [];
 let dead = false, raf = 0;
 const scenes = { local: scene0, region: opts.wider || null };
-const NZ = 56, ZTOP = 11000;          // volume texture: 56 layers, 0 to 11 km
+const NZ = 60, ZTOP = 12000;          // volume texture: 60 layers, 0 to 12 km (the highest level drawn, 200 hPa, is near 11.8)
 const CELL = 3;                        // km
 const LOW = 2000, MID = 6000;          // cloud layer bounds, m
 const GAP = 2.5;                       // km of empty space between the decks in the layers view
@@ -106,15 +106,23 @@ function native(fi) {
     g[idx * 4 + 2] = r; g[idx * 4 + 3] = sn;         // rain; all snow (for the flakes)
   }
   F.grid = g;
-  // cloud cover by layer: share of columns with cloud >= 1e-5 kg/kg anywhere in the layer
+  // HRRR's own cloud cover (bb.look3d.pack_cover: 4 bits a cell, only levels that have any): thin cloud with no weight
+  if (F.cover && F.cover.levels) {
+    const cv = b64(F.cover.b64), size = (nx * ny + 1) >> 1;
+    F.veil = new Uint8Array(nx * ny * nl);
+    F.cover.levels.forEach((k, n) => { for (let i = 0; i < nx * ny; i++) { const b = cv[n * size + (i >> 1)]; F.veil[k * nx * ny + i] = 17 * (i & 1 ? b & 15 : b >> 4); } });
+  }
+  // cloud cover by layer: each column's share is 1 with cloud >= 1e-5 kg/kg anywhere in the layer, else the model's own
+  // largest cover there; the layer's number is the average over the columns
   const q1e5 = Math.round(1 + 254 * (Math.log10(1e-5) - Math.log10(S.quant.floor)) / (Math.log10(S.quant.top) - Math.log10(S.quant.floor)));
   const H = F.level_height_m, cnt = [0, 0, 0];
   for (let r = 0; r < ny; r++) for (let c = 0; c < nx; c++) {
-    const has = [false, false, false];
-    for (let k = 0; k < nl; k++) { const v = g[((k * ny + r) * nx + c) * 4]; if (v >= q1e5) has[H[k] < LOW ? 0 : H[k] < MID ? 1 : 2] = true; }
-    has.forEach((h, i) => { if (h) cnt[i]++; });
+    const has = [0, 0, 0];
+    for (let k = 0; k < nl; k++) { const i = (k * ny + r) * nx + c, l = H[k] < LOW ? 0 : H[k] < MID ? 1 : 2;
+      has[l] = Math.max(has[l], g[i * 4] >= q1e5 ? 1 : F.veil ? F.veil[i] / 255 : 0); }
+    has.forEach((h, i) => { cnt[i] += h; });
   }
-  F.cover = cnt.map((x) => Math.round(100 * x / (nx * ny)));
+  F.pct = cnt.map((x) => Math.round(100 * x / (nx * ny)));
   return F;
 }
 function volumeTex(fi) {
@@ -130,7 +138,7 @@ function volumeTex(fi) {
       const o = ((z * ny + r) * nx + c) * 4;
       if (k < 0 || S.terrain[r * nx + c] > h) continue;
       const i = ((k * ny + r) * nx + c) * 4;
-      d[o] = g[i]; d[o + 1] = g[i + 1]; d[o + 2] = g[i + 2]; d[o + 3] = 255;
+      d[o] = g[i]; d[o + 1] = g[i + 1]; d[o + 2] = g[i + 2]; d[o + 3] = F.veil ? F.veil[i >> 2] : 0;
     }
   }
   const t = new THREE.DataTexture3D(d, nx, ny, NZ);
@@ -175,10 +183,16 @@ float hreal(vec3 p){ return realY(p.y)/ex; }                                   /
 float cloudD(vec3 p, vec4 f, bool detail){
   if (realY(p.y) < 0.0) return 0.0;
   float a = amt(f.r);
-  float d = smoothstep(0.15, 0.75, a);
-  if (d <= 0.0) return 0.0;
-  float n = detail ? fbm(vec3(p.x*0.32, hreal(p)*1.1, p.z*0.32) + vec3(time*0.03, 0.0, time*0.02)) : 0.55;
-  d = clamp(d * (0.55 + 0.8*n) - 0.22, 0.0, 1.0);
+  float d = smoothstep(0.15, 0.75, a), v = smoothstep(0.08, 0.95, f.a);
+  if (d <= 0.0 && v <= 0.0) return 0.0;
+  if (d > 0.0) {
+    float n = detail ? fbm(vec3(p.x*0.32, hreal(p)*1.1, p.z*0.32) + vec3(time*0.03, 0.0, time*0.02)) : 0.55;
+    d = clamp(d * (0.55 + 0.8*n) - 0.22, 0.0, 1.0);
+  }
+  if (v > 0.0 && d < 0.1) {   // thin cloud: the model has cover but no weight, so a faint streaky veil
+    float w = detail ? fbm(vec3(p.x*0.10 + p.z*0.05, hreal(p)*0.9, p.z*0.42 - p.x*0.12) + vec3(time*0.02, 0.0, 0.0)) : 0.5;
+    d = max(d, v * (mode > 0.5 ? 0.05 : 0.03) * smoothstep(0.22, 0.72, w) * 1.6);
+  }
   if (mode > 0.5) { float h = hreal(p)*1000.0;
     float on = h < ${LOW}.0 ? layerOn.x : (h < ${MID}.0 ? layerOn.y : layerOn.z); d *= on; }
   return d;
@@ -528,18 +542,19 @@ function hud() {
   $("hudL").replaceChildren(el("b", `${t}${TZL}`), el("br"), `Model hour ${F.fh} of the ${fmt(S.cycle_utc, { hour: "numeric" })} run`);
   $("hudR").textContent = view === "layers" ? `Low · middle · high, pulled apart (heights ×${EX}, plus gaps)` : `Heights stretched ×${EX}`;
   if (view === "layers") {
-    const c = F.cover, rows = [["low", "Low (below 2 km)", "#9fb3db"], ["mid", "Middle (2–6 km)", "#ffffff"], ["high", "High (above 6 km)", "#a8ebff"]];
+    const c = F.pct, rows = [["low", "Low (below 2 km)", "#9fb3db"], ["mid", "Middle (2–6 km)", "#ffffff"], ["high", "High (above 6 km)", "#a8ebff"]];
     $("layers").replaceChildren(...rows.map(([k, l, col], i) => { const x = el("input", { type: "checkbox" }); x.dataset.k = i; x.checked = !!layerState[i];
-      const sw = el("i"); sw.style.background = col; return el("label", x, sw, l, el("span.pc", `${c[i]}%`)); }));
+      const sw = el("i"); sw.style.background = col; return el("label", x, sw, l, el("span.pc", F.veil || c[i] ? `${c[i]}%` : "none thick")); }));
     $("layers").querySelectorAll("input").forEach((x) => x.onchange = () => { layerState[+x.dataset.k] = x.checked ? 1 : 0; vol.material.uniforms.layerOn.value.set(...layerState); });
   }
 }
 const layerState = [1, 1, 1];
 function setView(v) {
-  view = v; $$("tabs", "button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === v)));
+  const wasLayers = view === "layers"; view = v; $$("tabs", "button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === v)));
   const L = v === "layers";
   vol.material.uniforms.mode.value = L ? 1 : 0; planes.visible = L; $("layers").style.display = L ? "flex" : "none";
   vol.material.uniforms.gap.value = L ? GAP : 0; applyStretch();
+  if (L !== wasLayers) orbit.td = Math.max(60, Math.min(520, orbit.td * (L ? 1.3 : 1 / 1.3)));      // room for the pulled-apart decks
   precip.forEach((p) => p && (p.userData.hide = L));
   hud();
 }
@@ -888,7 +903,7 @@ function loop() {
   const k = STILL ? 1 : 1 - Math.exp(-dt * 4.5);
   orbit.yaw += (orbit.ty - orbit.yaw) * k; orbit.pitch += (orbit.tp - orbit.pitch) * k; orbit.dist += (orbit.td - orbit.dist) * k;
   const cy = Math.sin(orbit.pitch) * orbit.dist, cr = Math.cos(orbit.pitch) * orbit.dist;
-  camera.position.set(cr * Math.sin(orbit.yaw), cy + 8, cr * Math.cos(orbit.yaw)); camera.lookAt(0, 2.2 * EXD, 0);
+  camera.position.set(cr * Math.sin(orbit.yaw), cy + 8, cr * Math.cos(orbit.yaw)); lookY += ((view === "layers" ? 5.2 : 3.2) - lookY) * k; camera.lookAt(0, lookY * EXD, 0);   // high enough that cloud near 12 km stays in the frame
   if (playing && t - lastStep > 2.6) { lastStep = t; show(cur + 1 >= S.frames.length ? 0 : cur + 1, true); }
   if (fade < 1) { fade = Math.min(1, fade + dt / 1.5); vol.material.uniforms.mixAB.value = fade * fade * (3 - 2 * fade); if (fade >= 1) fadeNote(); }
   precip.forEach((p, i) => { if (!p) return;
@@ -929,7 +944,7 @@ function speedTick(dt) {
     }
   }
 }
-let dragging = false;
+let lookY = 3.2, dragging = false, touched = false;      // touched: the person picked an hour (or pressed Play), so the page leaves it alone
 function controls() {
   const st = $("stage"); let last = null, pinch = null;
   const pts = new Map();
@@ -948,11 +963,11 @@ function controls() {
   st.addEventListener("pointerup", up); st.addEventListener("pointercancel", up);
   st.addEventListener("wheel", (e) => { e.preventDefault(); orbit.idle = 0; orbit.td = Math.max(60, Math.min(520, orbit.td * Math.exp(e.deltaY * 0.001))); }, { passive: false });
   // stopping Play or stepping by hand snaps to the exact model hour (no blend left on screen)
-  const stop = () => { playing = false; $("play").textContent = "▶"; $("play").setAttribute("aria-label", "Play"); };
+  const stop = () => { touched = true; playing = false; $("play").textContent = "▶"; $("play").setAttribute("aria-label", "Play"); };
   $("prev").onclick = () => { stop(); show(cur - 1); };
   $("next").onclick = () => { stop(); show(cur + 1); };
   $("play").onclick = () => { if (playing) { stop(); show(cur); return; }
-    playing = true; $("play").textContent = "❚❚"; $("play").setAttribute("aria-label", "Pause"); lastStep = clock.elapsedTime - 1.0; };
+    touched = true; playing = true; $("play").textContent = "❚❚"; $("play").setAttribute("aria-label", "Pause"); lastStep = clock.elapsedTime - 1.0; };
   $("hour").oninput = () => { stop(); show(+$("hour").value); };
   $$("tabs", "button").forEach((b) => b.onclick = () => setView(b.dataset.v));
   $$("area", "button").forEach((b) => b.onclick = () => setArea(b.dataset.a));
@@ -1022,6 +1037,7 @@ return {
   },
   api: {
     get hour() { return cur; },
+    get touched() { return touched; },
     show: (i) => show(i),
     scene: () => S,
     three: () => ({ scene, over, camera, EXD, CELL, cellXZ, groundAt, homeCell }),

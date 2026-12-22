@@ -32,7 +32,7 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from bb import cards, memory, pack, settings, watchspots
+from bb import cards, localcast, memory, nowwx, pack, planhours, settings, setwhere, watchspots, whereabouts
 
 ROOT = Path(__file__).resolve().parents[1]
 ID_RE = re.compile(r"q-[a-z0-9]{6,40}")
@@ -44,10 +44,23 @@ ACTIONS = ("ask", "undo", "forget", "confirm")
 DOORS = ("app", "chat")
 TARGET_KINDS = ("chat", "argue", "cross")
 PLACE_TAP_RE = re.compile(r"(Stop watching this place|Watch this place again): .{1,80} \((place-[a-z0-9-]{1,40})\)")   # app/src/js/60-plans.js
+# a plan's buttons (app/src/js/60-plans.js): the button's words, then what bb.plans calls it. Code does them, no agent.
+PLAN_TAP_RE = re.compile(r"(Yes, add this plan|No, skip this plan|Ask me again about this plan|Remove this plan|Drop this plan|Put this plan back): .{1,200} \(plan ([a-z]{2}-[a-z0-9-]{4,60})\)")
+PLAN_SAY = {"Yes, add this plan": "yes", "No, skip this plan": "no", "Ask me again about this plan": "ask", "Remove this plan": "remove",
+            "Drop this plan": "remove", "Put this plan back": "restore"}
+PLAN_TIME_RE = re.compile(r"Change the time of this plan: .{1,200} \(plan ([a-z]{2}-[a-z0-9-]{4,60})\) to (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)/(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)")
+WHERE_TAP_RE = re.compile(r"(?:I'm here now: (.{1,80}) \(where ([a-z0-9-]{1,80})\)|(Follow my calendar again))")
+# "Hour by hour" for a place with no chart yet (app/src/js/47-pictures.js). Code finds the town and draws it, no agent.
+CHART_RE = re.compile(r"Hour by hour chart: (.{1,80})")
+CHART = None                      # tests set a fake getter for the chart's model data (bb.pictures)
+PLAN_HOURS = planhours.fetch      # tests set a fake: the hourly forecast for a plan's hours
+WEATHER = None                    # tests set a fake getter for the weather card (bb.nowwx)
 THREAD_RE = re.compile(r"t-[a-z0-9]{6,40}")
 HISTORY_TURNS, HISTORY_CHARS = 8, 600
 NUM_RE = re.compile(r"\d+(?:[.:]\d+)*")
 STALE_DAYS = 30
+UNDONE = {False: "Undone.", True: "Already undone."}
+RESEND_MIN = (5, 130)             # a reply this many minutes old goes with the hourly cards again (`recent_cards`)
 
 
 def _utc(t: datetime) -> str:
@@ -128,6 +141,10 @@ def parse(raw: str, now: datetime) -> dict:
         rec["chat_in"] = {"thread": thread, "history": hist, "need": " ".join(str(c.get("need") or "").split())[:300]}
         if isinstance(c.get("forecast"), list) and c["forecast"]:
             rec["chat_in"]["forecast"] = [x for x in c["forecast"][:4] if isinstance(x, dict)]
+        pl = c.get("place")
+        if isinstance(pl, dict) and str(pl.get("name") or "").strip():    # the town it is about (bb.localcast)
+            rec["chat_in"]["place"] = {"name": " ".join(str(pl["name"]).split())[:60],
+                                       **{k: pl[k] for k in ("lat", "lon") if isinstance(pl.get(k), (int, float))}}
     if rec["mode"] in ("live", "debate") and not (rec.get("target") or {}).get("case"):
         # nothing to dig into: a live ask without a case is a full ask, a debate without one is answered from what's known
         rec["mode"] = "full" if rec["mode"] == "live" else "known"
@@ -157,11 +174,54 @@ def _tapped(rec: dict, now: datetime) -> datetime:
         return now
 
 
+def _with_change(raw: str, root: Path | None) -> str:
+    """"""
+    try:
+        d = json.loads(raw)
+    except (TypeError, ValueError):
+        return raw
+    if not isinstance(d, dict) or d.get("action") not in ("undo", "confirm") or d.get("change_id") or not d.get("text"):
+        return raw
+    text, hits = " ".join(str(d["text"]).split())[:TEXT_CAP], []
+    for p in ((root or ROOT) / "requests").glob("*/q-*.json"):
+        try:
+            r = json.loads(p.read_text())
+        except ValueError:
+            continue
+        if r.get("action") == d["action"] and r.get("text") == text and r.get("change_id"):
+            hits.append((str(r.get("received_utc")), r["change_id"]))
+    # the same words for two different changes: refused with a reason, never a guess
+    return json.dumps(d | {"change_id": hits[0][1]}) if len({c for _, c in hits}) == 1 else raw
+
+
+def _unreadable(raw: str, now: datetime) -> dict | None:
+    """The record for a request `parse` refused, when it has an id the app is waiting on; else None."""
+    try:
+        d = json.loads(raw)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(d, dict) or not ID_RE.fullmatch(str(d.get("id") or "")):
+        return None
+    return {"schema": "request.v1", "id": d["id"], "door": d.get("door") if d.get("door") in DOORS else "chat",
+            "action": d.get("action") if d.get("action") in ACTIONS else "ask", "mode": "known",
+            "text": " ".join(str(d.get("text") or "").split())[:TEXT_CAP], "received_utc": _utc(now), "status": "received",
+            "sent_utc": d.get("sent_utc") if memory.UTC_RE.fullmatch(str(d.get("sent_utc") or "")) else None}
+
+
 def take(run: str, raw: str, now: datetime | None = None, root: Path | None = None) -> dict:
     now = now or datetime.now(timezone.utc)
     if (raw or "").strip().startswith("spike:"):
         return {"do": "spike"}
-    rec = parse(raw, now)
+    raw = _with_change(raw, root)
+    try:
+        rec = parse(raw, now)
+    except ValueError as exc:      # it can't be done, but it still comes back: never a row that waits and then "didn't come back"
+        rec = _unreadable(raw, now)
+        if rec is None:
+            raise
+        if not find(rec["id"], root):
+            _save(rec | {"run": run}, root)
+        return reply(run, rec["id"], f"Couldn't do that: {exc}.", status="failed", now=now, root=root, check=False)
     old = find(rec["id"], root)
     if old:
         prev = json.loads(old.read_text())
@@ -184,11 +244,44 @@ def take(run: str, raw: str, now: datetime | None = None, root: Path | None = No
                     undo=(ch["change_id"], "Undo") if op == "stop" else None, check=False)
         res["commit_paths"] = ["plans"]
         return res
+    if rec["action"] == "ask" and (m := PLAN_TAP_RE.fullmatch(rec["text"]) or PLAN_TIME_RE.fullmatch(rec["text"])):
+        from bb import plans
+        try:
+            ch = plans.answer(run, m[2], PLAN_SAY[m[1]], _tapped(rec, now), root) if m.re is PLAN_TAP_RE else \
+                plans.retime(run, m[1], m[2], m[3], _tapped(rec, now), root)
+        except ValueError as exc:
+            return reply(run, rec["id"], f"Couldn't do that: {exc}.", status="failed", now=now, root=root, check=False)
+        res = reply(run, rec["id"], ch["words"], now=now, root=root, links=[f"plans:{ch['id']}"], check=False)
+        res["commit_paths"] = ["plans"]
+        return res
+    if rec["action"] == "ask" and (m := WHERE_TAP_RE.fullmatch(rec["text"])):
+        try:
+            ch = setwhere.follow_calendar(run, _tapped(rec, now), root=root) if m[3] else \
+                setwhere.set_place(run, _tapped(rec, now), pid=m[2], name=m[1], root=root)
+        except ValueError as exc:
+            return reply(run, rec["id"], f"Couldn't do that: {exc}.", status="failed", now=now, root=root, check=False)
+        res = reply(run, rec["id"], ch["words"], now=now, root=root, undo=(ch["change_id"], "Undo"), check=False)
+        res["commit_paths"] = ["plans"]
+        return res
+    if rec["action"] == "ask" and (m := CHART_RE.fullmatch(rec["text"])):
+        from bb import pictures
+        try:
+            p = pictures.find(m[1], CHART)
+            c = pictures.asked(p["name"], p["lat"], p["lon"], p["tz"], now, run, CHART)
+        except ValueError as exc:
+            return reply(run, rec["id"], f"Couldn't draw that: {exc}.", status="failed", now=now, root=root, check=False)
+        return reply(run, rec["id"], f"The hour-by-hour chart for {p['name']} is ready.", now=now, root=root,
+                     links=[f"hours:{c['payload']['place']}"], check=False) | {"files": pictures.write_files([c], root)}
     if rec["action"] == "undo":
         try:
+            if setwhere.CHANGE_RE.fullmatch(rec["change_id"]):
+                ch = setwhere.undo(run, rec["change_id"], now, root=root)
+                res = reply(run, rec["id"], UNDONE[bool(ch.get("already"))], now=now, root=root, extra={"undid": ch["undoes"]}, check=False)
+                res["commit_paths"] = ["plans"]
+                return res
             if watchspots.CHANGE_RE.fullmatch(rec["change_id"]):      # step 4 V3: a watched place
                 ch = watchspots.undo(run, rec["change_id"], now, root=root)
-                res = reply(run, rec["id"], "Undone.", now=now, root=root, links=["plans:places"], extra={"undid": ch["undoes"]}, check=False)
+                res = reply(run, rec["id"], UNDONE[bool(ch.get("already"))], now=now, root=root, links=["plans:places"], extra={"undid": ch["undoes"]}, check=False)
                 res["commit_paths"] = ["plans"]
                 return res
             if rec["change_id"].startswith("s-"):
@@ -206,11 +299,15 @@ def take(run: str, raw: str, now: datetime | None = None, root: Path | None = No
         if not out.get("ok"):
             return reply(run, rec["id"], f"Couldn't make that plan change: {out['why']}.", status="failed", now=now,
                          root=root, check=False)
-        res = reply(run, rec["id"], "Done. The plan change is saved; the 7:05 run and every briefing now use it.",
-                    now=now, root=root, links=[f"plans:{out['id']}"], check=False)
+        res = reply(run, rec["id"], "Already done: that plan change is saved." if out.get("already") else
+                    "Done. The plan change is saved; the 7:05 run and every briefing now use it.",
+                    now=now, root=root, links=[f"plans:{out['id']}"] if out["id"] else [], check=False, plan=out["id"])
         res["commit_paths"] = ["plans"]
         return res
     if rec["action"] == "confirm":
+        if settings.confirmed(rec["change_id"], root):
+            return reply(run, rec["id"], "Already done: the K-ville change is on. Undo turns it back.", now=now, root=root,
+                         links=["knows:prefs"], undo=(rec["change_id"], "Undo"), check=False)
         try:
             settings.confirm(run, rec["change_id"], at=rec["received_utc"], root=root)
             return reply(run, rec["id"], "Done: the K-ville change is on. Undo turns it back.", now=now, root=root,
@@ -219,6 +316,8 @@ def take(run: str, raw: str, now: datetime | None = None, root: Path | None = No
             return reply(run, rec["id"], f"Couldn't apply that: {exc}.", status="failed", now=now, root=root,
                          check=False)
     if rec["action"] == "forget":
+        if memory.forgotten(rec["fact_id"], root):
+            return reply(run, rec["id"], "Already forgotten.", now=now, root=root, links=["knows:prefs"], check=False)
         try:
             ch = memory.forget_fact(run, rec["fact_id"], at=rec["received_utc"], root=root)
             return reply(run, rec["id"], "Forgotten. Undo brings it back.", now=now, root=root, links=["knows:prefs"],
@@ -231,7 +330,12 @@ def take(run: str, raw: str, now: datetime | None = None, root: Path | None = No
     if ev.exists():
         ev.unlink()
     _log_evidence(rec["id"], core + "\n\nRequest: " + rec["text"], root)
-    return {"do": "answer", "id": rec["id"], "mode": rec["mode"],
+    local = {}
+    if pl := (rec.get("chat_in") or {}).get("place"):
+        got = localcast.ask(run, rec["id"], pl["name"], pl.get("lat"), pl.get("lon"), now, root)
+        local = {"local": got["text"] if got["ok"] else got["error"]}
+        _log_evidence(rec["id"], got.get("text", ""), root)
+    return {"do": "answer", **local, "id": rec["id"], "mode": rec["mode"],
             "request": {k: rec.get(k) for k in ("text", "door", "mode", "target", "chat_in")}, "pack": core}
 
 
@@ -302,13 +406,29 @@ def _card(rec: dict, run: str, now: datetime, version: str | None) -> dict:
                "done_utc": rec.get("done_utc"), "answer_md": rec.get("answer_md", ""), "links": rec.get("links", []),
                "undo": rec.get("undo"), "error": rec.get("error"), "steps": rec.get("steps", []),
                "target": rec.get("target"), "case": rec.get("case"), "eta_utc": rec.get("eta_utc"),
-               "cost": rec.get("cost"), "confirm": rec.get("confirm"), "debate": rec.get("debate"),
+               "change_id": rec.get("change_id"), "fact_id": rec.get("fact_id"), "sent_utc": rec.get("sent_utc"),
+               "cost": rec.get("cost"), "confirm": rec.get("confirm"), "plan_change": rec.get("plan_change"), "debate": rec.get("debate"),
                "chat": rec.get("chat") or ({"thread": rec["chat_in"]["thread"], "turns": [], "ran": [], "recheck": None,
                                            "followup": None} if rec.get("chat_in") else None)}
     return cards.validate_card({
         "card_id": f"replies/{rec['id']}/reply", "version": cards.CONTRACT_VERSION, "issued_utc": _utc(now),
         "stale_after_utc": _utc(now + timedelta(days=STALE_DAYS)), "desk_version": version or cards.desk_version(),
         "writer": run, "model_runs": [], "payload": payload})
+
+
+def recent_cards(run: str, now: datetime, root: Path | None = None, version: str | None = None) -> list[dict]:
+    """The reply cards of requests answered since the last hourly run or so, written again by this one."""
+    out, (young, old) = [], RESEND_MIN
+    for month in {_utc(now)[:7], _utc(now - timedelta(minutes=old))[:7]}:
+        for p in sorted(((root or ROOT) / "requests" / month).glob("q-*.json")):
+            try:
+                rec = json.loads(p.read_text())
+                if rec.get("status") in ("done", "failed") and \
+                        timedelta(minutes=young) <= now - _parse(rec["done_utc"]) <= timedelta(minutes=old):
+                    out.append(_card(rec, run, now, version))
+            except (ValueError, KeyError, TypeError):      # an unreadable record is named by `settle`
+                continue
+    return out
 
 
 def _links(items: list[str] | None) -> list[dict]:
@@ -333,11 +453,52 @@ def place_cards(run: str, now: datetime, root: Path | None = None, version: str 
     return watchcards.spot_cards(rec, run, now, nowrefresh.updated_text(now, {}), root, version)
 
 
+def where_cards(run: str, now: datetime, root: Path | None = None, version: str | None = None) -> list[dict]:
+    """"""
+    if not any(c["run"] == run for c in whereabouts.changes(root=root)):
+        return []
+    from bb import sweep
+    out = [sweep.where_card(now, root or ROOT, version, writer=run)]
+    try:
+        wx = nowwx.card(now, root, WEATHER, version, writer=run)
+    except Exception:  # noqa: BLE001 - no weather this minute: it comes with the hourly run
+        wx = None
+    return out + ([wx] if wx else [])
+
+
+def local_cards(run: str, rid: str, now: datetime, root: Path | None = None, version: str | None = None) -> list[dict]:
+    """"""
+    from bb import plans
+    near = [p[k] for p in plans.read_registry(root).values() if p.get("run_id") == run for k in ("place", "to") if isinstance(p.get(k), dict)]
+    near += [c["place"] for c in watchspots.changes(root) if c["run"] == run and c["op"] == "watch"]
+    if any(c["run"] == run for c in whereabouts.changes(root=root)):
+        near.append(whereabouts.here(now, root=root))
+    near = [p for p in near if p.get("lat") is not None]
+    out = {c["card_id"]: c for c in localcast.saved(rid, root)}
+    if near:
+        out |= {c["card_id"]: c for c in localcast.build(now, run, root, version, near=near)}
+    return list(out.values())
+
+
+def plan_change_cards(run: str, now: datetime, root: Path | None = None, version: str | None = None,
+                      plan: str | None = None) -> list[dict]:
+    """"""
+    from bb import plans, wants
+    reg = plans.read_registry(root)
+    ids = sorted({p["id"] for p in reg.values() if p.get("run_id") == run} | ({plan} if plan in reg else set()))
+    if not ids:
+        return []
+    out = [plans.asks_card(run, now, root, version=version)]
+    for i in ids:
+        out += wants.plan_cards(now, root, version, writer=run, hours=PLAN_HOURS, only=i)
+    return out
+
+
 def reply(run: str, rid: str, answer: str, status: str = "done", now: datetime | None = None,
           root: Path | None = None, links: list[str] | None = None, undo: tuple[str, str] | None = None,
           extra: dict | None = None, check: bool = True, batch: Path | None = None,
           version: str | None = None, case: str | None = None, eta_utc: str | None = None,
-          evidence: list[str] | None = None, cost: dict | None = None) -> dict:
+          evidence: list[str] | None = None, cost: dict | None = None, plan: str | None = None) -> dict:
     now = now or datetime.now(timezone.utc)
     p = find(rid, root)
     if not p:
@@ -375,6 +536,9 @@ def reply(run: str, rid: str, answer: str, status: str = "done", now: datetime |
     if undo:
         rec["undo"] = {"change_id": undo[0], "label": undo[1][:40]}
     rec.update(extra or {})
+    if str((rec.get("confirm") or {}).get("change_id", "")).startswith("p-"):       # what Confirm will do, for the page to show at once
+        from bb import plans
+        rec["plan_change"] = plans.staged_change(rec["confirm"]["change_id"], root)
     p.write_text(json.dumps(rec, indent=1, sort_keys=True, ensure_ascii=False) + "\n")
     memory.add_event(run, "reply", f"Replied ({status}) \"{rec['text'][:120]}\": {answer[:300]}", at=rec["done_utc"],
                      refs={"request": rid}, source=f"reply|{rid}|{status}|{rec['done_utc'] or _utc(now)}", root=root)
@@ -383,8 +547,18 @@ def reply(run: str, rid: str, answer: str, status: str = "done", now: datetime |
     cards.add_to_batch(batch, _card(rec, run, now, version))
     for c in pack.build_cards(run, now, root, version):   # Undo, Forget and new facts show at once
         cards.add_to_batch(batch, c)
-    for c in place_cards(run, now, root, version):
+    for c in place_cards(run, now, root, version) + where_cards(run, now, root, version):
         cards.add_to_batch(batch, c)
+    try:
+        for c in plan_change_cards(run, now, root, version, plan):
+            cards.add_to_batch(batch, c)
+    except Exception as e:  # noqa: BLE001 - the plan is saved; its cards come with the hourly run
+        print(f"plan cards left for the hourly run: {type(e).__name__}: {str(e)[:120]}", file=sys.stderr)
+    try:
+        for c in local_cards(run, rid, now, root, version):
+            cards.add_to_batch(batch, c)
+    except Exception as e:  # noqa: BLE001
+        print(f"local forecasts left for the hourly run: {type(e).__name__}: {str(e)[:120]}", file=sys.stderr)
     first = answer.splitlines()[0].lstrip("#* ").strip()
     line = first if len(first) <= PUSH_CAP else first[:PUSH_CAP - 1].rsplit(" ", 1)[0] + "…"
     return {"ok": True, "do": "finish", "id": rid, "batch": str(batch),
@@ -422,9 +596,14 @@ def settle(run: str, now: datetime | None = None, root: Path | None = None, batc
                 bl = json.loads(fb.read_text()).get("bottom_line")
             except ValueError:
                 bl = None
-        answer = head + ("\n\n" + bl if bl else "") + "\n\n" + (rec.get("answer_md") or "")
-        r = reply(run, rec["id"], answer[:ANSWER_CAP], now=now, root=root, links=[f"briefings:{rec['case']}"],
-                  check=False, batch=batch, version=version, case=rec["case"])
+        quick = "" if bl and ph != "published" else rec.get("answer_md") or ""
+        answer = head + ("\n\n" + bl if bl else "") + ("\n\n" + quick if quick else "")
+        try:
+            r = reply(run, rec["id"], answer[:ANSWER_CAP], now=now, root=root, links=[f"briefings:{rec['case']}"],
+                      check=False, batch=batch, version=version, case=rec["case"])
+        except (ValueError, KeyError, TypeError) as e:      # one bad record never holds up the others
+            unreadable.append(f"{p.relative_to(root_)}: {type(e).__name__}")
+            continue
         done.append({"id": rec["id"], "case": rec["case"], "batch": r["batch"]})
     return {"ok": True, "settled": done, **({"unreadable": unreadable} if unreadable else {})}
 

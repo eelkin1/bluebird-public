@@ -72,76 +72,71 @@ function scoredWord(parts) {
   return yes && yes < parts.length ? { word: "Part of it happened", happened: true } : { word: outcomeWord(parts[0]), happened: !!yes };
 }
 function updatesOf(id) { return model.briefings().filter((b) => b.follows && b.follows.case === id); }
-function briefingGroups(list, tz) {
-  const today = ymdIn(tz), weekAgo = nowDate().getTime() - 7 * 864e5;
-  const g = { today: [], week: [], older: [] };
-  for (const b of list) {
-    if (ymdOf(b.issued, tz) === today) g.today.push(b);
-    else if (Date.parse(b.issued) >= weekAgo) g.week.push(b);
-    else g.older.push(b);
-  }
-  return g;
-}
 
 // ---- the list
+const PHASE_WORD = { framed: "getting started", baseline: "running the numbers", r1_open: "forecasters at work", r1_closed: "forecasters at work",
+  scenarios: "arguing it out", challenge: "arguing it out", r2: "settling the numbers", assembled: "writing it up", edited: "writing it up" };
+function phaseWord(p) { return PHASE_WORD[str(p)] || ""; }
 VIEWS.briefings = () => {
   const tz = model.where().tz;
   const list = model.briefings();
   const root = h("div.briefings");
-  root.append(masthead(list.length + (list.length === 1 ? " briefing" : " briefings"), model.reliability() ? "Track record" : ""));
+  root.append(masthead(list.length + (list.length === 1 ? " briefing" : " briefings")));
   root.append(h("div.between.title-row", h("h1.title-xl", "Briefings")));
-  const rel = model.reliability();
-  if (rel) root.append(h("p.small.rel-line", rel));
 
   const sch = model.schedule();
-  const reqs = requestRows().filter((r) => requestOpen(r) || ((r.status === "failed" || r.status === "overdue") && Date.now() - Date.parse(r.at) < 6 * 3600e3));
+  const reqs = requestsShown();
   if (sch.working.length || reqs.length) {
-    root.append(sect(1, "In progress"));
+    root.append(sect(1, sch.working.length || reqs.some(requestOpen) ? "In progress" : "Didn't go through"));
     const box = h("div.card.req-box");
     const asked = new Set(reqs.map((r) => r.case).filter(Boolean));
     for (const w of sch.working.filter((x) => !asked.has(str(x.case)))) {
       box.append(h("div.req-row",
         h("span.dot.blue.pulse"),
         h("div.req-body", h("div.req-text", str(w.question) || str(w.case)),
-          h("div.req-meta", ["Working", str(w.phase), w.since_utc ? "since " + clock(w.since_utc, tz) : ""].filter(Boolean).join(" · ")))));
+          h("div.req-meta", ["Working", phaseWord(w.phase), w.since_utc ? "since " + clock(w.since_utc, tz) : ""].filter(Boolean).join(" · ")))));
     }
     for (const r of reqs.slice(0, 6)) box.append(requestRow(r));
     root.append(box);
   }
   if (sch.next.length) root.append(h("p.small.next-line", "Next: " + sch.next.map((n) => str(n.what) + ", " + when(n.at_utc, tz)).join(" · ")));
 
-  const g = briefingGroups(list, tz);
+  // One row a subject, the newest briefing in it on top; what came before is folded under it (step 4 Q4).
+  const weekAgo = nowDate().getTime() - 7 * 864e5, groups = model.briefingSubjects(), fresh = (g) => Date.parse(g.list[0].issued) >= weekAgo;
   let n = sch.working.length || reqs.length ? 2 : 1;
-  for (const [key, title] of [["today", "Today"], ["week", "This week"], ["older", "Older"]]) {
-    if (!g[key].length && key !== "today") continue;
+  for (const [title, gs] of [["This week", groups.filter(fresh)], ["Older", groups.filter((g) => !fresh(g))]]) {
+    if (!gs.length) continue;
     root.append(sect(n++, title));
-    const box = h("div.card.blist");
-    if (!g[key].length) box.append(quiet("Nothing yet today. Ask the forecasters anything, or wait for the next scheduled briefing.", "bluebird"));
-    for (const b of g[key]) box.append(briefingRow(b));
-    root.append(box);
+    root.append(h("div.card.blist", ...gs.map(subjectRow)));
   }
-  if (!list.length) root.append(h("p.empty", "No briefings yet."));
+  if (!list.length) root.append(quiet("No briefings yet. Ask the forecasters anything, or wait for the next scheduled one.", "bluebird"));
   setTimeout(focusAsked, 0);
   return root;
 };
 
-/** One row in the list: question, day and kind, the lead number; code's answer rows carry "Ask again". */
-function briefingRow(b) {
-  const tz = model.where().tz;
-  const lead = b.lead && isNum(b.lead.display_pct) ? b.lead.display_pct : null;
-  const sub = [shortWhen(b.issued, tz), TIER_WORD[b.tier] || ""];
+function briefingTags(b) {
   const tags = h("div.tags");
   if (b.status === "partial") tags.append(h("span.tag.tone-amber", "Partial"));
   if (b.status === "team_unfinished") tags.append(h("span.tag.tone-amber", "Code's answer"));
   if (b.status === "team_meeting") tags.append(h("span.tag.tone-amber", b.late ? "Team not finished" : "Team still meeting"));
-  if (b.follows) tags.append(h("span.tag.tone-blue", "Update"));
   const parts = scoredParts(b.id);
   if (parts.length) { const w = scoredWord(parts); tags.append(h("span.tag." + (w.happened ? "tone-rust" : "tone-green"), w.word)); }
-  const row = h("div.brow-wrap",
+  return tags.childNodes.length ? tags : null;
+}
+const leadPct = (b) => (b.lead && isNum(b.lead.display_pct) ? b.lead.display_pct + "%" : "");
+const asked = (b) => plainPlaces(cap(b.question)) || b.id;
+function subjectRow(g) {
+  const tz = model.where().tz, b = g.list[0], lead = leadPct(b), older = g.list.slice(1);
+  const sub = [g.title ? asked(b) : "", [when(b.issued, tz), TIER_WORD[b.tier] || ""].filter(Boolean).join(" · ")].filter(Boolean);
+  const row = h("div.brow-wrap", { "data-subject": g.key },
     h("a.brow", { href: "#briefing-" + b.id },
-      h("div", h("div.q", plainPlaces(cap(b.question)) || b.id), h("div.small", sub.filter(Boolean).join(" · ")), tags.childNodes.length ? tags : null),
-      h("div.brow-fig", lead == null ? h("span.num.s", "–") : figure(lead + "%", "s"), b.lead && b.lead.word ? h("div.small", b.lead.word) : null)));
+      h("div", h("div.q", g.title || asked(b)), ...sub.map((t) => h("div.small", t)), briefingTags(b)),
+      h("div.brow-fig", lead ? figure(lead, "s") : h("span.num.s", "–"), b.lead && b.lead.word ? h("div.small", b.lead.word) : null)));
   if (b.status === "team_unfinished") row.append(askAgain(b));
+  if (older.length) row.append(h("details.earlier", h("summary", h("span", older.length + " earlier"), icon("chevron", 14)),
+    ...older.map((o, i) => h("a.erow", { href: "#briefing-" + o.id },
+      h("div", h("div", when(o.issued, tz)), asked(o) === asked(g.list[i]) ? null : h("div.small", asked(o)), briefingTags(o)),
+      h("span.e-pct", leadPct(o) || "–")))));
   return row;
 }
 function askAgain(b) {
@@ -265,15 +260,34 @@ VIEWS.briefing = (id) => {
     for (const s of rest) box.append(h("details.card.fold", { open: true }, h("summary", h("span.serif", s.title), icon("chevron", 16)), h("div.fold-body", ...mdBlocks(s.body))));
     root.append(box);
   }
-  const mine = requestRows().filter((r) => (r.target && r.target.case === b.id) || r.case === b.id);
+  const keep = new Set(requestsShown().map((r) => r.id));
+  const mine = requestRows().filter((r) => ((r.target && r.target.case === b.id) || r.case === b.id) && (r.status === "done" || keep.has(r.id)));
   if (mine.length) {
     root.append(sect(n++, "Your requests"));
     const box = h("div.card.req-box");
     for (const r of mine.slice(0, 5)) box.append(requestRow(r));
     root.append(box);
   }
+  if (b.status !== "team_meeting") root.append(voteRow(b.id));
   return root;
 };
+
+/** Useful or not, optional (step 4 P1): one tap, kept in `taps`; the newest per briefing wins and can be changed. */
+function voteOf(id) {
+  const t = state.taps.filter((x) => x.kind === "vote" && x.case === id).sort((a, b) => (str(a.tapped_utc) + str(a.tap_id)).localeCompare(str(b.tapped_utc) + str(b.tap_id))).pop();
+  return t ? !!t.value : null;
+}
+function voteRow(id) {
+  const now = voteOf(id), msg = h("span.small", { id: "vote-msg-" + id, role: "status" }, state.msgs["vote-msg-" + id] || "");
+  const set = async (value) => {
+    if (voteOf(id) === value) return;
+    if (BB_PREVIEW || !state.db) { msg.textContent = "Not saved: this copy can't save taps."; return; }
+    const at = iso(nowDate());
+    await saveTap(state.db, { tap_id: newId("vote", at), kind: "vote", value: value, tapped_utc: at, case: id }, msg, "");
+  };
+  const b = (value, label) => h("button.chip", { type: "button", "data-vote": String(value), "aria-pressed": String(now === value), onclick: () => set(value) }, label);
+  return h("div.vote", { role: "group", "aria-label": "Was this briefing useful?" }, h("span.small", "Was this useful?"), b(true, "Useful"), b(false, "Not useful"), msg);
+}
 
 /** One event: the team's number big, its word, the wording, and a 0–100 scale with the team and the models' baseline. */
 function oddsCard(e) {

@@ -1,6 +1,6 @@
 /* ------------------------------------------------------------------ Dashboard tab
  * Masthead and sky tape; the desk's read (now/dashboard/top: the editor's headline and highlights, each with its
- * code-worded figures); the weather-now line; On watch (plans, K-ville, Standing Watch); briefings; desk status. */
+ * code-worded figures); the status line; the weather-now line; On watch (plans, K-ville, Standing Watch); briefings. */
 const TONE_EYEBROW = { calm: "", heads_up: "amber", alert: "red" };
 
 function headlineNode(top) {
@@ -23,7 +23,7 @@ function highlightCard(item, i) {
 function weatherCard(wx) {
   if (!wx) return null;
   const right = wx.next ? h("span.wx-next", wx.next.text) : wx.gust ? h("span.wx-next", "Gusts " + wx.gust) : null;
-  return h("button.card.wx", { type: "button", onclick: () => openWeather(wx), "aria-label": `Weather now in ${wx.place}: ${wx.temp}, ${wx.sky}. Details` },
+  return h("button.card.wx", { type: "button", onclick: () => { const x = model.hoursHere(); if (x) go("hours-" + x.place); else openWeather(wx); }, "aria-label": `Weather now in ${wx.place}: ${wx.temp}, ${wx.sky}. Details` },
     h("span.wx-t", wx.temp), h("span.wx-p", wx.place + (wx.sky ? ", " + wx.sky : "")), right,
     wx.stale ? h("span.stale-note.wx-old", "old") : null);
 }
@@ -49,10 +49,11 @@ function openWeather(wx) {
     h("p.small", "From the " + wx.from + ". The next 12 hours are Open-Meteo's model: temperature and chance of rain or snow."),
     hrs, h("p.small", freshness(wx.card))));
 }
+/** Every message of the last 48 hours, seen or not. */
 function openDigest(items) {
   const tz = model.where().tz, list = h("ul.digest");
   for (const x of items) list.append(h("li", h("span.small", when(x.at_utc, tz)), h("span", str(x.text))));
-  openSheet("Since you last looked", items.length ? list : h("p.muted", "Nothing new."));
+  openSheet("Recent messages", list);
 }
 
 VIEWS.dashboard = () => {
@@ -61,8 +62,8 @@ VIEWS.dashboard = () => {
   root.append(masthead());
   const main = h("div.dash-main"), side = h("div.dash-side");
   main.append(skyTape());
-  const ans = answerBanner();
-  if (ans) main.append(ans);
+  const news = newsCard();
+  if (news) main.append(news);
   const col = columnLink({ place: w.place });
   if (col) main.append(col);
 
@@ -71,10 +72,11 @@ VIEWS.dashboard = () => {
   main.append(h("div.eyebrow" + (tone ? "." + tone : ""), { style: { marginTop: "24px" } }, "Today"));
   main.append(top ? headlineNode(top) : h("h1.headline", state.ready ? "The desk hasn't written today's read yet." : "Reading the desk…"));
   const meta = h("div.read-meta");
-  if (top) meta.append(h("span.small", (top.by === "editor" ? "Updated " : "Automatic summary, updated ") + when(top.updated, w.tz) + (top.stale ? " · old" : "")));
-  if (dg.fresh.length) meta.append(h("button.tag.tone-blue.newtag", { type: "button", onclick: () => openDigest(dg.fresh) }, dg.fresh.length + " new"));
-  else if (dg.items.length) meta.append(h("button.link.small-link", { type: "button", onclick: () => openDigest(dg.items) }, "Recent"));
+  meta.append(statusLine());
+  if (!news && dg.items.length) meta.append(h("button.link.small-link", { type: "button", onclick: () => openDigest(dg.items) }, "No new messages"));
   main.append(meta);
+  const still = stillThere();
+  if (still) main.append(still);
   const wxc = weatherCard(wx);
   if (wxc) main.append(wxc);
   const mc = minuteCard(model.minuteStrip());
@@ -94,14 +96,16 @@ VIEWS.dashboard = () => {
 
   // 02 on watch
   side.append(sect(2, "On watch"));
-  const watch = h("div.stack");
+  const watch = h("div.stack"), asks = model.asks();
+  if (asks.length) watch.append(askList(asks));
   const hs = model.homeSnow();
-  if (hs) watch.append(h("div.card.watch-row.home-snow", { "data-card": hs.id }, h("div", h("div.q", hs.title), hs.why ? h("p.small.clamp", hs.why) : null)));
+  if (hs) watch.append(h("div.card.watch-row.home-snow", { "data-card": hs.id }, h("div", h("div.q", hs.title), hs.why ? h("p.small.clamp", hs.why) : null, hoursLink(hs.place))));
   for (const p of model.plans().filter((p) => !p.ended)) watch.append(miniPlan(p));
   const kv = miniKville(model.kville());
   if (kv && tentingNow()) watch.append(kv);
   for (const x of standIn ? [] : model.watch().filter((x) => x.level === "heads_up" || x.level === "watching")) {
-    watch.append(h("div.card.watch-row", h("div", h("div.q", x.title), x.why ? h("p.small.clamp", x.why) : null), x.pct == null ? null : figure(x.pct + "%", "s")));
+    const inside = [h("div", h("div.q", x.title), x.why ? h("p.small.clamp", x.why) : null), x.pct == null ? null : figure(x.pct + "%", "s")];
+    watch.append(x.pic ? h("button.card.watch-row.tap", { type: "button", "aria-label": x.title + (x.pct == null ? "" : ", " + x.pct + "%") + ". How it got here", onclick: () => openCase(x) }, ...inside) : h("div.card.watch-row", ...inside));
   }
   // a big miss from the morning scoring (bb/misses.py), for its 36 hours: what we said, what happened, why
   for (const x of model.watch().filter((x) => x.kind === "miss" && x.title)) {
@@ -113,24 +117,14 @@ VIEWS.dashboard = () => {
   // 03 briefings
   side.append(sect(3, "Briefings"));
   const bl = h("div.blist");
-  for (const b of model.briefings().slice(0, 3)) bl.append(briefRow(b));
+  for (const g of model.briefingSubjects().slice(0, 3)) bl.append(briefRow(g));
   const sch = model.schedule();
-  for (const x of sch.working) bl.prepend(h("div.brow.working", h("div", h("div.q", str(x.question) || str(x.case)), h("div.small", "The team is on it · " + str(x.phase))), h("span.spinner", { "aria-label": "working" })));
+  for (const x of sch.working) bl.prepend(h("div.brow.working", h("div", h("div.q", str(x.question) || str(x.case)), h("div.small", ["The team is on it", phaseWord(x.phase)].filter(Boolean).join(" · "))), h("span.spinner", { "aria-label": "working" })));
   const asked = new Set(sch.working.map((x) => str(x.case)));
-  for (const r of requestRows().filter((r) => (requestOpen(r) || r.status === "failed" || r.status === "overdue") && !asked.has(r.case)).slice(0, 3).reverse()) bl.prepend(requestRow(r));
+  for (const r of requestsShown().filter((r) => !asked.has(r.case)).slice(0, 3).reverse()) bl.prepend(requestRow(r));
   if (!bl.children.length) bl.append(h("p.empty", "No briefings yet. Type a question below."));
   side.append(bl);
-  if (sch.next[0]) side.append(h("div.next-line", h("span.serif.i", "Next: " + str(sch.next[0].what).toLowerCase()), h("span.small", when(sch.next[0].at_utc, w.tz) + (w.tz !== ET ? " · " + clock(sch.next[0].at_utc, ET) + " ET" : ""))));
 
-  // 04 the desk
-  side.append(sect(4, "The forecasters"));
-  side.append(dataBar(model.dataStatus(), w.tz));
-  const warn = model.notices().filter((n) => n.tone !== "blue");
-  if (warn.length) side.append(noticeList(warn, w.tz));
-  side.append(deskList(model.deskRows()));
-  side.append(h("p.small", [w.place + " time", "amber when an update is late, red when it failed"].join(" · ")));
-  const rel = model.reliability();
-  if (rel) side.append(h("p.small", rel));
   root.append(main, side);
   setTimeout(focusAsked, 0);
   return root;

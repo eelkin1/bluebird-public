@@ -196,7 +196,7 @@ def followup(rec: dict, turns: list[dict]) -> dict | None:
 
 
 def reply(run: str, rid: str, answer_text: str, now: datetime | None = None, root: Path | None = None,
-          cost: dict | None = None, batch: Path | None = None) -> dict:
+          cost: dict | None = None, batch: Path | None = None, confirm: str | None = None) -> dict:
     root = root or config.ROOT
     p = requests.find(rid, root)
     if not p:
@@ -225,6 +225,7 @@ def reply(run: str, rid: str, answer_text: str, now: datetime | None = None, roo
                          links=[f"briefings:{case}"] if case else None,
                          extra={"chat": {"thread": cin["thread"], "turns": turns, "ran": ran, "recheck": recheck,
                                          "followup": fu},
+                                **({"confirm": {"change_id": confirm, "label": "Confirm"}} if confirm else {}),
                                 **({} if rec.get("forecast") or not unscored else {"forecast": {"why": unscored}})})
     if not out.get("ok"):
         return out
@@ -232,6 +233,18 @@ def reply(run: str, rid: str, answer_text: str, now: datetime | None = None, roo
     out["closing"] = first if len(first) <= requests.PUSH_CAP else first[:requests.PUSH_CAP - 1].rsplit(" ", 1)[0] + "…"
     out["commit_paths"] = ["requests", "memory", "cases"]
     return out
+
+
+def local(run: str, rid: str, name: str, lat=None, lon=None, now: datetime | None = None, root: Path | None = None) -> dict:
+    """The town's own forecast, as evidence for this answer and as a card for the next question. {ok, output|error}."""
+    from bb import localcast
+    if not requests.find(rid, root or config.ROOT):
+        return {"ok": False, "error": f"no request {rid}"}
+    got = localcast.ask(run, rid, name, lat, lon, now, root or config.ROOT)
+    if got["ok"]:
+        requests._log_evidence(rid, got["text"], root or config.ROOT)
+        return {"ok": True, "output": got["text"]}
+    return got
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -244,15 +257,24 @@ def main(argv: list[str] | None = None) -> int:
     fr.add_argument("--id", required=True)
     fr.add_argument("--run", required=True)
     fr.add_argument("--file")
+    lo = sub.add_parser("local")
+    lo.add_argument("--id", required=True)
+    lo.add_argument("--run", required=True)
+    lo.add_argument("--name", required=True)
+    lo.add_argument("--lat", type=float)
+    lo.add_argument("--lon", type=float)
     y = sub.add_parser("reply")
+    y.add_argument("--confirm")
     y.add_argument("--run", required=True)
     y.add_argument("--id", required=True)
     y.add_argument("--answer-file", required=True)
     y.add_argument("--usage", action="store_true")
     y.add_argument("--now")
     a = ap.parse_args(argv)
-    if a.cmd in ("run", "frame"):
-        if a.cmd == "run":
+    if a.cmd in ("run", "frame", "local"):
+        if a.cmd == "local":
+            out = local(a.run, a.id, a.name, a.lat, a.lon)
+        elif a.cmd == "run":
             out = run_tool(a.id, a.args)
         else:
             try:
@@ -268,7 +290,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     now = datetime.strptime(a.now, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc) if a.now else None
     out = reply(a.run, a.id, Path(a.answer_file).read_text(), now=now,
-                cost=requests.usage_cost() if a.usage else None)
+                cost=requests.usage_cost() if a.usage else None, confirm=a.confirm)
     print(json.dumps(out, ensure_ascii=False))
     return 0 if out.get("ok") else 1
 

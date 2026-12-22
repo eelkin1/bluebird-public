@@ -19,7 +19,7 @@ from zoneinfo import ZoneInfo
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from bb import cards, config  # noqa: E402
+from bb import cards, config, planhours  # noqa: E402
 
 WRITER = "sweep"   # default only; a run writes every card under its own run id (one writer per batch)
 LOG_DIR = "ops/runs/sweep"
@@ -78,6 +78,26 @@ def cases(root: Path) -> list[dict]:
     return out
 
 
+def stopped(root: Path, case: str) -> dict | None:
+    """The case's newest desk run, when it is on record as having stopped: {at, reason}. A run that says it stopped needs
+    no hour of waiting; one that vanished leaves nothing here and waits `stuck_minutes`."""
+    p = _newest(root / "cases" / case, "runs/d*/desk_state.json")
+    st = (_read(p) or {}) if p else {}
+    if st.get("status") != "failed":
+        return None
+    try:
+        at = datetime.strptime(p.parent.name, "d%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+    return {"at": at, "reason": str(st.get("reason") or "")}
+
+
+def waited_on(root: Path) -> set[str]:
+    """"""
+    recs = (_read(p) or {} for p in (root / "requests").glob("*/q-*.json"))
+    return {str(r["case"]) for r in recs if r.get("status") == "working" and r.get("case")}
+
+
 def delivered(c: dict) -> bool:
     return c["phase"] == "published" or c["fallback"]
 
@@ -104,22 +124,28 @@ def plan(now: datetime, root: Path | None = None) -> list[dict]:
         acts.append({"action": "morning", "case": mcase})
     stuck = timedelta(minutes=int(cfg["stuck_minutes"]))
     window = timedelta(hours=int(cfg["window_hours"]))
+    waiting = waited_on(root)
     for c in cases(root):
         if delivered(c):
             continue
-        last = _parse(c["updated_utc"])
-        if last is None or now - last < stuck or now - last > window:
+        last = _parse(c["updated_utc"]) or _parse(c["asked_utc"])
+        old = now - last > window
+        if old and c["case"] not in waiting:
             continue
         mine = [h for h in hist if h.get("case") == c["case"] and h.get("action") in ("rerun", "morning")]
-        if any(h.get("action") == "fallback" and h.get("case") == c["case"] for h in hist):
+        if any(h.get("action") == "fallback" and h.get("ok") and h.get("case") == c["case"] for h in hist):
             continue
-        if not mine and c["tier"] in cfg["retry_tiers"]:
+        tried = (_parse(mine[-1].get("at_utc")) or now) if mine else None
+        stop = stopped(root, c["case"])
+        if stop and tried and stop["at"] < tried:
+            stop = None           # that was the run before the re-run
+        if not stop and now - last < stuck:
+            continue
+        if not old and not mine and c["tier"] in cfg["retry_tiers"] and not (stop and stop["reason"] in cfg["no_retry"]):
             acts.append({"action": "rerun", "case": c["case"], "text": f"case:{c['case']};tier:{c['tier']}"})
             continue
-        if mine:
-            t = _parse(mine[-1].get("at_utc")) or now
-            if mine[-1].get("ok") and now - t < stuck:
-                continue          # the re-run still has time
+        if tried and not stop and mine[-1].get("ok") and now - tried < stuck:
+            continue              # the re-run still has time
         acts.append({"action": "fallback", "case": c["case"]})
     return acts
 
@@ -131,14 +157,25 @@ def _newest(case_dir: Path, pattern: str) -> Path | None:
     return hits[-1] if hits else None
 
 
+_PROMISE = re.compile(r"[^.!?\n]*\b(?:full briefing|the team will)\b[^.!?\n]*[.!?]+[ ]*", re.I)
+
+
+def _quick_text(p: Path) -> str:
+    """"""
+    text = p.read_text().replace("; the team will refine it", "")
+    return _PROMISE.sub("", text).strip()
+
+
 def fallback_card(case: str, now: datetime, root: Path, version: str | None = None, writer: str = WRITER
                   ) -> tuple[dict, dict]:
     """(card, fallback record): the case's Briefings card from what code already has."""
-    from bb import briefing, render
+    from bb import briefing, render, subjects
     cfg = settings()["fallback"]
     cdir = root / "cases" / case
     q = _read(cdir / "question.json") or {}
-    quick = _newest(cdir, "runs/i*/quick.md")
+    quick = _newest(cdir, "runs/i*/quick_take.md")      # the rendered one: `quick.md` still has {{ref}} codes for numbers
+    if quick and ("{{" in quick.read_text() or not _quick_text(quick)):
+        quick = None
     base_p = None
     for p in sorted(cdir.glob("runs/*/baseline.json"), key=lambda p: p.parent.name[1:], reverse=True):
         b = _read(p) or {}
@@ -155,7 +192,7 @@ def fallback_card(case: str, now: datetime, root: Path, version: str | None = No
                     "word": None if shown is None else render.word(shown), "basis": (by.get(e.get("id")) or {}).get("basis"),
                     "p_team": None, "scenarios": [], "sigma_move": None})
     if quick:
-        source, body = "quick_take", quick.read_text().strip()
+        source, body = "quick_take", _quick_text(quick)
     elif base_p:
         source = "baseline"
         lines = [f"- {e['wording']}: {e['word']} ({e['display_pct']}%)" for e in evs if e["display_pct"] is not None]
@@ -167,7 +204,7 @@ def fallback_card(case: str, now: datetime, root: Path, version: str | None = No
     payload = {"case": case, "run_id": None, "question": q.get("question"), "playbook": q.get("playbook"),
                "tier": q.get("tier"), "status": "team_unfinished", "label": label, "words_only": source == "none",
                "bottom_line": briefing.bottom_line(md), "events": evs, "briefing_md": md, "fallback_source": source,
-               "retry": {"text": q.get("question"), "mode": "quick"}}
+               "retry": {"text": q.get("question"), "mode": "quick"}, **subjects.safe({"case": case, **q}, root)}
     card = cards.validate_card({
         "card_id": f"briefings/{case}/latest", "version": cards.CONTRACT_VERSION, "issued_utc": _utc(now),
         "stale_after_utc": _utc(now + timedelta(hours=briefing.STALE_H)), "desk_version": version or cards.desk_version(),
@@ -175,6 +212,18 @@ def fallback_card(case: str, now: datetime, root: Path, version: str | None = No
     rec = {"schema": "fallback.v1", "case": case, "at_utc": _utc(now), "source": source,
            "from": str((quick or base_p).relative_to(root)) if (quick or base_p) else None, "bottom_line": payload["bottom_line"]}
     return card, rec
+
+
+def recent_fallbacks(now: datetime, root: Path, version: str | None = None, writer: str = WRITER) -> list[dict]:
+    """Code's own answers published by the last hourly runs, written again"""
+    from bb.requests import RESEND_MIN
+    out, (young, old) = [], RESEND_MIN
+    for c in cases(root):
+        at = _parse((_read(root / "cases" / c["case"] / "fallback.json") or {}).get("at_utc")) if c["fallback"] else None
+        if at and c["phase"] != "published" and timedelta(minutes=young) <= now - at <= timedelta(minutes=old):
+            card, _ = fallback_card(c["case"], at, root, version, writer=writer)
+            out.append(card)
+    return out
 
 
 # ---------------------------------------------------------------- app cards every hour
@@ -269,6 +318,17 @@ def reliability(now: datetime, root: Path, days: int | None = None) -> dict:
             "missed": [c["case"] for c in due if not delivered(c)]}
 
 
+def late_words(late: list[dict], root: Path, shown: int = 3) -> str:
+    """"""
+    rows = []
+    for x in sorted(late, key=lambda x: x["promise_utc"], reverse=True):
+        q = _read(root / "cases" / x["case"] / "question.json") or {}
+        day = _parse(x["promise_utc"]).astimezone(ZoneInfo(settings()["tz"]))
+        name = "Morning briefing" if x["case"].startswith("morning-") else f"“{str(q.get('question') or 'A briefing')[:60]}”"
+        rows.append(f"{name}, {day:%a} {day.day} {day:%b}: " + (f"{_mins(x['late_min'])} late" if x["late_min"] else "the team didn't finish"))
+    return ". ".join(rows[:shown] + ([f"And {len(rows) - shown} more"] if len(rows) > shown else [])) + ("." if rows else "")
+
+
 def reliability_card(now: datetime, root: Path, version: str | None = None, writer: str = WRITER) -> dict:
     return cards.validate_card({
         "card_id": "ops/reliability/week", "version": cards.CONTRACT_VERSION, "issued_utc": _utc(now),
@@ -278,11 +338,11 @@ def reliability_card(now: datetime, root: Path, version: str | None = None, writ
 
 def where_card(now: datetime, root: Path, version: str | None = None, writer: str = WRITER) -> dict:
     """`now/where/here` (level R1 seg 8)"""
-    from bb import whereabouts
+    from bb import setwhere
     return cards.validate_card({
         "card_id": "now/where/here", "version": cards.CONTRACT_VERSION, "issued_utc": _utc(now),
         "stale_after_utc": _utc(now + timedelta(hours=2)), "desk_version": version or cards.desk_version(),
-        "writer": writer, "model_runs": [], "payload": whereabouts.here(now, root=root)})
+        "writer": writer, "model_runs": [], "payload": setwhere.payload(now, root=root)})
 
 
 DIGEST_KINDS = ("briefing", "briefing_fallback", "push", "plan_added", "case_stuck", "reply", "setting")
@@ -428,9 +488,8 @@ def health(now: datetime, root: Path, findings: list[dict] | None = None, weathe
         elif local.time() > time(*map(int, (settings().get("morning") or {}).get("until", "11:00").split(":"))):
             add("morning", False, "This morning's briefing is missing")
     r = reliability(now, root)
-    add("delivered", r["delivered"] == r["due"] and not r["late"], r["line"],
-        "; ".join(f"{x['case']}: " + (f"{_mins(x['late_min'])} late" if x["late_min"] else "not by the team")
-                  for x in r["late"])[:200])
+    recent = {c["case"] for c in cases(root) if (_parse(c["asked_utc"]) or now) >= now - timedelta(hours=24)} - {mc.name}
+    add("delivered", not recent & set(r["missed"]), r["line"], late_words(r["late"], root))
     fire = _last_fire(root)
     if fire and not fire.get("ok"):
         add("start", False, "The last full briefing couldn't start",
@@ -452,6 +511,7 @@ def health_card(now: datetime, root: Path, findings=None, weather_ok=None, versi
         "writer": writer, "model_runs": [], "payload": health(now, root, findings, weather_ok, lock)})
 
 
+PLAN_HOURS = planhours.fetch      # tests set a fake: the National Weather Service hourly forecast for a plan's hours
 WEATHER = None     # tests set a fake getter; None = bb.nowwx.http_get (live runs only)
 
 
@@ -491,13 +551,13 @@ def run(now: datetime, run_id: str, root: Path | None = None, batch: Path | None
             f.write(json.dumps(rec, sort_keys=True) + "\n")
         done.append(rec)
 
-    for act in plan(now, root):
+    def do(act: dict) -> None:
         if act["action"] == "morning":
             from bb import morningbrief
             code, out = morningbrief.start(now, root)
             if not out.get("fire"):
                 note({"action": "morning", "case": act["case"], "ok": False, "why": out.get("why")})
-                continue
+                return
             committed = no_commit or _commit([f"cases/{act['case']}/"], f"Sweep {run_id}: frame {act['case']}", run_id)
             res = _fire(out["fire"]) if committed and not no_fire else {"ok": False, "error": "not fired"}
             note({"action": "morning", "case": act["case"], "text": out["fire"], "ok": bool(res.get("ok")),
@@ -511,10 +571,28 @@ def run(now: datetime, run_id: str, root: Path | None = None, batch: Path | None
             cards.write_json(root / "cases" / act["case"] / "fallback.json", rec | {"run": run_id})
             cards.add_to_batch(batch, card)
             note({"action": "fallback", "case": act["case"], "ok": True, "source": rec["source"]})
+
+    for act in plan(now, root):
+        try:
+            do(act)
+        except Exception as e:  # noqa: BLE001 - one bad case never stops the others, or the hour's cards
+            note({"action": act["action"], "case": act["case"], "ok": False, "error": f"{type(e).__name__}: {str(e)[:120]}"})
     from bb import requests as bbreq
+    try:
+        for c in recent_fallbacks(now, root, version, writer=run_id):
+            cards.add_to_batch(batch, c)
+    except Exception as e:  # noqa: BLE001
+        done.append({"action": "fallback_again", "ok": False, "error": f"{type(e).__name__}: {str(e)[:120]}"})
     settled = bbreq.settle(run_id, now, root, batch=batch, version=version)["settled"]
+    for c in bbreq.recent_cards(run_id, now, root, version):      # an answer whose card never reached the app
+        cards.add_to_batch(batch, c)
     cards.add_to_batch(batch, schedule_card(now, root, version, writer=run_id))   # one batch, one writer:
     cards.add_to_batch(batch, reliability_card(now, root, version, writer=run_id))  # the run (as bb.requests)
+    from bb import subjects
+    try:                                                 # step 4 Q4: one row a subject on Briefings
+        cards.add_to_batch(batch, subjects.card(now, root, version, writer=run_id))
+    except Exception as e:  # noqa: BLE001 - the list then shows each briefing on its own
+        done.append({"action": "subjects", "ok": False, "error": f"{type(e).__name__}: {str(e)[:120]}"})
     cards.add_to_batch(batch, where_card(now, root, version, writer=run_id))
     from bb import memory, nowwx
     try:
@@ -531,6 +609,12 @@ def run(now: datetime, run_id: str, root: Path | None = None, batch: Path | None
         wok = wc is not None
         if wc:
             cards.add_to_batch(batch, wc)
+        from bb import localcast
+        try:
+            for c in localcast.build(now, run_id, root, version):
+                cards.add_to_batch(batch, c)
+        except Exception as e:  # noqa: BLE001 - tried again next hour
+            done.append({"action": "local", "ok": False, "error": f"{type(e).__name__}: {str(e)[:120]}"})
     from bb import lockstate
     cards.add_to_batch(batch, health_card(now, root, findings, wok, version, writer=run_id, lock=lockstate.state(root)))
     from bb import datastatus
@@ -540,10 +624,16 @@ def run(now: datetime, run_id: str, root: Path | None = None, batch: Path | None
         done.append({"action": "datastatus", "ok": False, "error": f"{type(e).__name__}: {str(e)[:120]}"})
     from bb import wants
     try:
-        for c in wants.plan_cards(now, root, version, writer=run_id):   # segment 11: plans against wants
+        # segment 11: plans against wants, with the hourly forecast for each plan's own hours
+        for c in wants.plan_cards(now, root, version, writer=run_id, hours=PLAN_HOURS if weather else None):
             cards.add_to_batch(batch, c)
     except Exception as e:  # noqa: BLE001 - plan cards never stop the sweep
         done.append({"action": "plans", "ok": False, "error": f"{type(e).__name__}: {str(e)[:120]}"})
+    from bb import plans
+    try:
+        cards.add_to_batch(batch, plans.asks_card(run_id, now, root, version=version))
+    except Exception as e:  # noqa: BLE001
+        done.append({"action": "plan_asks", "ok": False, "error": f"{type(e).__name__}: {str(e)[:120]}"})
     from bb import pack
     try:                                                # segment 17: the core card and "What Bluebird knows",
         for c in pack.build_cards(run_id, now, root, version):

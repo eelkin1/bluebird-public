@@ -23,8 +23,11 @@ async function start() {
   // Step 3 C1-7: requests from every device (no rule for the collection yet = none; the page still works)
   try { db.collection("requests").onSnapshot((snap) => { state.requests = snap.docs.map((d) => d.data() || {}); render(false); }, () => { state.requests = []; }); }
   catch (e) { state.requests = []; }
-  try { db.collection("talk").onSnapshot((snap) => { if (teamTake(snap.docs.map((d) => d.data() || {}))) render(false); }, () => {}); }
-  catch (e) { /* local only */ }
+  try { db.collection("talk").onSnapshot((snap) => {
+    const docs = snap.docs.map((d) => d.data() || {}), talk = teamTake(docs), seen = seenTake(docs);
+    if (talk || seen) render(false);
+  }, () => { if (seenTake(null)) render(false); }); }
+  catch (e) { seenTake(null); /* local only */ }
 }
 
 hydrateArt(document);
@@ -43,7 +46,7 @@ document.addEventListener("keydown", (ev) => {
   }
   if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === "k") { ev.preventDefault(); $("ask-input").focus(); }
 });
-state.route = parseHash(location.hash);
+state.route = readHash();
 render(true);
 // keep time-based states honest while the page stays open (sky, clocks, stale marks)
 setInterval(() => { if (!pendingRender) render(false); }, 60000);

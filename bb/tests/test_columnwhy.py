@@ -8,7 +8,7 @@ T = dt.datetime(2026, 12, 20, 12, tzinfo=dt.timezone.utc)
 LEVELS = [1000, 975, 950, 925, 900, 875, 850, 825, 800, 775, 750, 700, 650, 600, 550, 500, 400, 300]
 
 
-def _col(temps_c, flags, cloud_top_hpa=None, ground_m=200.0):
+def _col(temps_c, flags, cloud_top_hpa=None, ground_m=200.0, cover=None):
     """A column from per-level air temperatures (°C), saturated in cloud, with 2 m at the ground."""
     prof = []
     z = ground_m
@@ -20,6 +20,8 @@ def _col(temps_c, flags, cloud_top_hpa=None, ground_m=200.0):
         prof.append({"z_m": round(z, 1), "level": "2 m" if i == 0 else f"{p} hPa", "pres_pa": p * 100.0,
                      "t_k": t, "td_k": t - (0.2 if wet else 8.0),
                      "cloud": 2e-4 if wet else 0.0, "snow": 1e-4 if wet else 0.0, "rain": 0.0})
+        if cover is not None and i:
+            prof[-1]["cover"] = cover.get(p, 0.0)
     return column.column_frame(prof, flags, 1e-3 if any(flags.values()) else 0.0, T, 0, 12200)
 
 
@@ -73,8 +75,10 @@ def test_rain_gives_the_melting_line():
 
 
 def test_nothing_falling_with_and_without_cloud():
-    clear = _col([-4, -5, -6, -7, -8, -9, -10, -11, -12, -13, -14, -16, -19, -22, -26, -30, -40, -50], {})
-    assert clear["why"]["line"] == "Nothing falling: no cloud over the spot this hour."
+    temps = [-4, -5, -6, -7, -8, -9, -10, -11, -12, -13, -14, -16, -19, -22, -26, -30, -40, -50]
+    assert _col(temps, {}, cover={})["why"]["line"] == "Nothing falling: no cloud over the spot this hour."
+    unknown = _col(temps, {})                                            # HRRR's cover couldn't be read: never "no cloud"
+    assert "thin cloud wasn't looked at" in unknown["why"]["line"]
     cloudy = _col([-4, -5, -6, -7, -8, -9, -10, -11, -12, -13, -14, -16, -19, -22, -26, -30, -40, -50], {},
                   cloud_top_hpa=850)
     assert cloudy["why"]["line"].startswith("Nothing falling: there's cloud from 0 ft to")
@@ -161,3 +165,27 @@ def test_sleet_and_snow_says_some_flakes_get_through():
     c = _col([-1, -0.5, -1, -0.8, -0.5, 1.0, 1.2, 0.5, -1, -3, -5] + COLD_UP, {"cicep": 1, "csnow": 1}, cloud_top_hpa=500)
     line = c["why"]["line"]
     assert _starts(line, "Sleet and snow") and "ice pellets" in line and "the rest stay snow" in line, line
+
+
+CLEAR = [-4, -5, -6, -7, -8, -9, -10, -11, -12, -13, -14, -16, -19, -22, -26, -30, -40, -50]
+
+
+def test_thin_high_cloud_with_no_weight_is_said_not_missed():
+    w = _col(CLEAR, {}, cover={400: 1.0, 300: 0.5})["why"]
+    assert w["line"].startswith("Nothing falling: thin cloud from ") and "covering about 100% of the sky" in w["line"]
+    assert w["cloud_layers"] == [] and len(w["thin_layers"]) == 1 and w["thin_layers"][0]["base_m"] > 6000
+    assert w["steps"][0].startswith("Thin cloud from ") and "No cloud drawn over the spot" not in w["steps"]
+
+
+def test_a_trace_of_cover_is_no_cloud():
+    assert _col(CLEAR, {}, cover={400: 0.05})["why"]["line"] == "Nothing falling: no cloud over the spot this hour."
+
+
+def test_cover_at_the_edge_of_a_drawn_cloud_is_not_a_second_layer():
+    w = _col(CLEAR, {}, cloud_top_hpa=850, cover={850: 1.0, 825: 0.6, 400: 0.8})["why"]
+    assert w["line"].startswith("Nothing falling: there's cloud from") and len(w["thin_layers"]) == 1
+    assert w["thin_layers"][0]["cover"] == 0.8
+
+
+def test_low_cover_is_called_thin_or_patchy():
+    assert "thin or patchy cloud" in _col(CLEAR, {}, cover={850: 0.4})["why"]["line"]

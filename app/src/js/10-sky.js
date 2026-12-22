@@ -1,11 +1,11 @@
 const HOME = { lat: 36.0, lon: -78.94, tz: ET, place: "Durham" };
 
 function here() {
-  const c = card("now/where/here"), p = obj(c && c.payload);
+  const c = card("now/where/here"), p = whereSet(c) || obj(c && c.payload);
   return {
     place: str(p.place) || HOME.place, tz: str(p.tz) || HOME.tz,
     lat: isNum(p.lat) ? p.lat : HOME.lat, lon: isNum(p.lon) ? p.lon : HOME.lon,
-    sun: obj(p.sun), fresh: !!c && Date.now() - Date.parse(c.issued_utc) < 3 * 3600e3, card: c, p,
+    sun: obj(p.sun), fresh: !!c && !p.tapped && Date.now() - Date.parse(c.issued_utc) < 3 * 3600e3, card: c, p,
   };
 }
 

@@ -127,6 +127,13 @@ def confirm(run: str, change_id: str, at: str | None = None, root: Path | None =
     return {"change_id": rec["id"], "confirmed": change_id}
 
 
+def confirmed(change_id: str, root: Path | None = None) -> bool:
+    """"""
+    ch = _changes(root)
+    return any(c["op"] == "confirm" and c.get("confirms") == change_id for c in ch) and \
+        not any(c["op"] == "undo" and c.get("undoes") == change_id for c in ch)
+
+
 def undo(run: str, change_id: str, at: str | None = None, root: Path | None = None) -> dict:
     if change_id not in {c["id"] for c in _changes(root) if c["op"] in ("set", "propose")}:
         raise ValueError(f"no setting change {change_id!r}")

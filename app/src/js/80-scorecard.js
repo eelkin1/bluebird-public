@@ -1,9 +1,3 @@
-/* ------------------------------------------------------------------ Scorecard tab
- * Three parts, reachable by the segmented control: Live calls (scorecard/cases/latest: each scored question, what
- * every source said against what happened, then the questions still waiting and those that can't be scored, with why), Replays (scorecard/season/archive skill bars, K-ville backtest from
- * kville/track/record and scorecard/kville/reliability) and Seats (scorecard/seats/report). Usage line at the foot.
- * Numbers come from the cards; the page only rounds skill to two decimals and lead hours to whole hours.
- */
 const SOURCE_WORD = { wn3: "WeatherNext", baseline: "Computer models (Bluebird's mix)", nbm: "National Blend of Models", members: "Each computer model on its own" };
 const PLACE_WORD = { KRDU: "Raleigh-Durham", KBOS: "Boston", KVILLE: "K-ville", KEWR: "Newark" };
 const KIND_WORD = { temp_min: "lows", temp_max: "highs", precip: "rain", snow: "snow" };
@@ -11,32 +5,59 @@ const SEASON_WORD = { DJF: "winter", MAM: "spring", JJA: "summer", SON: "autumn"
 function seasonNow(tz) { const m = +ymdIn(tz).slice(5, 7); return ["DJF", "DJF", "MAM", "MAM", "MAM", "JJA", "JJA", "JJA", "SON", "SON", "SON", "DJF"][m - 1]; }
 const fmtSkill = (v) => (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(2);
 
-VIEWS.scorecard = () => {
-  const tz = model.where().tz;
-  const cases = payload("scorecard/cases/latest");
-  const root = h("div.scorecard");
-  root.append(masthead("Ledger · live calls and replays", clock(nowDate(), tz)));
-  root.append(h("div.between.title-row", h("h1.title-xl", "Scorecard"), h("span.sc-owl", bird("owl", 44))));
-  const seg = h("div.segctl");
-  for (const [id, label] of [["sc-live", "Live calls"], ["sc-replays", "Replays"], ["sc-seats", "Forecasters"]]) {
-    seg.append(h("button", { type: "button", "data-to": id, "aria-current": (state.scTab || "sc-live") === id ? "true" : null, onclick: (ev) => {
-      state.scTab = id;   // the selected part survives a redraw (step 1 F2 1.3)
-      for (const b of ev.currentTarget.parentElement.children) b.removeAttribute("aria-current");  // the live row, not this render's copy
-      ev.currentTarget.setAttribute("aria-current", "true");
-      const t = document.getElementById(id); if (t) t.scrollIntoView({ behavior: "smooth", block: "start" });
-    } }, label));
-  }
-  root.append(seg);
-  if (str(cases.line)) root.append(h("p.sc-lead.serif", str(cases.line)));
+const SC_TABS = [["questions", "Questions"], ["forecasts", "Forecasts"], ["words", "Words"], ["watch", "Watch"], ["team", "Team"]];
+const TILE_TAB = { questions: "questions", days: "forecasts", words: "words", watch: "watch" };
 
-  // Live calls
-  root.append(h("div", { id: "sc-live" }, sect(1, "Live calls")));
+VIEWS.scorecard = () => {
+  const tz = model.where().tz, proof = payload("scorecard/proof/latest");
+  const tab = SC_TABS.some(([id]) => id === state.scTab) ? state.scTab : "questions";
+  const root = h("div.scorecard");
+  root.append(masthead("How Bluebird is doing", clock(nowDate(), tz)));
+  root.append(h("div.between.title-row", h("h1.title-xl", "Scorecard"), h("span.sc-owl", bird("owl", 44))));
+  const go = (id, jump) => {                 // the selected part survives a redraw (step 1 F2 1.3)
+    state.scTab = id; render(false);
+    if (jump) { const t = document.getElementById("sc-tabs"); if (t) t.scrollIntoView({ behavior: "smooth", block: "start" }); }
+  };
+  if (arr(proof.tiles).length) {
+    root.append(h("div.card.proof", ...proof.tiles.filter((t) => t && str(t.line)).map((t) =>
+      h("button.proof-row", { type: "button", "data-tile": str(t.id), onclick: () => go(TILE_TAB[t.id] || "questions", true) },
+        h("span.proof-text", h("span.eyebrow", str(t.label)), h("span.proof-line.serif", str(t.line)), t.early ? h("span.small", "Only a few days so far.") : null),
+        icon("chevron", 16)))));
+    root.append(missList(proof));
+  }
+  root.append(h("div.segctl.q5", { id: "sc-tabs", role: "tablist", "aria-label": "Scorecard" }, ...SC_TABS.map(([id, label]) =>
+    h("button", { type: "button", role: "tab", "data-to": id, "aria-selected": String(tab === id), "aria-current": tab === id ? "true" : null, onclick: () => go(id) }, label))));
+  const body = { questions: questionsPart, forecasts: () => forecastsPart(proof, tz), words: () => wordsPart(obj(proof.words)), watch: () => watchPart(obj(proof.watch)),
+    team: seatReport }[tab]();
+  root.append(h("div.sc-body", { role: "tabpanel", "data-tab": tab }, body));
+  const use = model.usage();
+  if (use) root.append(h("p.small.sc-use", use));
+  setTimeout(focusAsked, 0);
+  return root;
+};
+
+/** What it got wrong, newest first: what was said, what happened, and how the official forecast did when one was saved. */
+function missList(proof) {
+  const list = arr(proof.misses).filter((m) => m && str(m.said)), n = isNum(proof.miss_count) ? proof.miss_count : list.length;
+  const box = h("div.sc-misses", sect(1, "What it got wrong"));
+  if (!list.length) { box.append(h("p.empty", "Nothing yet.")); return box; }
+  const row = (m) => h("div.miss", h("div.small", str(m.day)), h("div.miss-said", plainPlaces(m.said)), h("p", h("strong", str(m.happened)), str(m.official) ? " " + m.official : ""));
+  const card = h("div.card.miss-card", ...list.slice(0, 3).map(row));
+  if (list.length > 3) card.append(h("details.earlier", h("summary", h("span", (list.length - 3) + " more"), icon("chevron", 14)), ...list.slice(3).map(row)));
+  if (n > list.length) card.append(h("p.small", "The newest " + list.length + " of " + n + "."));
+  box.append(card);
+  return box;
+}
+
+function questionsPart() {
+  const cases = payload("scorecard/cases/latest"), root = h("div");
+  if (str(cases.line)) root.append(h("p.sc-lead.serif", str(cases.line)));
   const all = arr(cases.cases).filter((c) => c && c.case);
   const list = all.filter((c) => !c.auto), autos = all.filter((c) => c.auto);
   if (!list.length) root.append(quiet("No question has been scored yet. Each one is scored once its window ends.", "owl"));
-  const box = h("div.stack");
-  for (const c of list) box.append(caseScoreCard(c));
-  root.append(box);
+  root.append(h("div.stack", ...list.map(caseScoreCard)));
+  const trips = tripReceipts(arr(payload("scorecard/proof/latest").trips));
+  if (trips) root.append(trips);
   const late = unscoredList("Not scored yet", arr(cases.waiting), waitLine);
   const never = unscoredList("Can't be scored", arr(cases.unscored), (u) => str(u.why));
   if (late) root.append(late);
@@ -44,28 +65,93 @@ VIEWS.scorecard = () => {
   if (autos.length) root.append(h("details.card.fold.sc-auto", h("summary", h("span", "The morning briefings, scored (" + autos.length + ")"), icon("chevron", 16)),
     h("div.stack.fold-body", ...autos.map(caseScoreCard),
       isNum(cases.auto_unscored) && cases.auto_unscored ? h("p.small", cases.auto_unscored + " more morning forecasts couldn't be checked against any record.") : null)));
-  if (str(cases.note)) root.append(h("p.small.sc-note", str(cases.note)));
-
-  // Replays
-  root.append(h("div", { id: "sc-replays" }, sect(2, "Replays")));
-  const rep = h("div.stack");
-  const arch = archiveCards(tz);
-  for (const c of arch.slice(0, 2)) rep.append(c);
-  if (arch.length > 2) rep.append(h("details.card.fold.more-arch", h("summary", h("span", "More places (" + (arch.length - 2) + ")"), icon("chevron", 16)),
-    h("div.stack.fold-body", ...arch.slice(2))));
-  const kv = kvilleReplay();
-  if (kv) rep.append(kv);
-  if (!rep.childNodes.length) rep.append(h("p.empty", "Replays show here once the archive has been scored."));
-  root.append(rep);
-
-  // Seats
-  root.append(h("div", { id: "sc-seats" }, sect(3, "Forecasters")));
-  root.append(seatReport());
-  const use = model.usage();
-  if (use) root.append(h("p.small.sc-use", use));
-  setTimeout(focusAsked, 0);
+  const note = [str(cases.note), str(payload("scorecard/proof/latest").note)].filter(Boolean).join(" ");
+  if (note) root.append(h("p.small.sc-note", note));
   return root;
-};
+}
+
+/** Finished trips: what was said, what was measured. The full receipt is on the trip under Plans. */
+function tripReceipts(list) {
+  if (!list.length) return null;
+  return h("div.card.watch-list.sc-trips", h("div.eyebrow", "Your trips"), ...list.map((t) => h("div.sc-trip", { "data-plan": str(t.plan) }, h("strong", str(t.title)),
+    ...arr(t.rows).map((r) => h("p", "Said " + r.pct + (r.one_day ? "% on the likeliest day for " : "% for ") + str(r.what) + ". " + (r.happened === null ? "No report came in." : "It got " + str(r.measured) + "."))),
+    !arr(t.rows).length ? h("p", "No rough weather was forecast and none was measured.") : null, t.complete ? null : h("p.small", "Still waiting on a report."))));
+}
+
+function forecastsPart(proof, tz) {
+  const root = h("div"), pick = SEASON_WORD[state.scSeason] ? state.scSeason : seasonNow(tz);
+  root.append(h("div.chips.sc-seasons", { role: "group", "aria-label": "Season" }, ...Object.entries(SEASON_WORD).map(([id, w]) =>
+    h("button.chip", { type: "button", "data-season": id, "aria-pressed": String(pick === id), onclick: () => { state.scSeason = id; render(false); } }, cap(w)))));
+  const live = arr(proof.seasons).filter((s) => s && str(s.label).toLowerCase().startsWith(SEASON_WORD[pick]));
+  if (!live.length) root.append(h("p.empty", "Bluebird hasn't forecast " + (pick === "SON" ? "an " : "a ") + SEASON_WORD[pick] + " yet. Below is how the models did in a past one."));
+  for (const s of live) {
+    root.append(h("div.sc-season", h("h2.title-m", str(s.label)), str(s.questions) ? h("p", "Your questions: " + s.questions) : null));
+    if (s.board) root.append(boardCard(s.board));
+  }
+  const arch = archiveCards(tz, pick);
+  if (arch.length) {
+    root.append(sect(2, "A past " + SEASON_WORD[pick]), h("div.stack", ...arch));
+  }
+  const kv = pick === "DJF" ? kvilleReplay() : null;
+  if (kv) root.append(h("div.stack.sc-kv", kv));
+  return root;
+}
+/** The daily scoreboard: how far each forecaster's highs and lows were off, the Weather Service's miss on the same days as a tick. */
+function boardCard(b) {
+  const card = h("div.card.board", h("div.eyebrow", "Highs and lows, how far off"), h("p.small", str(b.line) + (b.early ? " Too few to rank anyone." : "")));
+  const top = Math.max(1, ...arr(b.leads).flatMap((l) => arr(l.temps).flatMap((t) => [t.off_f, t.beside_f || 0])));
+  const table = (l) => {
+    const box = h("div.board-lead", { "data-lead": str(l.id) }), bars = h("div.bars");
+    for (const t of arr(l.temps)) {
+      const track = h("span.bar-track", h("span.bar-fill", { style: { width: Math.max(1, 100 * t.off_f / top) + "%" } }));
+      if (isNum(t.beside_f)) track.append(h("span.nws-tick", { style: { left: 100 * t.beside_f / top + "%" }, title: "Weather Service, same days" }));
+      bars.append(h("div.bar-row" + (t.who === "nws" ? ".base" : ""), h("span.bar-name", str(t.name)), track, h("span.bar-v", str(t.off)),
+        h("span.small.board-sub", [t.n + (t.n === 1 ? " forecast" : " forecasts"), str(t.closer), str(t.range)].filter(Boolean).join(" · "))));
+    }
+    if (bars.childNodes.length) box.append(bars);
+    for (const [what, w] of [["rain", "Rain"], ["snow", "Snow"]]) {
+      const rows = arr(l.wet).filter((x) => x.what === what);
+      if (!rows.length) continue;
+      box.append(h("div.board-wet", h("div.eyebrow", w + " days called"), ...rows.map((x) => h("div.between", h("span", str(x.name)),
+        h("span.small", (x.days ? "caught " + x.caught + " of " + x.days : "none came") + ", " + x.false_alarms + (x.false_alarms === 1 ? " false alarm" : " false alarms"))))));
+    }
+    return box;
+  };
+  arr(b.leads).forEach((l, i) => card.append(i === 0 ? h("div", h("h3.board-h", str(l.label)), table(l))
+    : h("details.earlier", h("summary", h("span", str(l.label)), icon("chevron", 14)), table(l))));
+  if (arr(b.leads).some((l) => arr(l.temps).some((t) => isNum(t.beside_f)))) card.append(h("p.small", h("span.nws-key"), " The Weather Service on the same days."));
+  return card;
+}
+
+/** The briefings' own sentences against the record. */
+function wordsPart(w) {
+  const root = h("div");
+  if (!arr(w.kinds).length && !str(w.moves)) { root.append(quiet("No sentence has been checked yet. Each one is checked once its hours are over.", "owl")); return root; }
+  root.append(h("p.sc-lead.serif", str(w.line)));
+  if (arr(w.kinds).length) root.append(h("div.card.word-kinds", ...w.kinds.map((k) => h("div.between", h("span", str(k.label), str(k.off) ? h("div.small", str(k.off)) : null), h("strong", k.right + " of " + k.n)))));
+  if (str(w.moves)) root.append(h("div.card.word-moves", h("div.eyebrow", "How far the odds move"), h("p", str(w.moves))));
+  if (arr(w.quotes).length) root.append(sect(2, "Sentence by sentence"), h("div.card.word-quotes", ...arr(w.quotes).map((q) => h("div.miss", h("div.between", h("span.small", str(q.day)), h("span.tag." + (q.right ? "tone-green" : "tone-red"), q.right ? "Held up" : "Wrong")),
+    h("div.miss-said", "“" + plainPlaces(q.quote) + "”"), h("p", str(q.found)),
+    model.briefing(str(q.case)) ? h("a.small-link", { href: "#briefing-" + q.case }, "Open the briefing ›") : null))));
+  const votes = str(payload("scorecard/proof/latest").votes);
+  if (votes) root.append(h("p.sc-votes", votes));
+  return root;
+}
+
+/** The daily watch: Heads-ups that came to nothing, and rough weather it never warned of. */
+function watchPart(w) {
+  const root = h("div");
+  if (!str(w.line)) { root.append(quiet("Nothing to grade yet.", "owl")); return root; }
+  root.append(h("p.sc-lead.serif", str(w.line)));
+  if (str(w.caught)) root.append(h("p", str(w.caught)));
+  const tone = (u) => (u.came === true ? "tone-green" : u.came === false ? "tone-red" : "tone-blue");
+  if (arr(w.heads_ups).length) root.append(h("div.card.watch-list", h("div.eyebrow", "Heads-ups sent"), ...w.heads_ups.map((u) =>
+    h("div.between", h("span", cap(str(u.what)) + ", " + plainPlaces(u.place), h("div.small", "Sent " + str(u.day))), h("span.tag." + tone(u), str(u.state))))));
+  if (arr(w.missed).length) root.append(h("div.card.watch-list", h("div.eyebrow", "Came with no warning"), ...w.missed.map((m) =>
+    h("div.between", h("span", cap(str(m.what)) + ", " + plainPlaces(m.place)), h("span.small", str(m.day))))));
+  if (arr(w.winters).length) root.append(sect(2, "The last two winters, replayed"), h("div.card.watch-list", h("p.small", "Durham's warning lines were chosen on these same winters, so real life may be a little worse."), ...w.winters.map((x) => h("div", h("strong", str(x.name)), h("p", str(x.line))))));
+  return root;
+}
 
 /** "Forecast made 3 days ahead" (36 h or more, in days) or "Forecast made about 10 hours ahead". */
 function leadWords(hrs) {
@@ -128,6 +214,8 @@ function caseScoreCard(c) {
   if (str(c.measured)) notes.push(str(c.measured) + ".");
   if (isNum(c.quick_pct)) notes.push(c.chat ? "You asked this in the chat, so there is no full team forecast to compare."
     : "The full team never finished this one, so the quick answer is what's scored.");
+  const off = obj(c.official);
+  if (str(off.words)) notes.push("The official forecast said " + off.words + (off.right ? ", and was right." : ", and was wrong."));
   if (str(c.verdict)) notes.push("The forecasters were " + plainVerdict(c.verdict) + ".");
   if (c.near_miss) notes.push("A near miss: close to the line either way.");
   if (notes.length) card.append(h("p.small.cs-verdict", notes.join(" ")));
@@ -146,12 +234,11 @@ function caseScoreCard(c) {
   return card;
 }
 
-/** Skill bars for this season's archive rows (each place and kind), sources sorted best first, 90% range as a whisker. */
-function archiveCards(tz) {
+/** Skill bars for one season's archive rows (each place and kind), sources sorted best first, 90% range as a whisker. */
+function archiveCards(tz, pick) {
   const a = payload("scorecard/season/archive");
-  const season = seasonNow(tz);
+  const season = pick || seasonNow(tz);
   let rows = arr(a.archive).filter((r) => r && r.season === season);
-  if (!rows.length) rows = arr(a.archive).slice(0, 2);
   // Raleigh-Durham first (school and K-ville), lows before highs.
   rows = rows.slice().sort((x, y) => (x.place === "KRDU" ? 0 : 1) - (y.place === "KRDU" ? 0 : 1) || str(y.kind).localeCompare(str(x.kind)));
   return rows.map((r) => {

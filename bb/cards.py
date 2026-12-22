@@ -37,6 +37,7 @@ UTC = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
 HEARTBEAT_STAGES = ("start", "baseline_published", "agents_done", "pushed")
 TAP_KINDS = ("grace", "not_yet", "unknown", "pause_pushes", "tenting_season", "test", "reading", "shift", "survey",
              "push_limit",
+             "vote",            # step 4 P1: useful / not on one briefing
              "catchup_check")   # catchup_check: level 4.2 dry-run morning check-in
 CARD_FIELDS = {"card_id", "version", "issued_utc", "stale_after_utc", "desk_version",
                "writer", "model_runs", "payload"}
@@ -258,6 +259,8 @@ def validate_tap(tap: object) -> dict:
         return validate_survey(tap)
     if isinstance(tap, dict) and tap.get("kind") == "push_limit":
         return validate_push_limit(tap)
+    if isinstance(tap, dict) and tap.get("kind") == "vote":
+        return validate_vote(tap)
     if not isinstance(tap, dict) or not TAP_REQUIRED <= set(tap) or not set(tap) <= TAP_REQUIRED | TAP_OPTIONAL:
         raise Invalid("tap must be {tap_id, kind, value, tapped_utc} plus optional nights, called_utc, until_utc, reason")
     opt = set(tap) & TAP_OPTIONAL
@@ -287,6 +290,19 @@ def validate_tap(tap: object) -> dict:
 
 
 LIMIT_FIELDS = {"n"}
+VOTE_FIELDS = {"case"}
+
+
+def validate_vote(tap: dict) -> dict:
+    """Useful (true) or not (false) on one briefing (step 4 P1): the four tap fields plus `case`. The latest per case wins."""
+    if set(tap) != TAP_REQUIRED | VOTE_FIELDS:
+        raise Invalid("vote tap must be {tap_id, kind, value, tapped_utc, case}")
+    if not isinstance(tap["tap_id"], str) or not TAP_ID.match(tap["tap_id"]):
+        raise Invalid("bad tap_id")
+    if not isinstance(tap["value"], bool) or not isinstance(tap["case"], str) or not TAP_ID.match(tap["case"]):
+        raise Invalid("vote tap needs value true or false and a briefing's case id")
+    parse_utc(tap["tapped_utc"], "tapped_utc")
+    return tap
 
 
 def validate_push_limit(tap: dict) -> dict:
@@ -366,7 +382,7 @@ def sort_taps(listing: object) -> tuple[list[dict], list[dict]]:
         kind = d.get("kind") if isinstance(d, dict) else None
         extra = (READING_FIELDS if kind == "reading" else SHIFT_FIELDS if kind == "shift"
                  else {"answers", "survey_version"} if kind == "survey"
-                 else LIMIT_FIELDS if kind == "push_limit" else TAP_OPTIONAL)
+                 else LIMIT_FIELDS if kind == "push_limit" else VOTE_FIELDS if kind == "vote" else TAP_OPTIONAL)
         body = ({k: d.get(k) for k in ("tap_id", "kind", "value", "tapped_utc")}
                 | {k: d[k] for k in extra if d.get(k) is not None}) if isinstance(d, dict) else d
         try:
@@ -421,6 +437,7 @@ def main(argv: list[str] | None = None) -> int:
     pn = sub.add_parser("pin", help="add if_version to each write from a {doc_id: version} file")
     pn.add_argument("--versions", type=Path, required=True)
     pn.add_argument("--batch", type=Path, default=DEFAULT_BATCH)
+    pn.add_argument("--only", help="keep only the cards whose id starts with this (e.g. replies), for a write that keeps conflicting")
     va = sub.add_parser("validate", help="check the batch against app/schema.md")
     va.add_argument("--batch", type=Path, default=DEFAULT_BATCH)
     tp = sub.add_parser("taps", help="validate a JSON list of tap documents read from the app")
@@ -449,7 +466,10 @@ def main(argv: list[str] | None = None) -> int:
             batch = add_to_batch(args.batch, heartbeat_card(args.run, args.slot, args.stage, args.status))
             print(f"ok: {len(batch['writes'])} card(s) in {args.batch}")
         elif args.cmd == "pin":
-            batch = pin(json.loads(args.batch.read_text()), json.loads(args.versions.read_text()))
+            batch = json.loads(args.batch.read_text())
+            if args.only:
+                batch["writes"] = [w for w in batch["writes"] if w["doc_id"].startswith(args.only + "~")]
+            batch = pin(batch, json.loads(args.versions.read_text()))
             write_json(args.batch, batch)
             pinned = sum("if_version" in w for w in batch["writes"])
             print(f"ok: {pinned} pinned, {len(batch['writes']) - pinned} new")

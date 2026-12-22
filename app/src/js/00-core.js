@@ -173,7 +173,7 @@ const pct = (p) => (isNum(p) ? BluebirdAssist.displayPct(p) : null);
 // ------------------------------------------------------------------ state
 const state = {
   cards: new Map(), taps: [], ready: false, db: null, error: "",
-  route: { tab: "dashboard", sub: null, arg: null }, lastSeen: null, sky: "day",
+  route: { tab: "dashboard", sub: null, arg: null }, sky: "day",
   replies: new Map(),
 };
 /** Step 4 Q1: a card with a later `show_from_utc` is in the database but not on any screen yet (the 6:58 edition is

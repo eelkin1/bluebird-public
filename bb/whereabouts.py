@@ -1,12 +1,12 @@
-"""    python -m bb.whereabouts [--at UTC] [--root DIR]
-"""
+"""    python -m bb.whereabouts [--at UTC]"""
 
 from __future__ import annotations
 
 import argparse
 import json
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from bb import config
@@ -55,7 +55,7 @@ def _trip(at: datetime, cfg: dict, root=None) -> dict | None:
     except Exception:     # a broken registry never breaks a briefing: the timeline stands
         return None
     t = at.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    for p in sorted(reg.values(), key=lambda x: str(x.get("start"))):
+    for p in sorted(reg.values(), key=lambda x: str(x.get("start")), reverse=True):
         if (p.get("type") in cfg.get("trip_types", []) and p.get("status") == "active" and p.get("moves_base") is True
                 and str(p.get("start")) <= t <= str(p.get("end")) and isinstance(p.get("place"), dict)):
             code = p["place"].get("code")
@@ -65,10 +65,76 @@ def _trip(at: datetime, cfg: dict, root=None) -> dict | None:
     return None
 
 
+
+def _z(t: datetime) -> str:
+    return t.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _utc(s: str) -> datetime:
+    return datetime.fromisoformat(str(s).replace("Z", "+00:00"))
+
+
+def changes(cfg: dict | None = None, root=None) -> list[dict]:
+    """"""
+    m = _cfg(cfg).get("manual") or {}
+    f = Path(root or config.ROOT) / m["log_file"] if m.get("log_file") else None
+    out = []
+    for line in f.read_text().splitlines() if f and f.is_file() else []:
+        try:
+            x = json.loads(line)
+            if x["op"] in ("set", "auto", "undo") and x["id"] and _utc(x["at_utc"]):
+                out.append(x)
+        except (ValueError, KeyError, TypeError):
+            continue
+    return sorted(out, key=lambda x: x["at_utc"])
+
+
+def _booked(cfg: dict, root=None, trip_ends: bool = True) -> list[datetime]:
+    """"""
+    from bb import plans
+    out = [t for _, t in switches(cfg)]
+    try:
+        reg = plans.read_registry(root)
+    except Exception:  # noqa: BLE001 - a broken registry: the timeline's switches still count
+        reg = {}
+    for p in reg.values():
+        ks = ["end"] if p.get("type") == "flight" else (["start", "end"] if trip_ends else ["start"]) \
+            if p.get("type") in cfg.get("trip_types", []) and p.get("moves_base") is True else []
+        for k in ks if p.get("status") == "active" else []:
+            try:
+                t = _utc(p[k])
+                if k == "start" or p.get("type") == "flight" or (_trip(t, cfg, root) or {}).get("plan_id") == p["id"]:
+                    out.append(t)
+            except (KeyError, ValueError):
+                continue
+    return sorted(out)
+
+
+def manual(when: datetime, cfg: dict | None = None, root=None) -> dict | None:
+    """"""
+    c = _cfg(cfg)
+    ch = [x for x in changes(c, root) if _utc(x["at_utc"]) <= when]
+    undone = {x.get("undoes") for x in ch if x["op"] == "undo"}
+    last = next((x for x in reversed(ch) if x["op"] != "undo" and x["id"] not in undone), None)
+    if not last or last["op"] != "set" or not isinstance(last.get("place"), dict):
+        return None
+    since = _utc(last["at_utc"])
+    until = min([_utc(last["until"])] + [t for t in _booked(c, root, trip_ends=not last.get("named")) if t > since])
+    return {**last["place"], "since": last["at_utc"], "until": _z(until), "named": bool(last.get("named")), "change_id": last["id"]} if when < until else None
+
+
 def at(when: datetime, cfg: dict | None = None, root=None, trips: bool = True) -> dict:
-    """{place, tz, stations, source: home|trip, plan_id?} for this moment."""
+    """{place, tz, stations, source"""
     c = _cfg(cfg)
     if trips:
+        try:
+            m = manual(when, c, root)
+        except Exception:  # noqa: BLE001
+            m = None
+        if m:
+            return {"place": m["name"], "tz": m["tz"], "stations": list(m.get("stations") or []), "source": "manual",
+                    "lat": m["lat"], "lon": m["lon"], "base": m.get("base"), "id": m["id"], "since": m["since"],
+                    "until": m["until"], "named": m["named"]}
         t = _trip(when, c, root)
         if t:
             return t
@@ -99,6 +165,8 @@ def describe(when: datetime, cfg: dict | None = None, root=None) -> str:
 
 def _point(here: dict, row: dict, root=None) -> tuple[float, float] | None:
     """Coordinates for the sun: the trip's place, else the base's first station, else the row's own lat/lon."""
+    if here["source"] == "manual":
+        return float(here["lat"]), float(here["lon"])
     if here["source"] == "trip":
         from bb import plans
         try:
@@ -128,8 +196,13 @@ def _flying(when: datetime, root=None) -> dict | None:
         if p.get("type") == "flight" and p.get("status") == "active" and str(p.get("start")) <= t <= str(p.get("end")):
             dest = p.get("to") or p.get("place") or {}
             return {"plan_id": p["id"], "flight": p.get("flight_number"), "to": dest.get("name"),
-                    "lands_utc": p.get("end"), "lat": dest.get("lat"), "lon": dest.get("lon")}
+                    "left_utc": p.get("start"), "lands_utc": p.get("end"), "lat": dest.get("lat"), "lon": dest.get("lon")}
     return None
+
+
+def _automatic(when: datetime, cfg: dict, root=None) -> dict:
+    """"""
+    return at(when, {**cfg, "manual": {}}, root)
 
 
 def _next_move(when: datetime, cfg: dict, root=None) -> dict | None:
@@ -164,9 +237,17 @@ def here(when: datetime, cfg: dict | None = None, root=None) -> dict:
     row = home_base(when, c)
     out = {"place": base["place"], "tz": base["tz"], "source": base["source"], "plan_id": base.get("plan_id"),
            "line": describe(when, c, root), "flight": None}
+    if base["source"] == "manual":
+        out["until"] = base["until"]
+    if c.get("manual"):
+        auto = _automatic(when, c, root)
+        out["changed_utc"] = max((x["at_utc"] for x in changes(c, root) if _utc(x["at_utc"]) <= when), default=None)
+        out["auto"] = {k: auto[k] for k in ("place", "tz", "source")}
+        out["still"] = base["source"] == "manual" and not base["named"] and auto["place"] != base["place"] \
+            and when - _utc(base["since"]) >= timedelta(hours=float(c["manual"]["ask_after_h"]))
     pt = _point(base, row, root)
     fl = _flying(when, root)
-    if fl:
+    if fl and not (base["source"] == "manual" and base["since"] > str(fl["left_utc"])):
         out.update(source="flight", flight=fl, place=f"in the air to {fl['to']}", plan_id=fl["plan_id"])
         if fl.get("lat") is not None:
             pt = (float(fl["lat"]), float(fl["lon"]))

@@ -39,7 +39,7 @@ from pathlib import Path
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from bb import alert, cards, config, ledger, output, pushtable  # noqa: E402
+from bb import alert, cards, config, ledger, output, pushtable, subjects  # noqa: E402
 from bb import case as bbcase  # noqa: E402
 from bb import render as _render  # noqa: E402
 
@@ -97,7 +97,7 @@ def card(case_id: str, run_id: str, now: datetime | None = None, partial: bool =
                "label": (config.load("lint")["words_only"]["label"] if wo
                                                        else base.get("label")),
                "words_only": wo, "bottom_line": bottom_line(md), "events": evs,
-               "briefing_md": md}
+               "briefing_md": md, **subjects.safe(q, cdir.parent.parent)}
     from bb import seatlive                       # level R1 segment 15: an update of an earlier briefing
     fl = seatlive.follows_of(case_id, cdir.parent.parent)
     if fl:
@@ -158,7 +158,7 @@ def early_card(case_id: str, run_id: str, show_from: str, late_after: str, now: 
     payload = {"case": case_id, "run_id": run_id, "question": q["question"], "playbook": q["playbook"], "tier": q["tier"],
                "status": "team_meeting", "label": config.load("morningbrief")["early"]["label"], "words_only": False,
                "bottom_line": lines[0].replace("**", ""), "events": evs, "briefing_md": md,
-               "fallback_source": "baseline", "late_after_utc": late_after}
+               "fallback_source": "baseline", "late_after_utc": late_after, **subjects.safe(q, cdir.parent.parent)}
     return _held(cards.validate_card({
         "card_id": f"briefings/{case_id}/latest", "version": cards.CONTRACT_VERSION,
         "issued_utc": cards.utc_text(now), "stale_after_utc": cards.utc_text(now + timedelta(hours=STALE_H)),

@@ -51,6 +51,16 @@ def _his_watched_places_stay_out_of_tests(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
+def _local_forecasts_offline(monkeypatch):
+    """bb.localcast reads the Weather Service whenever a sweep or a reply runs; tests that want a forecast set FETCH."""
+    from bb import localcast
+
+    def offline(p, now, **kw):
+        raise OSError("offline test")
+    monkeypatch.setattr(localcast, "FETCH", offline)
+
+
+@pytest.fixture(autouse=True)
 def _usage_records_stay_in_tmp(monkeypatch, tmp_path):
     """bb.requests.usage_cost calls bb.usage.snapshot, which wrote over the repo's newest real usage record
     (ops/runs/usage/) whenever a test took a request. Tests that need these folders set them again."""

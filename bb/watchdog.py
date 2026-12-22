@@ -747,6 +747,30 @@ def step_minute(st: dict, now: datetime) -> dict | None:
     return None
 
 
+DAYTRUTH = None         # tests set a fake: fn(now, run) -> [paths written]; None = bb.dayscore and bb.words
+
+
+def step_daytruth(st: dict, now: datetime) -> None:
+    """Once a day, in the hour the Scorecard is written: what the airports measured on the days somebody forecast
+    (bb.dayscore), and which of the briefings' sentences came true (bb.words); step 4 P1. Code only; a failure is noted and tried again tomorrow, never the run's."""
+    fn = DAYTRUTH
+    try:
+        if fn is None:
+            from bb import dayscore, scoretab, words
+            if st.get("no_commit") or not scoretab.due(now, _root()):
+                return
+
+            def fn(t, run):
+                return [p for p in (dayscore.write_truth(_root(), t, run), words.write(_root(), t, run)) if p]
+        paths = fn(now, st["run"])
+    except Exception as e:  # noqa: BLE001 - the scores never break the watchdog
+        st["daytruth"] = {"result": f"failed: {type(e).__name__}: {str(e)[:120]}"}
+        return
+    if paths:
+        st["daytruth"] = {"result": f"{len(paths)} file(s) written",
+                          "written": [str(Path(p).relative_to(_root())) for p in paths]}
+
+
 RECEIPTS = None         # tests set a fake: fn(now) -> [plan ids changed]; None = bb.receipt.update
 
 
@@ -885,6 +909,7 @@ def step_refresh(st: dict, now: datetime) -> dict | None:
     step_models(st, now)
     step_officials(st, now)
     step_outside(st, now)
+    step_daytruth(st, now)
     step_receipts(st, now)
     if not (settings().get("now_refresh") or {}).get("enabled"):
         st["refresh"] = {"result": "off"}
@@ -1005,6 +1030,30 @@ def _frame_instant(docs: list[dict], st: dict, now: datetime) -> list[dict]:
         return [{"id": "", "why": f"failed: {type(e).__name__}: {str(e)[:100]}"}]
 
 
+def _plan_found(st: dict, now: datetime) -> list[dict]:
+    """"""
+    from bb import plans, watchpush as wp
+    try:
+        told = {i for h in wp.history(_root()) if h.get("kind") == "plan_found" and h.get("status") != "failed"
+                for i in h.get("plans") or []}
+        p = plans.ask_push(told, now, _root())
+    except Exception as e:  # noqa: BLE001
+        st["requests"]["plan_found"] = f"failed: {type(e).__name__}: {str(e)[:100]}"
+        return []
+    return [{"kind": "plan_found", **p}] if p else []
+
+
+def _receipts_push(st: dict, now: datetime) -> list[dict]:
+    """One push for each trip whose receipt is finished (bb.tripreceipt"""
+    from bb import tripreceipt, watchpush as wp
+    try:
+        told = {h.get("case") for h in wp.history(_root()) if h.get("kind") == "trip_receipt" and h.get("status") != "failed"}
+        return [{"kind": "trip_receipt", **p} for p in tripreceipt.pushable(told, now, _root())]
+    except Exception as e:  # noqa: BLE001 - never breaks the watchdog
+        st["requests"]["trip_receipt"] = f"failed: {type(e).__name__}: {str(e)[:100]}"
+        return []
+
+
 def _step_requests(st: dict, now: datetime) -> dict | None:
     """Requests that didn't come back (step 3 C1"""
     from bb import pushtable, pushtaps, requestwatch as rw, watchpush as wp
@@ -1031,7 +1080,8 @@ def _step_requests(st: dict, now: datetime) -> dict | None:
         try:
             docs = rw.listing(_root() / REQUESTS_DIR / "requests")
             rq["framed"] = _frame_instant(docs, st, now)
-            rq["pushes"] = [{"request_id": d["request_id"], "line": rw.message(d)} for d in rw.pushable(docs, now)]
+            rq["pushes"] = [{"kind": "request_overdue", "request_id": d["request_id"], "line": rw.message(d)}
+                            for d in rw.pushable(docs, now)] + _plan_found(st, now) + _receipts_push(st, now)
         except Exception as e:  # noqa: BLE001 - never breaks the watchdog
             rq["result"], rq["done"] = f"failed: {type(e).__name__}: {str(e)[:100]}", True
             return None
@@ -1043,39 +1093,90 @@ def _step_requests(st: dict, now: datetime) -> dict | None:
         st["step"] = "requests_taps"
         return dict(pushtaps.LIST)
     if st.get("taps") != "listed":
-        rq["result"], rq["done"] = f"{len(rq['pushes'])} lost, not pushed: the app's pause switch couldn't be read", True
+        rq["result"], rq["done"] = f"{len(rq['pushes'])} waiting, not pushed: the app's pause switch couldn't be read", True
         return None
     app = pushtaps.load(st.get("taps"), _root()) if st.get("taps") == "listed" else None
     day = _local(now, settings()).date()
     while rq["i"] < len(rq["pushes"]):
         p = rq["pushes"][rq["i"]]
         rq["i"] += 1
+        kind, rid = p["kind"], p.get("request_id")
         try:
-            mode = wp.mode_of("request_overdue", now=now)
+            mode = wp.mode_of(kind, now=now)
             hist = wp.counted(wp.history(_root()), mode)
-            ok, why = pushtable.check("request_overdue", hist, now, _root(), key=p["request_id"], appstate=app)
-            push = {"ok": ok, "why": why, "kind": "request_overdue", "family": pushtable.table()["request_overdue"]["family"],
-                    "mode": mode, "line": p["line"], "alert_id": f"request-{p['request_id']}",
-                    "request": p["request_id"], "local_date": day.isoformat()}
+            trip = p.get("plan")
+            ok, why = pushtable.check(kind, hist, now, _root(), key=rid or trip, appstate=app)
+            push = {"ok": ok, "why": why, "kind": kind, "family": pushtable.table()[kind]["family"],
+                    "mode": mode, "line": p["line"], "alert_id": f"request-{rid}" if rid else f"receipt-{trip}-{st['run']}" if trip else f"plan-found-{st['run']}",
+                    "local_date": day.isoformat(), **({"request": rid} if rid else {"case": trip} if trip else {"plans": p["plans"]})}
             code, msg = wp.record(push, st["run"], now, _root(), do_commit=not st.get("no_commit"))
         except Exception as e:  # noqa: BLE001
-            rq["results"].append(f"{p['request_id']}: failed: {type(e).__name__}: {str(e)[:80]}")
+            rq["results"].append(f"{rid or kind}: failed: {type(e).__name__}: {str(e)[:80]}")
             continue
         if code == wp.SENT and msg.startswith("PUSH: "):
-            rq["alert"], rq["current"] = push["alert_id"], p["request_id"]
+            rq["alert"], rq["current"] = push["alert_id"], rid
             st["step"] = "requests_pushed"
             return {"do": "push", "message": f"<routine_summary>{msg[len('PUSH: '):]}</routine_summary>",
                     "status": "proactive", "say": "Call PushNotification once with this message and status, then "
                                                   "call next with --pushed sent (or --pushed failed)."}
-        if code == wp.SENT:                          # shadow: recorded, never sent, never again
+        if code == wp.SENT and rid:                  # shadow: recorded, never sent, never again
             rw.mark_pushed({"request_id": p["request_id"]}, st["run"], now, _root())
             rq["marked"] = True
-        rq["results"].append(f"{p['request_id']}: {msg}")
+        rq["results"].append(f"{rid or kind}: {msg}")
     rq["result"], rq["done"] = "; ".join(rq["results"])[:240] or "none pushed", True
     return None
 
 
 DASH_BATCH = "dashboard_batch.json"
+
+
+CHARTS = None          # tests set a fake: fn(run, now) -> hours cards; None = bb.pictures.build
+
+
+def step_charts(st: dict, now: datetime) -> dict | None:
+    """Step 4 V4: the hour-by-hour charts (bb.pictures), written straight from files, and only the ones drawn from
+    other model runs than the app has. Code only, never pushes; a failure is noted and tried again next hour."""
+    st["charts_done"] = True
+    fn = CHARTS
+    if fn is None:
+        if st.get("no_commit"):
+            st["charts"] = {"result": "not run (rehearsal)"}
+            return None
+
+        def fn(run, t):
+            from bb import pictures, watch
+            return pictures.build(watch.places(t, _root())[0], t, run, _root())
+    try:
+        from bb import pictures
+        had = _charts_written(now)
+        due = [c for c in fn(st["run"], now) if had.get(c["card_id"]) != pictures.runs_of(c)][:cards.MAX_WRITES]
+        docs = pictures.write_files(due, _root())
+    except Exception as e:  # noqa: BLE001 - a chart never breaks the watchdog
+        st["charts"] = {"result": f"failed: {type(e).__name__}: {str(e)[:120]}"}
+        return None
+    if not docs:
+        st["charts"] = {"result": "nothing new"}
+        return None
+    st["charts"] = {"result": "pending", "runs": {c["card_id"]: pictures.runs_of(c) for c in due}}
+    st["step"] = "charts"
+    return {"do": "write_files", "docs": docs,
+            "say": "Write each file to the app as the run step's `write_files` says (never open or paste a file's "
+                   "content), then call next --files written (or --files failed if any write failed)."}
+
+
+def _charts_written(now: datetime) -> dict[str, str]:
+    """{card_id: model runs} from the last day's records whose writes went through."""
+    out: dict[str, str] = {}
+    since = (now - timedelta(hours=24)).strftime("w%Y%m%dT%H%M%SZ")
+    for p in sorted((_root() / settings()["out_dir"]).glob("w*.json")):
+        if p.stem >= since:
+            try:
+                ch = json.loads(p.read_text()).get("charts") or {}
+            except (OSError, ValueError):
+                continue
+            if ch.get("result") == "written":
+                out.update(ch["runs"])
+    return out
 
 
 COLUMN = None          # tests set a fake: fn(run, now) -> bb.columnrun.bake's result; None = bb.columnrun.bake
@@ -1203,13 +1304,15 @@ def step_records(st: dict) -> None:
     ol = (st.get("officials") or {}).get("written")
     rc = (st.get("receipts") or {}).get("written")
     ou = (st.get("outside") or {}).get("written")
+    dt = (st.get("daytruth") or {}).get("written")
     cr = (st.get("column") or {}).get("record")
     rm = (st.get("requests") or {}).get("marked")
     mi = (st.get("minute") or {}).get("written")
     wi = (st.get("widget") or {}).get("written")
+    ch = (st.get("charts") or {}).get("runs")
     cf = (st.get("requests") or {}).get("framed")
     if not rm and not mi and not wi and not cf and not st["findings"] and not st.get("health") and not st.get("first_today") and not rr \
-            and not sw and not mn and not ol and not rc and not ou and not cr:
+            and not sw and not mn and not ol and not rc and not ou and not dt and not cr and not ch:
         st["records"] = "none needed (all due runs present)"
         return
     save(st)
@@ -1224,6 +1327,7 @@ def step_records(st: dict) -> None:
         + ([config.load("officiallog")["out_dir"] + "/"] if ol else []) \
         + ([config.load("receipts")["out_dir"] + "/"] if rc else []) \
         + ([config.load("outsidelog")["out_dir"] + "/"] if ou else []) \
+        + (dt or []) \
         + (["ops/runs/column/"] if cr else []) \
         + (["ops/runs/requests/"] if rm else []) \
         + ([config.load("minuteserver")["out_dir"] + "/"] if mi else []) \
@@ -1272,6 +1376,9 @@ def _refresh_note(st: dict) -> str:
     uc = st.get("usercheck") or {}
     if uc.get("result") not in (None, "clean", "off", "no listing"):
         out += f" · as he'd see it: {uc['result']}" + (" (quiet week)" if uc.get("quiet") else "")
+    hc = st.get("charts") or {}
+    if str(hc.get("result", "")).startswith(("written", "failed")):
+        out += f" · hour charts: {hc['result']}"
     d = st.get("dashboard") or {}
     if d.get("state") not in (None, "none", "skipped"):
         out += f" · dashboard: {d['state']}" + (f" ({d['error']})" if d.get("error") else "")
@@ -1293,7 +1400,7 @@ def next_instruction(run: str, *, took_over: str | None = None, taps: str | None
                      cards_result: str | None = None, pushed: str | None = None, now: datetime | None = None,
                      no_commit: bool = False, refs=None, agents: dict[str, str] | None = None,
                      scenes: str | None = None, requests_listed: str | None = None,
-                     widget: str | None = None) -> dict:
+                     widget: str | None = None, files: str | None = None) -> dict:
     st = load(run)
     st["no_commit"] = st.get("no_commit") or no_commit
     clock = now or datetime.now(timezone.utc)
@@ -1359,8 +1466,9 @@ def next_instruction(run: str, *, took_over: str | None = None, taps: str | None
             pushed = None
             rq = st["requests"]
             wp.done(st["run"], rq["alert"], res, clock, _root(), do_commit=not st.get("no_commit"))
-            rw.mark_pushed({"request_id": rq["current"]}, st["run"], clock, _root())   # never again, sent or not
-            rq["marked"] = True
+            if rq["current"]:
+                rw.mark_pushed({"request_id": rq["current"]}, st["run"], clock, _root())   # never again, sent or not
+                rq["marked"] = True
             rq["results"].append(f"{rq['alert']}: {res}")
             st["step"] = "records"
         elif s == "pushed":
@@ -1395,6 +1503,8 @@ def next_instruction(run: str, *, took_over: str | None = None, taps: str | None
                     for d in st.get("deferred") or []:
                         st[PARTS[d["key"]]]["cards"] = "failed"
                     st["deferred_done"] = True
+            elif not st.get("charts_done"):
+                ins = step_charts(st, clock)
             elif not (st.get("widget") or {}).get("done"):
                 ins = step_widget(st, clock)
             else:
@@ -1403,6 +1513,10 @@ def next_instruction(run: str, *, took_over: str | None = None, taps: str | None
             st["widget"]["result"] = "published" if widget == "published" else "failed: the publish call failed"
             widget = None
             widget_record(st, clock)
+            st["step"] = "records"
+        elif s == "charts":
+            st["charts"]["result"] = "written" if files == "written" else "failed"
+            files = None
             st["step"] = "records"
         elif s == "hour_cards":
             ins = step_hour_cards(st, cards_result if cards_result in ("written", "failed") else "failed")
@@ -1480,6 +1594,7 @@ def main(argv: list[str] | None = None) -> int:
     n.add_argument("--scenes", choices=["written", "failed"], help="the Column's scene parts (or deletes) written")
     n.add_argument("--requests", choices=["listed", "failed"], help="the app's requests collection listed")
     n.add_argument("--widget", choices=["published", "failed"], help="the Home Screen widget's data file published")
+    n.add_argument("--files", choices=["written", "failed"], help="the hour-by-hour charts written from their files")
     n.add_argument("--agent", action="append", default=[], help="SEAT=AGENT_ID (the Dashboard Editor)")
     n.add_argument("--now")
     n.add_argument("--no-commit", action="store_true")
@@ -1501,7 +1616,7 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps({"ok": False, "error": f"run id {a.run!r} is not wYYYYMMDDTHHMMSSZ"}))
             return 1
         ins = next_instruction(a.run, took_over=a.took_over, taps=a.taps, cards_result=a.cards, pushed=a.pushed,
-                               scenes=a.scenes, requests_listed=a.requests, widget=a.widget,
+                               scenes=a.scenes, requests_listed=a.requests, widget=a.widget, files=a.files,
                                now=now if a.now else None, no_commit=a.no_commit,
                                refs=_refs(a.no_fetch) if load(a.run)["step"] == "start" else None,
                                agents=dict(x.split("=", 1) for x in a.agent if "=" in x))

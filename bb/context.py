@@ -251,7 +251,7 @@ def next_instruction(run: str, *, staged: str | None = None, cards_result: str |
             st["log"].append(f"commit: exit {res}")
             save(root, st)
     r = st.get("report") or {}
-    closing = (f"Context {run}: {st['status'].upper()}. {len(r.get('new') or [])} new plans, "
+    closing = (f"Context {run}: {st['status'].upper()}. {len(r.get('new') or [])} new plans to ask about, "
                f"{len(r.get('cancelled') or [])} cancelled, {r.get('suspect') or 0} suspect, cards {st['cards']}, "
                f"records {st['records']}." + (f" {r['error']}." if r.get("error") else "")
                + _audit_line(st.get("audit")))
@@ -292,9 +292,12 @@ def rehearse(fixtures: Path = FIXTURES) -> list[dict]:
                 if not tc["ok"]:
                     staging = None
             report = plans.ingest(staging, run, now, tmp, c)
+            asked = sorted(p["id"] for p in plans.waiting(now, tmp, c))
+            for pid in asked:
+                plans.answer(run, pid, "yes", now, tmp, c)
             cs = plans.now_cards(report, f"ctx-{run}", now, tmp, c, version="rehearsal")
             got = {"status": report["status"], "new": sorted(report["new"]), "cancelled": sorted(report["cancelled"]),
-                   "rate_limited": report["rate_limited"], "suspect": report["suspect"],
+                   "rate_limited": report["rate_limited"], "suspect": report["suspect"], "asked": asked,
                    "active": [p["id"] for p in plans.upcoming(now, tmp, c)],
                    "title": cs[0]["payload"]["title"],
                    "suspect_card": next((x["payload"]["title"] for x in cs if x["card_id"] == "now/plans/suspect"), None),
@@ -332,6 +335,8 @@ def score_case(case: dict, staging: object, root: Path, c: dict) -> dict:
     now = plans._parse_utc(case["today_utc"])
     run = "e" + now.strftime("%Y%m%dt%H%M%Sz")
     plans.ingest(staging, run, now, root, c)
+    for p in plans.waiting(now, root, c):
+        plans.answer("eval", p["id"], "yes", now, root, c)
     stored = plans.upcoming(now, root, c)
     places = config.load("places")["places"]
     used = set()

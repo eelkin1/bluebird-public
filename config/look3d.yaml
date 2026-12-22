@@ -6,6 +6,10 @@ box:
   half_cells: 25            # 51 x 51 native 3 km cells, about 150 km on a side
 levels_hpa: [1000, 975, 950, 925, 900, 875, 850, 825, 800, 775, 750, 725, 700, 675, 650, 625, 600, 575, 550,
              525, 500, 475, 450, 425, 400, 375, 350, 325, 300, 250, 200]
+cover:
+  file: "hrrr.{ymd}/conus/hrrr.t{hh}z.wrfnatf{fh:02d}.grib2"
+  var: FRACCC
+  native_levels: 33         # counted from the ground; the 33rd is above 200 hPa
 hours: 12                   # forecast hours from the newest long cycle with all of them published
 # Mixing ratios (kg/kg) are stored as one byte on a log scale between these two values; below `floor` is empty air.
 quant: {floor: 1.0e-6, top: 5.0e-3}

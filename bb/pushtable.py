@@ -116,9 +116,9 @@ def _when(rec: dict) -> datetime | None:
         return None
 
 
-def in_window(rec: dict, per: str, now: datetime, cfg: dict, key: str | None = None) -> bool:
-    """Does a past push record fall in the cap window that `now` (and `key`: night, case, request) is in?"""
-    tz = _tz(cfg)
+def in_window(rec: dict, per: str, now: datetime, cfg: dict, key: str | None = None, tz: ZoneInfo | None = None) -> bool:
+    """Does a past push record fall in the cap window that `now` (and `key`: night, case, request) is in? `tz`: whose day."""
+    tz = tz or _tz(cfg)
     when = _when(rec)
     if per == "rolling_7d":
         return when is not None and now - timedelta(days=7) < when <= now
@@ -139,14 +139,15 @@ def in_window(rec: dict, per: str, now: datetime, cfg: dict, key: str | None = N
     raise ValueError(f"unknown cap window {per!r}")
 
 
-def used(kind: str, history: list[dict], now: datetime, cfg: dict | None = None, key: str | None = None) -> int:
+def used(kind: str, history: list[dict], now: datetime, cfg: dict | None = None, key: str | None = None,
+         root: Path | None = None) -> int:
     """Pushes of the same family already sent (or sending) in this kind's cap window."""
     cfg = cfg or config.load("alerts")
     t = table(cfg)
-    fam, per = t[kind]["family"], t[kind]["per"]
+    fam, per, tz = t[kind]["family"], t[kind]["per"], tz_of(kind, now, cfg, root)
     return sum(1 for h in history if h.get("status") in COUNTED
                and t.get(h.get("kind"), {}).get("family", h.get("family")) == fam
-               and in_window(h, per, now, cfg, key))
+               and in_window(h, per, now, cfg, key, tz))
 
 
 def limit(appstate: dict | None = None, cfg: dict | None = None, root: Path | None = None) -> int:
@@ -187,7 +188,7 @@ def check(kind: str, history: list[dict], now: datetime, root: Path | None = Non
     if not awaited and quiet(kind, now, cfg, shift_start, root):
         return False, "quiet hours"
     t = table(cfg)[kind]
-    n = used(kind, history, now, cfg, key)
+    n = used(kind, history, now, cfg, key, root)
     if t["cap_n"] is not None and n >= t["cap_n"] and not warning:
         return False, f"{t['family']} cap reached ({n} of {t['cap_n']} per {t['per']})"
     of, day = limit(appstate, cfg, root), spent(history, now, cfg, root)

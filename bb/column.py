@@ -86,6 +86,8 @@ def spot_profile(sub: dict, levels: list[int], cy: int, cx: int, terrain_m: floa
                "rh_pct": round(rh, 1)}
         for n, vs in names.items():
             row[n] = float(sum(sub[(lev, v)][cy, cx] for v in vs))
+        if (lev, "COVER") in sub:
+            row["cover"] = round(float(sub[(lev, "COVER")][cy, cx]), 2)
         out.append(row)
     return out
 
@@ -96,7 +98,8 @@ def column_frame(profile: list[dict], flags: dict, prate: float, valid: dt.datet
     d = sounding.diagnose(snd)
     gt = ground_type(flags)
     rows = [{"z_m": l["z_m"], "level": l["level"], "t_k": round(l["t_k"], 2), "td_k": round(l["td_k"], 2),
-             "cloud": l["cloud"], "snow": l["snow"], "rain": l["rain"]} for l in profile if l["z_m"] <= top_m]
+             "cloud": l["cloud"], "snow": l["snow"], "rain": l["rain"],
+             **({"cover": l["cover"]} if "cover" in l else {})} for l in profile if l["z_m"] <= top_m]
     explained = d.get("top_down")
     agree = None
     if gt != "none" and explained:
@@ -115,6 +118,8 @@ def provenance(cycle: dt.datetime, cfg: dict) -> dict:
     prs = "pressure levels, native 3 km grid"
     return {
         "clouds": {"run": run, "fields": c["cloud"] + ["RH"], "levels": prs},
+        "thin_cloud": {"run": run, "fields": [cfg["cover"]["var"]], "levels": "native levels, native 3 km grid",
+                       "note": "each native level drawn at the nearest pressure level"},
         "snow": {"run": run, "fields": c["snow"], "levels": prs},
         "rain": {"run": run, "fields": c["rain"], "levels": prs},
         "radar": {"run": run, "fields": [v["var"] for v in cfg["radar"].values()], "levels": prs,

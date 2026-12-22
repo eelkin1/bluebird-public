@@ -1,5 +1,5 @@
 const SOURCE_SHORT = { calendar: "Calendar", chat: "You said", app: "You said", tap: "You tapped" };
-const WHERE_SOURCE = { home: "from your timeline", trip: "on a trip in your plans", flight: "in the air" };
+const WHERE_SOURCE = { home: "from your timeline", trip: "on a trip in your plans", manual: "set by you", flight: "in the air" };
 
 function knowsSource(it, tz) {
   const src = str(it.source);
@@ -17,8 +17,7 @@ function knowsRow(it, group) {
   const btns = h("div.k-btns");
   const id = str(it.fact_id), ch = str(it.change_id);
   if (group === "plans" && id && it.kind === "plan") {
-    btns.append(h("button.btn.small-btn", { type: "button", "data-act": "drop", onclick: () => sendRequest({ text: "Drop this plan: " + str(it.text) + " (plan " + id + ")", mode: "known",
-      sentText: "Sent. The plan is dropped with Undo." }) }, "Drop plan"));
+    btns.append(h("button.btn.small-btn", { type: "button", "data-act": "drop", onclick: () => removePlan(id, str(it.text)) }, "Drop plan"));
   } else if (group === "prefs" || group === "said") {
     if (it.kind === "setting_pending" && ch) btns.append(h("button.btn.primary.small-btn", { type: "button", "data-act": "confirm",
       onclick: () => sendRequest({ action: "confirm", change_id: ch, text: "Confirm: " + str(it.text), sentText: "Confirmed." }) }, "Confirm"));
@@ -59,7 +58,7 @@ function drawKnowsLists(into) {
   out.push(here);
   const where = knowsFilter(model.knows("where"));
   if (where.length) { const l = h("div.k-list"); for (const it of where) l.append(knowsRow(it, "where")); out.push(l); }
-  out.push(h("p.small", "Phone location isn't available inside the app, so this comes from your calendar, trips and flights."));
+  out.push(h("p.small", "Phone location isn't available inside the app, so this comes from your calendar, trips and flights, or from what you set in the menu under Settings."));
 
   const groups = [["plans", "Plans and wants", "No plans yet. Type one in the bar: “Skiing at Example Mountain on Saturday.”"],
     ["prefs", "How you want things", "Nothing yet."],
@@ -67,7 +66,8 @@ function drawKnowsLists(into) {
   groups.forEach(([g, title, empty], i) => {
     out.push(sect(i + 2, title));
     if (g === "said") out.push(h("p.small", "Kept forever, word for word, from the Ask bar and every button you press."));
-    const items = knowsFilter(model.knows(g));
+    const taps = g === "plans" ? planTaps() : null;
+    const items = knowsFilter(model.knows(g)).filter((it) => !taps || (planTap(taps, card("now/plans/asks"), str(it.fact_id)) || {}).say !== "remove");
     const l = h("div.k-list");
     for (const it of (g === "said" ? items.slice(0, 40) : items)) l.append(knowsRow(it, g));
     if (!items.length) l.append(state.knowsQuery ? h("p.empty", "Nothing matches.") : quiet(empty, g === "said" ? "cardinal" : "wren"));
@@ -76,13 +76,13 @@ function drawKnowsLists(into) {
   box.replaceChildren(...out);
 }
 
-function freshAnswers() {
-  const seen = state.lastSeen ? Date.parse(state.lastSeen) : Date.now() - 864e5;
-  return model.replies().filter((r) => r.status === "done" && Date.parse(r.done_utc || r.card.issued_utc) > seen && !(store.get("ans-seen") || "").includes(str(r.request_id)));
-}
+/** Seen on this device, or on another one (25-seen.js). */
+function answerSeen(id) { return (store.get("ans-seen") || "").includes(id) || !!seenState().marks[id]; }
 function markAnswersSeen(ids) {
-  const add = ids.filter(Boolean).filter((i) => !(store.get("ans-seen") || "").includes(i));
-  if (add.length) store.set("ans-seen", ((store.get("ans-seen") || "") + " " + add.join(" ")).slice(-600));
+  const add = ids.filter(Boolean).filter((i) => !answerSeen(i));
+  if (!add.length) return;
+  store.set("ans-seen", ((store.get("ans-seen") || "") + " " + add.join(" ")).slice(-600));
+  markSeen(add);
 }
 function seeAnswersFor(caseId) {
   const id = str(caseId);
@@ -90,18 +90,34 @@ function seeAnswersFor(caseId) {
   markAnswersSeen(model.replies().filter((r) => str(r.case) === id || arr(r.links).some((l) => l && str(l.id) === id) || (r.target && str(r.target.case) === id))
     .map((r) => str(r.request_id)));
 }
-function answerBanner() {
-  const fresh = freshAnswers();
-  if (!fresh.length) return null;
-  const r = fresh[0];
-  const link = arr(r.links)[0];
-  const dismiss = () => { store.set("ans-seen", ((store.get("ans-seen") || "") + " " + fresh.map((x) => str(x.request_id)).join(" ")).slice(-600)); render(false); };
-  const pv = answerPreview(r);
-  const body = h("div", h("div.eyebrow.green", fresh.length > 1 ? fresh.length + " answers are ready" : "Your answer is ready"),
-    h("div.q", str(r.request_text)), pv ? h("p.small.clamp", pv) : null);
-  return h("div.card.tone.tone-green.answer-banner", body,
-    h("div.u-row", ...replyActions(r), link ? h("a.btn.small-btn", { href: linkHash(link), onclick: dismiss }, "Open") : h("button.btn.small-btn", { type: "button", onclick: () => { dismiss(); openAnswer(r); } }, "Read"),
-      h("button.link", { type: "button", onclick: dismiss }, "Dismiss")));
+const newsCount = (n) => n + (n === 1 ? " new message" : " new messages");
+/** Where a message opens: the link of its answer, its briefing, or its tab; an answer with no link opens in a sheet. */
+function newsOpen(e) {
+  const r = e.reply, link = r ? arr(r.links)[0] : null;
+  const href = link ? linkHash(link) : r ? null : e.case && model.briefing(e.case) ? "#briefing-" + e.case : e.tab ? "#" + e.tab.slice(4) : null;
+  state.focusId = null;                                        // linkHash asked for a scroll; only a tap may
+  if (href) return h("a.btn.small-btn", { href, onclick: () => { closeSheet(); linkHash(link); markSeen(e.keys); render(false); } }, "Open");
+  return r ? h("button.btn.small-btn", { type: "button", onclick: () => { markSeen(e.keys); openAnswer(r); render(false); } }, "Read") : null;
+}
+/** All the new messages. Opening the list is seeing them, so the card goes at once. */
+function openNews(all) {
+  const tz = model.where().tz, list = h("ul.digest");
+  for (const e of all) list.append(h("li", h("span.small", when(e.at, tz)), h("span", e.title), e.text ? h("p.small.clamp", e.text) : null,
+    h("div.u-row", ...(e.reply ? replyActions(e.reply) : []), newsOpen(e))));
+  openSheet(cap(newsCount(all.length)), list);
+  markSeen(all.flatMap((e) => e.keys));
+  render(false);
+}
+/** The card at the top of the Dashboard: how many new messages, and the newest one. Null when there are none. */
+function newsCard() {
+  const all = inbox();
+  if (!all.length) return null;
+  const e = all[0], more = all.length > 1;
+  return h("div.card.tone.tone-green.answer-banner",
+    h("div", h("div.eyebrow.green", newsCount(all.length)), h("div.q", e.title), e.text ? h("p.small.clamp", e.text) : null),
+    h("div.u-row", ...(e.reply ? replyActions(e.reply) : []), newsOpen(e),
+      more ? h("button.btn.small-btn", { type: "button", onclick: () => openNews(all) }, "See all") : null,
+      h("button.link", { type: "button", onclick: () => { markSeen(all.flatMap((x) => x.keys)); render(false); } }, more ? "Dismiss all" : "Dismiss")));
 }
 /** The banner's one line (step 1 F2 1.5): the answer's bottom line only, never the question again or "The full
  * briefing is ready." (the eyebrow says that). */

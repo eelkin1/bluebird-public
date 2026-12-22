@@ -1,6 +1,11 @@
 """Every change is one line in plans/places.jsonl {id, at_utc, run, op: watch|stop|undo, ...}; the replay drops undone
 changes, as bb.settings does. Adding a place also finds the stations its forecasts are checked at: the nearest airport for
-wind, rain and cold, and the nearest station that has lately been reporting snowfall."""
+wind, rain and cold, and the nearest station that has lately been reporting snowfall.
+
+    python -m bb.watchspots list
+    python -m bb.watchspots watch --run RUN --name "Aspen, CO" --lat 39.1911 --lon -106.8175
+    python -m bb.watchspots watch --run RUN --name "Aspen, CO" --lat 39.1911 --lon -106.8175 --also wind,cold
+    python -m bb.watchspots stop  --run RUN --id place-aspen"""
 
 from __future__ import annotations
 
@@ -174,7 +179,7 @@ def watch(run: str, name: str, lat: float, lon: float, now: datetime, root: Path
     lat, lon = round(float(lat), 4), round(float(lon), 4)
     if not plans.in_us(lat, lon, plans.cfg()) or not screen._in_box(lat, lon):
         raise ValueError(f"{name} is outside the area Bluebird can watch (the lower 48 states)")
-    chatcast.checked({"place": name, "lat": lat, "lon": lon}, town)
+    name = chatcast.checked({"place": name, "lat": lat, "lon": lon}, town)["place"]
     near = float(cfg()["near_km"])
     extra = hazards(also)
     for s in active(root):
@@ -241,7 +246,7 @@ def undo(run: str, change_id: str, now: datetime, root: Path | None = None) -> d
     if hit is None:
         raise ValueError(f"no place change {change_id!r}")
     if change_id in {c.get("undoes") for c in ch if c["op"] == "undo"}:
-        raise ValueError("that change was already undone")
+        return {"change_id": None, "undoes": change_id, "already": True}      # a second tap: nothing left to do
     rec = _write(run, "undo", {"undoes": change_id}, now, root)
     return {"change_id": rec["id"], "undoes": change_id}
 

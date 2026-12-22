@@ -130,6 +130,8 @@ def sections(now: datetime, root: Path | None = None) -> dict[str, list[str]]:
 
     soon = [p for p in plans.upcoming(now, root) if _parse(p["start"]) <= now + timedelta(days=PLAN_DAYS)]
     plan_lines = [f"- {plans.describe(p, p.get('tz') or tz)} [plan:{p['id']}]" for p in soon]
+    plan_lines += [f"- Found in {plans.found_in(p)}, waiting for his yes, not a plan yet: {plans.describe(p, p.get('tz') or tz)} [plan:{p['id']}]"
+                   for p in plans.waiting(now, root)]
     from bb import watchspots
     plan_lines += [f"- Watching {s['name']}, no dates{' (also for ' + ', '.join(s['also']) + ')' if s.get('also') else ''} [place:{s['id']}]" for s in watchspots.active(root)]
 

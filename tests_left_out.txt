@@ -42,3 +42,4 @@ bb/tests/test_wn3check.py::test_nights_2_7_use_c_and_ignore_unscored_nights
 bb/tests/test_evalrun.py  # reads the private evals
 bb/tests/test_kville_config.py  # reads a policy file that is not in this copy
 bb/tests/test_page_v2.py::test_built_page_is_current  # the page is built, not kept here
+bb/tests/test_proof.py::test_wrong_trips_and_k_ville_nights_are_misses_and_a_sentence_is_one  # reads a receipt set up by hand, which is not in this copy

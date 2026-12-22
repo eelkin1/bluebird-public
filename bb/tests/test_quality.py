@@ -94,7 +94,23 @@ def test_without_his_tap_the_stand_in_counts_alone(repo):
     add(repo, "b", "2026-12-13T10:00:00Z", [ev("KBOS", "precip_amount", "total")], 4, None)
     add(repo, "c", "2026-12-14T10:00:00Z", [ev("KRDU", "snow_depth_new", "total")], 3, None)
     out = quality.verdict()
-    assert out["verdict"] == "on_target" and out["tapped"] == 0 and "P1" in out["note"]
+    assert out["verdict"] == "on_target" and out["tapped"] == 0 and "optional" in out["note"]
     add(repo, "d", "2026-12-15T10:00:00Z", [ev("KBOS", "precip_amount", "total")], 4, False)
     out = quality.verdict()                                   # one tap, not helpful: below
     assert out["verdict"] == "below" and "Owner helpful on 0 of 1 he tapped" in out["why"]
+
+
+def test_his_tap_on_a_briefing_is_filed_once_and_the_latest_counts(tmp_path):
+    from datetime import datetime, timezone
+    from bb import cards, ledger
+    now = datetime(2026, 12, 22, 21, tzinfo=timezone.utc)
+    tap = lambda i, v, t, case="c1": {"tap_id": f"vote-{i}", "kind": "vote", "value": v, "tapped_utc": t, "case": case}  # noqa: E731
+    taps, bad = cards.sort_taps([tap(1, True, "2026-12-22T12:00:00Z"), tap(2, False, "2026-12-22T13:00:00Z"), tap(3, True, "2026-12-22T13:00:00Z", "c2"),
+                                 {"tap_id": "vote-4", "kind": "vote", "value": True, "tapped_utc": "2026-12-22T13:00:00Z"},
+                                 {"tap_id": "ny-1", "kind": "not_yet", "value": True, "tapped_utc": "2026-12-22T23:00:00Z"}])
+    assert len(taps) == 4 and len(bad) == 1                       # a vote with no briefing named is refused
+    lines = ledger.call_lines(taps, set()) + ledger.vote_lines(taps, [])
+    ledger.append(lines, "a20261222T212229Z", now, root=tmp_path)  # "Nothing announced yet" files too (it was refused before)
+    got = ledger.read(tmp_path)
+    assert ledger.votes(got) == {"c1": False, "c2": True}
+    assert ledger.vote_lines(taps, got) == []

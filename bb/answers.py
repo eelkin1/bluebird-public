@@ -103,6 +103,8 @@ def plan_questions(plan: dict) -> list[dict]:
     want = _want(plan)
     if not want or plan.get("status", "active") != "active":
         return []
+    if plan.get("type") not in ("trip", "flight", None) and not isinstance(plan.get("want"), dict):
+        return []            # a movie or a drive has its day's odds and hours (bb.wants), not a question of its own
     place = plan.get("place") or {}
     lat, lon = plan.get("lat", place.get("lat")), plan.get("lon", place.get("lon"))
     if lat is None or lon is None:

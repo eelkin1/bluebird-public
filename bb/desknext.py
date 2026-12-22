@@ -811,6 +811,11 @@ def step_cards_written(st: dict, cards: str | None, now: datetime | None) -> dic
         st["card_retry"] = cards != "written"
         st["step"] = "held"
         return hold
+    if cards != "written" and not st.get("card_again"):   # a clash with another run: a finished briefing gets one more go,
+        st["card_again"] = True                            # its own card alone (the shared ones come hourly)
+        return {"do": "write_cards", "batch": "out/briefing_batch.json",
+                "say": "Write the briefing's own card once more: do the run step's 'Writing cards to the app' again, adding "
+                       "`--only briefings` to its bb.cards pin command. Then call next --cards written (or --cards failed)."}
     if cards != "written":
         st["card"] = "failed"
         fail(st, "card_failed", "the card could not be written to the app")

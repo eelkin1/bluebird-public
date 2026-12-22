@@ -37,12 +37,22 @@ def _spot(when: datetime, root: Path) -> dict | None:
         off = not m
         if m:
             name, pt = m["place"], (m["lat"], m["lon"])
+    if here["source"] == "manual" and here.get("base"):
+        m = next((r["minute"] for r in c["home_bases"] if r["place"] == here["place"] and r.get("minute")), None)
+        off = not m                      # by name, so an edited date can't lose it; without a spot nothing is sent
+        if m:
+            name, pt = m["place"], (m["lat"], m["lon"])
     return {"place": name, "lat": pt[0], "lon": pt[1], "tz": here["tz"], "off": off} if pt else None
 
 
 def moves(now: datetime, root: Path, days: int = 10) -> list[datetime]:
     """"""
     out = [t for _, t in whereabouts.switches()]
+    try:
+        m = whereabouts.manual(now, root=root)
+        out += [datetime.fromisoformat(m["until"].replace("Z", "+00:00"))] if m else []
+    except Exception:  # noqa: BLE001 - a broken log never stops the alerts
+        pass
     try:
         reg = plans.read_registry(root)
     except Exception:  # noqa: BLE001 - a broken registry never stops the alerts: the home timeline stands
@@ -184,7 +194,8 @@ def sync(now: datetime, run: str, root: Path | None = None, call=None, appstate:
     out = {"result": f"{len(new)} new alert(s)", "written": bool(new), "alerts": new, "problem": silent(rep.get("health") or {}, now, c)}
     out["notices"] = notices(now, rep.get("health") or {}, out["problem"], c)
     try:
-        out["card"] = strip_card(rep.get("strip"), here["tz"], now, run)
+        s = rep.get("strip")                  # just moved: the server's look is still of the old place until the next exchange
+        out["card"] = strip_card(s, here["tz"], now, run) if s and s.get("place") == here["place"] else None
     except Exception as e:  # noqa: BLE001 - a bad strip never costs the exchange its record
         out["result"] += f", strip failed: {type(e).__name__}"
     f = root / c["out_dir"] / f"{now:%Y-%m-%d}.json"

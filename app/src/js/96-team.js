@@ -88,17 +88,17 @@ function teamCodePart(t, log) {
   if (!r) { if (t.need) log.append(h("p.small.team-note", "Needs code: " + t.need)); return; }
   if (requestOpen(r)) {
     const step = arr(r.steps).length ? str(arr(r.steps)[arr(r.steps).length - 1].text) : "";
-    log.append(typingBubble((r.mode === "full" ? "Full briefing asked for · about 40 min · you'll get a push" : "Checking fresh numbers") + (r.mode === "full" ? "" : step ? " · " + step : " · about 3 min · you can leave")));
+    log.append(typingBubble((r.mode === "full" ? "Full briefing asked for · about 40 min · you'll get a push" : str(t.getting) ? "Getting the forecast for " + str(t.getting) : t.change ? "Changing your plan" : "Checking fresh numbers") + (r.mode === "full" ? "" : step ? " · " + step : " · about 3 min · you can leave")));
     return;
   }
   if (r.status === "overdue") {
     log.append(h("div.card.tone.tone-amber.team-err", h("p", DIDNT_COME_BACK.replace(/\.$/, "")),
-      h("button.btn.small-btn", { type: "button", onclick: () => r.mode === "full" ? sendRequest({ text: t.text, mode: "full", sentText: FULL_SENT }) : teamEscalate(aboutOf(teamThread(), t), t, true) }, "Try again")));
+      h("button.btn.small-btn", { type: "button", onclick: () => r.mode === "full" ? retryRequest(r, { sentText: FULL_SENT }) : teamEscalate(aboutOf(teamThread(), t), t, true) }, "Try again")));
     return;
   }
   if (r.status === "failed") {
     log.append(h("div.card.tone.tone-amber.team-err", h("p", "The code answer didn't come back" + (r.error ? ": " + r.error : ".")),
-      h("button.btn.small-btn", { type: "button", onclick: () => teamEscalate(aboutOf(teamThread(), t), t, true) }, "Try again")));
+      h("button.btn.small-btn", { type: "button", onclick: () => r.mode === "full" ? retryRequest(r, { sentText: FULL_SENT }) : teamEscalate(aboutOf(teamThread(), t), t, true) }, "Try again")));
     return;
   }
   const rp = obj(r.reply), ch = obj(rp.chat);
@@ -109,6 +109,8 @@ function teamCodePart(t, log) {
   turns.forEach((x, i) => log.append(teamBubble(str(x.seat), str(x.name), str(x.text),
     i === turns.length - 1 ? (ran.length ? "Ran " + ran.join(", ") : "Checked by code") : null)));
   const fu = ch.followup && typeof ch.followup === "object" ? ch.followup : null;
+  const acts = replyActions(r);
+  if (acts.length) log.append(h("div.team-recheck", ...acts));
   if (str(ch.recheck)) log.append(h("div.team-recheck", h("p.small", "The whole team would add: " + str(ch.recheck)),
     fullButton("followup:" + r.id, fu ? Object.assign({}, fu) : null, str(rp.request_text) || t.text)));
 
@@ -191,6 +193,13 @@ async function convoSend(c, text) {
     render(false);
     return;
   }
+  if (/^change my plan\b/i.test(turn.text)) {
+    turn.change = true;
+    turn.need = "change the plan as he says, then tell him about the weather there if he asks";
+    teamEscalate(turn.about || c, turn, false, teamHistory(th).filter((x) => x.text !== turn.text));
+    render(false);
+    return;
+  }
   let route = BluebirdAssist.localRoute(turn.text, PAGE_ACTIONS);
   if (route) route.via = "local";
   else {
@@ -246,6 +255,8 @@ async function answerTurn(c, turn) {
   if (said.length && res.full && res.status === "ok") Object.assign(said[said.length - 1], { full: true, q: turn.text });
   th.turns.splice(at, 0, ...said);
   if (arr(res.forecast).length) turn.forecast = res.forecast;
+  if (res.place) turn.place = res.place;
+  turn.getting = str(res.getting);
   if (res.status === "ok" && arr(turn.forecast).length) requestSaveInstant(turn);
   if (res.status !== "ok") {
     turn.need = res.need_code || (sample ? "answer this with code" : "instant answers need the Claude app");
@@ -262,7 +273,7 @@ function teamEscalate(c, turn, again, history) {
   const room = c ? model.room(c) : null;
   const th = teamThread();
   const req = BluebirdAssist.chatRequest(turn.text, th.id, history || teamHistory(th), turn.need, room, turn.seats && turn.seats.length ? turn.seats : null,
-    { forecast: arr(turn.forecast) });
+    { forecast: arr(turn.forecast), place: turn.place && typeof turn.place === "object" ? turn.place : null });
   turn.req = req.id;
   teamSave();
   sendRequest({ req, sentText: TEAM_SENT });

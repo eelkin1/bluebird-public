@@ -196,7 +196,7 @@ def backfill(run: str, root: Path | None = None) -> dict:
 
     plans: dict[str, dict] = {}
     for d in _lines([root / "plans" / "registry.jsonl"]):
-        if d.get("id"):
+        if d.get("id") and d.get("status", "active") == "active":
             plans.setdefault(d["id"], d)
     for pid, d in plans.items():
         at = d.get("first_seen_utc")
@@ -313,6 +313,12 @@ def forget_fact(run: str, fact_id: str, source: str = "Owner asked", at: str | N
     if fact_id not in active_facts(root):
         raise ValueError(f"no active fact {fact_id!r}")
     return _change(run, "forget", at, {"fact_id": fact_id, "source": source[:200]}, root)
+
+
+def forgotten(fact_id: str, root: Path | None = None) -> bool:
+    """"""
+    return fact_id not in active_facts(root) and \
+        any(c.get("op") == "forget" and c.get("fact_id") == fact_id for c in iter_records("facts", root))
 
 
 def undo_change(run: str, change_id: str, source: str = "Owner tapped Undo", at: str | None = None,

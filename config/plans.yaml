@@ -11,7 +11,8 @@ aliases_file: plans/aliases.jsonl
 chat_pending_dir: out/plans-chat
 suspect_dir: plans/suspect               # plans/suspect/<run>.jsonl: source, sender domain, hash, length (never the text)
 
-types: [flight, train, kville_night, outdoor_event, drive, trip]
+types: [flight, train, kville_night, outdoor_event, outing, drive, trip]
+what_words: [movie, dinner, lunch, show, concert, game, museum, party, class, hike, race, wedding, appointment]
 sources: [calendar, gmail, chat]
 
 calendars_read: [primary, Calendar A, Calendar B]
@@ -88,6 +89,9 @@ latlon_step_deg: 0.05     # a place with no code is stored as a town-level point
 name_max_chars: 40        # a place name keeps letters, spaces and . , ' ( ) - only; anything else becomes a coordinate label
 
 max_new_per_day: 5        # section 21 Rate; the rest are proposed again tomorrow
+ask:
+  push: true               # one push (kind plan_found, from the next hourly run) naming what is waiting
+  hidden_days: 3
 lookahead_days: 60        # plans starting later than this are not stored yet
 flight_max_kmh: 1100
                           # the wrong zone (code then tries the arrival's zone, else drops it)

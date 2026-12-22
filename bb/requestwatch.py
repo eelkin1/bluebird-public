@@ -62,8 +62,7 @@ def closed(root: Path | None = None) -> set[str]:
 
 
 def still_coming(rec: dict | None) -> bool:
-    """A full briefing the team is on: the reply says `working` and names its case. The sweep owns it from there (it
-    re-runs a stuck case once, then publishes code's own answer and closes the request), so it is not lost."""
+    """A full briefing the team is on"""
     return bool(rec) and rec.get("status") == "working" and bool(rec.get("case"))
 
 
@@ -78,21 +77,34 @@ def pushed(root: Path | None = None) -> set[str]:
     return out
 
 
+def _about(d: dict) -> str:
+    """What a request is about, as the page's `askKey` (app/src/js/88-request.js): a button's place or plan, else its words."""
+    t = re.sub(r"\s+", " ", str(d.get("text", ""))).strip().lower()
+    m = re.search(r"\((place-[a-z0-9-]+|plan [a-z0-9-]+)\)", t)
+    return m[1] if m else f"{d.get('action') or 'ask'}:{d.get('change_id') or ''}:{t}"      # two changes in the same words are two
+
+
 def overdue(docs: list[dict], now: datetime, root: Path | None = None) -> list[dict]:
     """Documents past their deadline, not closed by a run, not yet pushed, sent within keep_days"""
     recs, done = records(root), pushed(root)
     cut = now - timedelta(days=int(cfg().get("keep_days", 14)))
-    out = []
+    out, newest = [], {}
     for d in docs:
+        newest[_about(d)] = max(newest.get(_about(d), ""), str(d.get("sent_utc", "")))
+    for d in docs:
+        if str(d.get("sent_utc", "")) < newest[_about(d)]:
+            continue
         rid, dl, sent = str(d.get("request_id")), _parse(d.get("deadline_utc", "")), _parse(d.get("sent_utc", ""))
         if not ID.match(rid) or dl is None or sent is None or sent < cut or rid in done:
             continue
         rec = recs.get(rid)
-        if rec and (rec.get("status") in ("done", "failed") or still_coming(rec)):
+        if rec and rec.get("status") in ("done", "failed"):
             continue
         eta = _parse((rec or {}).get("eta_utc", "")) if rec else None
         if eta and eta > dl:
             dl = eta
+        if still_coming(rec):
+            dl += timedelta(hours=float(cfg().get("team_grace_hours", 6)))
         if dl < now:
             out.append(dict(d, deadline_utc=dl.strftime("%Y-%m-%dT%H:%M:%SZ")))
     return sorted(out, key=lambda d: d["sent_utc"])

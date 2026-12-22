@@ -17,6 +17,7 @@ Staging file (written by the Registrar; every field outside this shape is ignore
 
     python -m bb.plans ingest --run RUN [--staging PATH] [--now UTC] [--root DIR] [--batch PATH]
     python -m bb.plans list [--now UTC] [--root DIR]
+    python -m bb.plans answer --run RUN --id ID --say yes|no|ask
 """
 
 from __future__ import annotations
@@ -39,8 +40,8 @@ FLIGHT = re.compile(r"^([A-Z0-9]{2})\s?(\d{1,4})$")
 DOMAIN = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$")
 LOCAL = "%Y-%m-%dT%H:%M"
 TYPE_WORDS = {"flight": "Flight", "train": "Train", "kville_night": "K-ville night",
-              "outdoor_event": "Outdoor event", "drive": "Drive", "trip": "Trip"}
-SHORT = {"flight": "fl", "train": "tr", "kville_night": "kv", "outdoor_event": "ev", "drive": "dr", "trip": "tp"}
+              "outdoor_event": "Outdoor event", "outing": "Outing", "drive": "Drive", "trip": "Trip"}
+SHORT = {"flight": "fl", "train": "tr", "kville_night": "kv", "outdoor_event": "ev", "outing": "ou", "drive": "dr", "trip": "tp"}
 
 
 class Invalid(ValueError):
@@ -232,11 +233,20 @@ def minimise(raw: object, c: dict, now: datetime) -> tuple[dict | None, str | No
         adm.get("calendar") in c["calendars_trusted"] or adm.get("organizer_self") is True))
     if to is not None:
         rec["to"] = to
+    if raw["type"] == "trip" and raw["source"] != "chat" and _same_day(rec):
+        rec["type"] = "outing"
+    if rec["type"] in ("outing", "outdoor_event") and raw.get("what") in c.get("what_words", []):
+        rec["what"] = raw["what"]
     if raw["type"] == "flight" and isinstance(raw.get("flight_number"), str):
         m = FLIGHT.match(raw["flight_number"].strip().upper())
         if m:
             rec["flight_number"] = f"{m.group(1)} {m.group(2)}"
     return rec, None
+
+
+def _same_day(p: dict) -> bool:
+    z = ZoneInfo(p["tz"])
+    return _parse_utc(p["start"]).astimezone(z).date() == (_parse_utc(p["end"]) - timedelta(minutes=1)).astimezone(z).date()
 
 
 def describe(p: dict, display_tz: str) -> str:
@@ -254,7 +264,7 @@ def describe(p: dict, display_tz: str) -> str:
     else:
         when += f" to {e:%a} {e.day} {e:%b}"
     zone = "ET" if display_tz == "America/New_York" else display_tz.split("/")[-1]
-    return f"{TYPE_WORDS[p['type']]}{' (maybe)' if p.get('maybe') else ''}: {where}, {when} {zone}"
+    return f"{str(p['what']).capitalize() if p.get('what') else TYPE_WORDS[p['type']]}{' (maybe)' if p.get('maybe') else ''}: {where}, {when} {zone}"
 
 
 # ---------------------------------------------------------------- the registry
@@ -279,8 +289,18 @@ def read_registry(root: Path | None = None, c: dict | None = None) -> dict[str, 
     return out
 
 
+def _kind(p: dict) -> str:
+    """Plans of one kind can be the same plan."""
+    return "outing" if p["type"] in ("outing", "outdoor_event") or (p["type"] == "trip" and _same_day(p)) else p["type"]
+
+
 def _same(a: dict, b: dict, c: dict) -> bool:
-    if a["type"] != b["type"]:
+    """"""
+    return _alike(a, b, c) or ("was" in a and _alike({**a, **a["was"]}, b, c))
+
+
+def _alike(a: dict, b: dict, c: dict) -> bool:
+    if _kind(a) != _kind(b):
         return False
     dt = abs((_parse_utc(a["start"]) - _parse_utc(b["start"])).total_seconds())
     return dt <= 3600 * float(c["dedupe"]["start_within_h"]) and distance_m(a["place"], b["place"]) <= float(c["dedupe"]["place_within_m"])
@@ -289,11 +309,15 @@ def _same(a: dict, b: dict, c: dict) -> bool:
 def _merge(old: dict, new: dict) -> dict:
     """Keep the existing id; prefer a flight number and a coded place when one source has them."""
     out = dict(old)
+    if old.get("was"):
+        out["sources"] = sorted(set(old.get("sources") or []) | set(new.get("sources") or [new["source"]]))
+        return out
     for k in ("start", "end", "tz", "place", "name", "lat", "lon", "to"):
         if k in new and (k not in ("place", "name", "lat", "lon") or new["place"].get("code") or not old["place"].get("code")):
             out[k] = new[k]
-    if new.get("flight_number"):
-        out["flight_number"] = new["flight_number"]
+    for k in ("flight_number", "what"):
+        if new.get(k):
+            out[k] = new[k]
     out["moves_base"] = bool(old.get("moves_base") or new.get("moves_base"))
     if old.get("maybe") and new.get("maybe"):
         out["maybe"] = True
@@ -337,7 +361,7 @@ def next_check(start: datetime, tz: str, now: datetime, c: dict) -> str:
 
 def _fingerprint(p: dict) -> str:
     keep = {k: p.get(k) for k in ("type", "start", "end", "tz", "place", "to", "flight_number", "status",
-                                   "horizon", "next_check", "sources", "missed", "moves_base", "maybe", "tz_fits")}
+                                   "horizon", "next_check", "sources", "missed", "moves_base", "maybe", "tz_fits", "what", "ask", "was")}
     return json.dumps(keep, sort_keys=True)
 
 
@@ -382,14 +406,14 @@ def ingest(staging: object, run_id: str, now: datetime, root: Path | None = None
 
     local_day = now.astimezone(ZoneInfo(c["cards"]["display_tz"])).date().isoformat()
     new_today = sum(1 for p in reg.values() if p.get("first_seen_day") == local_day)
-    live = {k: v for k, v in reg.items() if v.get("status") in ("active", "ended")}
+    live = {k: v for k, v in reg.items() if v.get("status") in ("active", "ended", "proposed")}
     gone = {k: v for k, v in reg.items() if v.get("status") == "cancelled"}
-    removed = [v for v in reg.values() if v.get("status") == "removed"]
+    refused = [v for v in reg.values() if v.get("status") in ("removed", "declined")]
     seen_ids: set[str] = set()
     changed: list[dict] = []
     for rec in sorted(cand, key=lambda r: r["start"]):
-        if any(_same(r, rec, c) for r in removed):
-            report["dropped"].append({"reason": "removed_in_chat", "type": rec["type"], "source": rec["source"]})
+        if any(_same(r, rec, c) for r in refused) and not any(_same(p, rec, c) for p in live.values()):
+            report["dropped"].append({"reason": "he_said_no", "type": rec["type"], "source": rec["source"]})
             continue
         match = next((p for p in live.values() if p["id"] not in seen_ids and _same(p, rec, c)), None)
         if match is None:
@@ -398,14 +422,14 @@ def ingest(staging: object, run_id: str, now: datetime, root: Path | None = None
                 report["revived"].append(match["id"])
         if match is not None:
             p = _merge(match, rec)
-            p["status"] = "active"
+            p["status"] = "proposed" if p.get("ask") else "active"
             p.pop("missed", None)
         else:
             if new_today >= int(c["max_new_per_day"]):
                 report["rate_limited"] += 1
                 continue
             pid = _new_id(rec, set(reg) | seen_ids)
-            p = dict(rec, id=pid, status="active", first_seen_utc=_utc(now), first_seen_day=local_day)
+            p = dict(rec, id=pid, status="proposed", ask=True, first_seen_utc=_utc(now), first_seen_day=local_day)
             p.pop("source", None)
             new_today += 1
             report["new"].append(pid)
@@ -418,7 +442,7 @@ def ingest(staging: object, run_id: str, now: datetime, root: Path | None = None
         if p["id"] in seen_ids:
             continue
         if (report["read"]["calendar"] == "ok" and p.get("sources") == ["calendar"]
-                and _parse_utc(p["start"]) > now and p.get("status") == "active"):
+                and _parse_utc(p["start"]) > now and p.get("status") in ("active", "proposed")):
             missed = int(p.get("missed") or 0) + 1
             if missed >= need:
                 q = dict(p, status="cancelled")
@@ -433,7 +457,9 @@ def ingest(staging: object, run_id: str, now: datetime, root: Path | None = None
     out_lines = []
     for p in changed:
         start, end = _parse_utc(p["start"]), _parse_utc(p["end"])
-        if p["status"] in ("active", "ended"):
+        if p["status"] == "proposed" and end < now:
+            p["status"] = "past"
+        elif p["status"] in ("active", "ended", "proposed"):
             if end < now - timedelta(days=int(c["prune_after_end_days"])):
                 p["status"] = "past"
                 report["pruned"].append(p["id"])
@@ -500,7 +526,7 @@ def chat_propose(prop: object, run_id: str, now: datetime, root: Path | None = N
         return {"ok": False, "why": "action must be add, change or remove"}
     act = prop["action"]
     old = reg.get(prop.get("id")) if act in ("change", "remove") else None
-    if act in ("change", "remove") and (old is None or old.get("status") not in ("active", "cancelled")):
+    if act in ("change", "remove") and (old is None or old.get("status") not in ("active", "cancelled", "proposed")):
         live = ", ".join(p["id"] for p in upcoming(now, root, c)) or "none"
         return {"ok": False, "why": f"no current plan {prop.get('id')!r} (current plans: {live})"}
     rec = None
@@ -518,7 +544,7 @@ def chat_propose(prop: object, run_id: str, now: datetime, root: Path | None = N
         if w and pl:
             remember.append({"words": w, "place": pl})
     if act == "add":
-        match = next((p for p in upcoming(now, root, c) if _same(p, rec, c)), None)
+        match = next((p for p in upcoming(now, root, c) + waiting(now, root, c) if _same(p, rec, c)), None)
         if match is not None:
             act, old = "change", match
     if act == "remove":
@@ -562,11 +588,13 @@ def chat_apply_staged(change_id: str, now: datetime, root: Path | None = None, c
     root = root or config.ROOT
     run_id = change_id[2:] if change_id.startswith("p-") else ""
     src = root / STAGED_DIR / f"{run_id}.json"
-    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,80}", run_id) or not src.is_file():
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,80}", run_id) or not src.is_file():
         return {"ok": False, "why": "that plan change isn't waiting any more"}
     pend = json.loads(src.read_text())
     if pend.get("applied_utc"):
-        return {"ok": False, "why": "that plan change was already made"}
+        reg = read_registry(root, c)
+        pid = pend.get("id") or next((i for i, p in reg.items() if p.get("run_id") == run_id), None)
+        return {"ok": True, "already": True, "id": pid if pid in reg else None, "paths": []}
     staged = datetime.fromtimestamp(src.stat().st_mtime, timezone.utc)
     made = _parse_utc(pend["proposed_utc"]) if pend.get("proposed_utc") else staged
     if now - made > timedelta(days=STAGED_DAYS):
@@ -595,7 +623,8 @@ def chat_apply(run_id: str, now: datetime, root: Path | None = None, c: dict | N
         p = dict(reg[pend["id"]], status="removed")
     elif act == "change":
         old = reg[pend["id"]]
-        p = dict(old, **{k: v for k, v in pend["plan"].items() if k != "sources"})
+        p = dict(old, **{k: v for k, v in pend["plan"].items() if k != "sources"}, was=_was(old))
+        p.pop("ask", None)
         for k in ("maybe", "tz_fits", "missed"):
             if k not in pend["plan"]:
                 p.pop(k, None)
@@ -765,6 +794,123 @@ def upcoming(now: datetime, root: Path | None = None, c: dict | None = None) -> 
                   key=lambda p: p["start"])
 
 
+def waiting(now: datetime, root: Path | None = None, c: dict | None = None) -> list[dict]:
+    """"""
+    reg = read_registry(root, c or cfg())
+    return sorted((p for p in reg.values() if p.get("status") == "proposed" and _parse_utc(p["end"]) >= now),
+                  key=lambda p: p["start"])
+
+
+SAY = {"yes": "active", "no": "declined", "ask": "proposed", "remove": "removed", "restore": "active"}
+
+
+def _was(p: dict) -> dict:
+    """"""
+    return p.get("was") or {k: p[k] for k in ("type", "start", "end", "place")}
+
+
+def retime(run_id: str, pid: str, start: str, end: str, now: datetime, root: Path | None = None, c: dict | None = None) -> dict:
+    """"""
+    c = c or cfg()
+    root = root or config.ROOT
+    old = read_registry(root, c).get(pid)
+    if old is None or old.get("status") not in ("active", "proposed"):
+        raise ValueError("that plan isn't in your plans any more")
+    try:
+        s, e = _parse_utc(start), _parse_utc(end)
+    except ValueError:
+        raise ValueError("those times don't read as times") from None
+    if e <= s:
+        raise ValueError("the end is before the start")
+    if e < now:
+        raise ValueError("those times are already past")
+    if e - s > timedelta(days=int(c["max_length_days"])):
+        raise ValueError(f"a plan is {c['max_length_days']} days at most")
+    p = dict(old, start=_utc(s), end=_utc(e), status="active", was=_was(old), updated_utc=_utc(now), run_id=run_id,
+             horizon=horizon(s, now, c), next_check=next_check(s, old["tz"], now, c),
+             sources=sorted(set(old.get("sources") or []) | {"chat"}))
+    p.pop("missed", None)
+    p.pop("ask", None)
+    with (root / c["registry_file"]).open("a") as fh:
+        fh.write(json.dumps(p, sort_keys=True) + "\n")
+    return {"id": pid, "status": "active", "words": f"Changed: {describe(p, c['cards']['display_tz'])}."}
+
+
+def staged_change(change_id: str, root: Path | None = None, c: dict | None = None) -> dict | None:
+    """"""
+    c = c or cfg()
+    root = root or config.ROOT
+    f = root / STAGED_DIR / f"{change_id[2:]}.json"
+    if not re.fullmatch(r"p-[A-Za-z0-9][A-Za-z0-9_-]{0,80}", change_id) or not f.is_file():
+        return None
+    pend = json.loads(f.read_text())
+    p = pend.get("plan") or read_registry(root, c).get(pend.get("id"))
+    if not p:
+        return None
+    return {"action": pend["action"], "id": pend.get("id"), "type": p["type"], "title": describe(p, c["cards"]["display_tz"]),
+            "start": p["start"], "end": p["end"]}
+
+
+def answer(run_id: str, pid: str, say: str, now: datetime, root: Path | None = None, c: dict | None = None) -> dict:
+    """"""
+    c = c or cfg()
+    root = root or config.ROOT
+    old = read_registry(root, c).get(pid)
+    if old is None or old.get("status") not in ("proposed", "active", "declined", "cancelled", "removed", "ended"):
+        raise ValueError("that plan isn't waiting any more")
+    if say not in SAY:
+        raise ValueError(f"say one of {', '.join(SAY)}")
+    if _parse_utc(old["end"]) < now and say not in ("no", "remove"):
+        raise ValueError("that plan is already over")
+    p = dict(old, status=SAY[say], updated_utc=_utc(now), run_id=run_id)
+    p.pop("missed", None)
+    p.pop("ask", None)
+    if say == "ask":
+        p["ask"] = True
+    start = _parse_utc(p["start"])
+    p["horizon"], p["next_check"] = horizon(start, now, c), next_check(start, p["tz"], now, c)
+    with (root / c["registry_file"]).open("a") as fh:
+        fh.write(json.dumps(p, sort_keys=True) + "\n")
+    what = describe(p, c["cards"]["display_tz"])
+    return {"id": pid, "status": p["status"], "words": {
+        "yes": f"Added to your plans: {what}.", "no": f"Left out of your plans: {what}. Bluebird won't ask about it again.",
+        "remove": f"Removed from your plans: {what}.", "restore": f"Back in your plans: {what}.",
+        "ask": f"Back to waiting for your yes: {what}."}[say]}
+
+
+def found_in(p: dict) -> str:
+    return " and ".join({"calendar": "your calendar", "gmail": "your email"}.get(s, s) for s in p.get("sources") or []) or "your calendar"
+
+
+def asks_card(slot: str, now: datetime, root: Path | None = None, c: dict | None = None, version: str | None = None) -> dict:
+    """`now/plans/asks`"""
+    c = c or cfg()
+    tz = c["cards"]["display_tz"]
+    since = _utc(now - timedelta(days=int(c["ask"]["hidden_days"])))
+    hidden = sorted(p["id"] for p in read_registry(root, c).values() if p.get("status") not in ("active", "ended")
+                    and (p.get("status") == "proposed" or str(p.get("updated_utc", "")) >= since))
+    asks = [{"plan_id": p["id"], "type": p["type"], "title": describe(p, tz), "found_in": found_in(p), "start": p["start"],
+             "end": p["end"]} for p in waiting(now, root, c)]
+    title = "Do you want this in your plans?" if len(asks) == 1 else "Do you want these in your plans?" if asks else "Nothing waiting for your yes"
+    card = _card("now/plans/asks", title, "", slot, now, c, version)
+    card["payload"].update(asks=asks, hidden=hidden)
+    return cards.validate_card(card)
+
+
+def ask_push(pushed: set[str], now: datetime, root: Path | None = None, c: dict | None = None) -> dict | None:
+    """"""
+    c = c or cfg()
+    if not c["ask"]["push"]:
+        return None
+    new = [p for p in waiting(now, root, c) if p["id"] not in pushed]
+    if not new:
+        return None
+    first = describe(new[0], c["cards"]["display_tz"])
+    line = (f"Found in {found_in(new[0])}: {first}. Want it in your plans? Open Bluebird to say yes or no." if len(new) == 1 else
+            f"Found {len(new)} things that could be plans, first {first}. Want them in your plans? Open Bluebird to say yes or no.")
+    return {"plans": [p["id"] for p in new], "line": line}
+
+
 def last_good(root: Path | None = None, c: dict | None = None) -> str | None:
     c = c or cfg()
     d = (root or config.ROOT) / c["runs_dir"]
@@ -794,14 +940,12 @@ def now_cards(report: dict, slot: str, now: datetime, root: Path | None = None, 
     c = c or cfg()
     root = root or config.ROOT
     tz = c["cards"]["display_tz"]
-    allp = upcoming(now, root, c)
-    new = [p for p in allp if p["id"] in report.get("new", [])]
-    plans = allp[: int(c["cards"]["list_count"])]
-    lines = [f"New plan detected: {describe(p, tz)}" for p in new]
-    lines += [describe(p, tz) for p in plans if p not in new]
+    plans = upcoming(now, root, c)[: int(c["cards"]["list_count"])]
+    lines = [f"Waiting for your yes: {describe(p, tz)}" for p in waiting(now, root, c)]
+    lines += [describe(p, tz) for p in plans]
     reg = read_registry(root, c)
     lines += [f"Plan removed (gone from your calendar): {describe(reg[i], tz)}" for i in report.get("cancelled", [])
-              if i in reg]
+              if i in reg and not reg[i].get("ask")]
     lines += flight_mismatch_lines(now, root, c)
     if report.get("status") == "ok":
         title = f"Your next {len(plans)} plans" if len(plans) > 1 else ("Your next plan" if plans else "No plans in the next 60 days")
@@ -814,7 +958,8 @@ def now_cards(report: dict, slot: str, now: datetime, root: Path | None = None, 
                         + " The plans below may be out of date.")
     if report.get("rate_limited"):
         lines.append(f"{report['rate_limited']} more new plans wait for tomorrow (at most {c['max_new_per_day']} a day).")
-    out = [_card("now/plans/next", title, "\n".join(lines) or "Nothing on your calendar to watch.", slot, now, c, version)]
+    out = [_card("now/plans/next", title, "\n".join(lines) or "Nothing on your calendar to watch.", slot, now, c, version),
+           asks_card(slot, now, root, c, version)]
     doms = report.get("suspect_domains") or []
     blocked = report.get("blocked_before") or []
     blocked_line = (f"An earlier plans run tried {', '.join(blocked)}, which the read-only lock blocked. Nothing was "
@@ -866,6 +1011,12 @@ def main(argv: list[str] | None = None) -> int:
     ls = sub.add_parser("list", help="upcoming plans, soonest first (what the desk reads)")
     ls.add_argument("--now")
     ls.add_argument("--root", type=Path, default=None)
+    an = sub.add_parser("answer", help="Owner's yes or no to a plan Bluebird found (applies at once)")
+    an.add_argument("--run", required=True)
+    an.add_argument("--id", required=True)
+    an.add_argument("--say", required=True, choices=sorted(SAY))
+    an.add_argument("--now")
+    an.add_argument("--root", type=Path, default=None)
     ch = sub.add_parser("chat", help="add, change or remove a plan on Owner's word (propose, then apply after his yes)")
     ch.add_argument("step", choices=("propose", "apply", "aliases", "stage"))
     ch.add_argument("file", nargs="?", type=Path)
@@ -896,7 +1047,16 @@ def main(argv: list[str] | None = None) -> int:
             out = chat_apply(args.run, now, args.root, c)
         print(json.dumps(out))
         return 0 if out["ok"] else 1
+    if args.cmd == "answer":
+        try:
+            print(json.dumps({"ok": True, **answer(args.run, args.id, args.say, now, args.root, c)}))
+            return 0
+        except ValueError as e:
+            print(json.dumps({"ok": False, "why": str(e)}))
+            return 1
     if args.cmd == "list":
+        for p in waiting(now, args.root, c):
+            print(f"{p['id']}  {describe(p, c['cards']['display_tz'])}  [found, waiting for his yes: not a plan yet]")
         for p in upcoming(now, args.root, c):
             print(f"{p['id']}  {describe(p, c['cards']['display_tz'])}  [{p['horizon']}; next check {p['next_check']}]")
         return 0

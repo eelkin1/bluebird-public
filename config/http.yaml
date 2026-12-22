@@ -73,6 +73,12 @@ hosts:
     rate_per_s: 0.5
     burst: 1
     max_concurrent: 1
+  open-meteo-ens:
+    match: ["ensemble-api.open-meteo.com"]
+    rate_per_s: 5
+    burst: 5
+    max_concurrent: 2
+    weight_cap_per_run: 400
   open-meteo:
     match: ["*.open-meteo.com"]
     rate_per_s: 5

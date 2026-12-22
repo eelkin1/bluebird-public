@@ -76,7 +76,7 @@ def in_plan(card: dict, rec: dict) -> dict | None:
 def gone_by(card: dict, rec: dict) -> bool:
     """Weather at a trip's place after the trip"""
     p = next((p for p in rec.get("places", []) if p["id"] == card["place"]), {})
-    return p.get("plan_type") == "trip" and bool(p.get("to_date")) and card["first"] > p["to_date"]
+    return not p.get("here") and p.get("plan_type") == "trip" and bool(p.get("to_date")) and card["first"] > p["to_date"]
 
 
 

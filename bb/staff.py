@@ -132,7 +132,7 @@ def _open_alert(q: dict, now: datetime, root: Path | None) -> bool:
     end = (max(_t(e["window"]["end_utc"]) for e in q["events"]) - timedelta(seconds=1)).astimezone(z).date().isoformat()
     until = {}
     for pl in rec.get("places", []):
-        if pl.get("role") == "home":
+        if pl.get("role") == "home" or pl.get("here"):
             until[pl["id"]] = near
         elif q.get("plan_id") and pl.get("plan_id") == q["plan_id"]:
             until[pl["id"]] = max(near, end)

@@ -54,50 +54,101 @@ def records(root: Path, now: datetime) -> list[dict]:
     return sorted(out, key=lambda d: d["at_utc"])
 
 
+SAME_PLACE_DEG = 0.06         # the watch rounds a plan's place to 0.1 degree at most
+
+
+def _ends(p: dict) -> list[dict]:
+    """The plan's own places: where it is, and where it goes (a flight's landing airport)."""
+    return [x for x in (p.get("place"), p.get("to")) if isinstance(x, dict) and x.get("lat") is not None]
+
+
+def _row(p: dict, end: dict, rec: dict) -> dict | None:
+    """The record's place row that covers this end of the plan"""
+    from bb import watch
+    rows = [pl for pl in rec.get("places") or [] if pl.get("id")]
+    for pl in rows:
+        if pl.get("lat") is not None and abs(pl["lat"] - end["lat"]) <= SAME_PLACE_DEG and abs(pl["lon"] - end["lon"]) <= SAME_PLACE_DEG:
+            return pl
+    lp = watch.line_place(end["lat"], end["lon"])
+    near = next((pl for pl in rows if lp and pl["id"] == lp), None)
+    if near or end is not p.get("place"):
+        return near
+    return next((pl for pl in rows if pl.get("plan_id") == p["id"] and pl.get("lat") is None), None)      # an older record
+
+
 def _place_id(p: dict, rec: dict) -> str | None:
-    for pl in rec.get("places") or []:
-        if pl.get("plan_id") == p["id"]:
-            return pl["id"]
-    return None
+    ends = _ends(p)
+    row = _row(p, ends[0], rec) if ends else None
+    return row["id"] if row else None
 
 
 TRIP_HAZARD = {"snow": "snow_lo", "snow_major": "snow_hi"}      # a want group -> the trip line's own number
 
 
 def _days(p: dict, rec: dict, groups: list[str]) -> list[dict]:
-    """Per local day of the plan: the chance for each group and its line. A trip's snow days show the trip line's own
-    number (rec["trip_days"], three ensembles with the Blend) where the record has it; the rest show the watch's. A day
-    partly gone shows only a number that counts what already fell: never the chance in what is left of it."""
-    pid = _place_id(p, rec)
-    if pid is None:
-        return []
-    out: dict[str, dict] = {}
+    """Per local day of the plan: the chance for each group and its line, the worse of the two airports for a flight. Snow
+    shows the trip line's own number (rec["trip_days"], three ensembles with the Blend) where the record has it; the rest
+    show the watch's. On a trip, a day partly gone shows only a number that counts what already fell: never the chance in
+    what is left of it. For any other plan, what is left of the day is what matters."""
     from zoneinfo import ZoneInfo
     tz = ZoneInfo(p.get("tz") or "America/New_York")
     s, e = _parse(p.get("start")), _parse(p.get("end"))
     if s is None or e is None:
         return []
     first, last = s.astimezone(tz).date().isoformat(), e.astimezone(tz).date().isoformat()
-    own = {} if p.get("type") != "trip" else {
-        r["date"]: r for r in rec.get("trip_days") or []
-        if r.get("plan_id") == p["id"] and str(r.get("basis") or "").startswith("ensembles")}
+    pids = {r["id"] for r in (_row(p, x, rec) for x in _ends(p)) if r}
+    out: dict[str, dict] = {}
+    own = {(r.get("place"), r["date"]): r for r in rec.get("trip_days") or [] if str(r.get("basis") or "").startswith("ensembles")}
     for w in rec.get("wires") or []:
-        if w.get("place") != pid or w.get("group") not in groups or not (first <= w.get("date", "") <= last):
+        if w.get("place") not in pids or w.get("group") not in groups or not (first <= w.get("date", "") <= last):
             continue
-        mine = (own.get(w["date"]) or {}).get(TRIP_HAZARD.get(w["group"]))
-        if mine is None and w.get("partial"):
+        mine = (own.get((w["place"], w["date"])) or {}).get(TRIP_HAZARD.get(w["group"]))
+        if mine is None and w.get("partial") and p.get("type") == "trip":
             continue
+        cell = {"p": w.get("p") if mine is None else round(mine, 4), "line": w.get("line"),
+                "source": w.get("source") if mine is None else "ensembles", "untested": bool(w.get("untested"))}
         row = out.setdefault(w["date"], {"date": w["date"]})
-        row[w["group"]] = {"p": w.get("p") if mine is None else round(mine, 4), "line": w.get("line"),
-                           "source": w.get("source") if mine is None else "ensembles",
-                           "untested": bool(w.get("untested"))}
+        if w["group"] not in row or (cell["p"] or 0) > (row[w["group"]]["p"] or 0):
+            row[w["group"]] = cell
     return [out[k] for k in sorted(out)]
+
+
+def _no_odds_yet(p: dict, rec: dict, groups: list[str], now: datetime) -> str:
+    """Why a plan has no odds yet, with the day they start: never a bare "not covered"."""
+    from bb import watch
+    from zoneinfo import ZoneInfo
+    ends = _ends(p)
+    if ends and not any(watch._in_box(x["lat"], x["lon"]) for x in ends):
+        return "Bluebird's odds stop at the lower 48 states, so it can't watch the weather here."
+    dates = [w["date"] for w in rec.get("wires") or [] if w.get("group") in groups and w.get("date")]
+    start = _parse(p.get("start"))
+    if dates and start and rec.get("local_date"):
+        day = start.astimezone(ZoneInfo(p.get("tz") or "America/New_York")).date()
+        opens = day - (date.fromisoformat(max(dates)) - date.fromisoformat(rec["local_date"]))
+        if opens > date.fromisoformat(rec["local_date"]):
+            return f"Too early for odds. They start {opens.strftime('%a')} {opens.day} {opens.strftime('%b')}."
+    return "The first odds come with the next hourly check."
+
+
+def _measured_at(p: dict, rec: dict) -> str | None:
+    """Where the odds are measured, when that isn't the plan's own spot ("Boston Logan (KBOS)")."""
+    ends = _ends(p)
+    row = _row(p, ends[0], rec) if ends else None
+    if not row or row.get("lat") is None or row.get("plan_id") == p["id"]:
+        return None
+    here = abs(row["lat"] - ends[0]["lat"]) <= 0.02 and abs(row["lon"] - ends[0]["lon"]) <= 0.02
+    return None if here else row.get("name")
+
+
+def _stay(p: dict, rec: dict, group: str) -> float | None:
+    """The whole stay's chance in that record, for a trip; None when the record has none."""
+    row = next((r for r in rec.get("trip_days") or [] if r.get("plan_id") == p["id"] and r.get("date") == "stay"), None)
+    return (row or {}).get(TRIP_HAZARD.get(group)) if p.get("type") == "trip" else None
 
 
 def _chance(p: dict, rec: dict, days: list[dict], group: str) -> float | None:
     """The one chance a wanted-weather plan is about: the whole stay's where the record has it, else the best day's."""
-    stay = next((r for r in rec.get("trip_days") or [] if r.get("plan_id") == p["id"] and r.get("date") == "stay"), None)
-    v = (stay or {}).get(TRIP_HAZARD.get(group)) if p.get("type") == "trip" else None
+    v = _stay(p, rec, group)
     return _best(days, group) if v is None else v
 
 
@@ -113,15 +164,15 @@ def _share(days: list[dict], groups: list[str]) -> float | None:
     return max(shares) if shares else None
 
 
-def _status(want: dict | None, days: list[dict], airport: str = "the airport", chance: float | None = None,
-            left: float | None = None) -> tuple[str, dict | None]:
+def _status(want: dict | None, days: list[dict], where: str = "the airport", chance: float | None = None,
+            left: float | None = None, flight: bool = True, why_none: str = "") -> tuple[str, dict | None]:
     c = settings()["words"]
     if not want:
         return "No particular weather wanted: status only.", None
     if want["prefer"] == "yes":
         best = _best(days, want["groups"][0]) if chance is None else chance
         if best is None:
-            return f"No odds for {want['what']} yet (too far out or not covered).", None
+            return why_none, None
         if left is not None and best >= c["fallen"]["whole"] and left < c["fallen"]["left"]:
             return c["fallen"]["text"].format(what=want["what"]), None
         for lo, text in c["wanted"]:
@@ -129,11 +180,11 @@ def _status(want: dict | None, days: list[dict], airport: str = "the airport", c
                 return text.format(what=want["what"], What=want["what"].capitalize()), None
     share = _share(days, want["groups"])
     if share is None:
-        return "No airport weather odds yet (too far out, or outside the US).", None
-    for lo, level, text in c["meter"]:
+        return why_none, None
+    for lo, level, text in c["meter" if flight else "meter_other"]:
         if share >= lo - 1e-9:
             return text, {"level": level, "share": round(share, 2), "groups": want["groups"],
-                          "label": f"Weather at {airport} only; not airline delays."}
+                          "label": f"Weather at {where} only; not airline delays." if flight else f"Weather at {where} that day"}
     return "", None
 
 
@@ -157,7 +208,18 @@ def _outcome(p: dict, root: Path, pid: str | None, groups: list[str]) -> list[di
     return [uniq[k] for k in sorted(uniq)]
 
 
-def payload(p: dict, now: datetime, root: Path, recs: list[dict]) -> dict:
+def _with_gaps(points: list[dict]) -> list[dict]:
+    """A null value where a stretch longer than config/pictures.yaml `gap_h` begins: the page breaks the line there."""
+    gap = timedelta(hours=float(config.load("pictures")["gap_h"]))
+    out: list[dict] = []
+    for x in points:
+        if out and _parse(x["at_utc"]) - _parse(out[-1]["at_utc"]) > gap:
+            out.append({"at_utc": out[-1]["at_utc"], "value": None})
+        out.append(x)
+    return out
+
+
+def payload(p: dict, now: datetime, root: Path, recs: list[dict], hours: list[dict] | None = None) -> dict:
     from bb import plans, whereabouts
     want = want_for(p, now)
     groups = (want or {}).get("groups") or ["snow"]
@@ -167,31 +229,44 @@ def payload(p: dict, now: datetime, root: Path, recs: list[dict]) -> dict:
     answer = None if ended else _answer(p, root)
     chance = answer["p"] if answer and answer.get("p") is not None and groups[0] == "snow" else \
         _chance(p, latest, days, groups[0])
-    status, meter = _status(want, days, (p.get("place") or {}).get("name") or "the airport", chance,
-                           _best(days, groups[0]) if p.get("type") == "trip" and (_parse(p.get("start")) or now) < now - timedelta(hours=12) else None)
-    series = []
+    trip, flight = p.get("type") == "trip", p.get("type") == "flight"
+    names = [x["name"] for x in _ends(p) if x.get("name") and (not latest or _row(p, x, latest))]
+    where = " and ".join(names) or (p.get("place") or {}).get("name") or "the airport"
+    status, meter = _status(want, days, where, chance,
+                           _best(days, groups[0]) if trip and (_parse(p.get("start")) or now) < now - timedelta(hours=12) else None,
+                           flight, _no_odds_yet(p, latest, groups, now))
+    points = []
     for r in recs:
         d = _days(p, r, groups)
         v = _chance(p, r, d, groups[0]) if (want or {}).get("prefer") == "yes" else _share(d, groups)
-        if v is not None:
-            series.append({"at_utc": r["at_utc"], "value": round(v, 3)})
-    pid = _place_id(p, latest) or (p["id"] if p.get("type") == "trip" else (p.get("place") or {}).get("code"))
+        points.append((r["at_utc"], v, _stay(p, r, groups[0])))
+    whole = (want or {}).get("prefer") == "yes" and any(x[2] is not None for x in points)
+    series = [{"at_utc": at, "value": round(v, 3)} for at, any_, stay in points if (v := stay if whole else any_) is not None]
+    series = _with_gaps(series)
+    from bb import watch
+    pl = p.get("place") or {}
+    pid = _place_id(p, latest) or (watch.line_place(pl["lat"], pl["lon"]) if pl.get("lat") is not None else None) or p["id"]
+    # the stay's pictures belong to a trip with its own row: another place's stay covers other days
+    own = pid if trip and any(r.get("id") == pid and r.get("plan_id") == p["id"] for r in latest.get("places") or []) else None
     outcome = _outcome(p, root, pid, groups) if ended else []
     if ended:
         hit = [o for o in outcome if o["happened"]]
         status = ("Over. " + (f"{want['what'].capitalize()} happened on {len({o['date'] for o in hit})} day(s)."
                               if hit else f"No {want['what']} on record." if want and outcome else "Not scored."))
     tz = p.get("tz") or whereabouts.tz(now, root=root)
-    dots = None if ended else _dots(pid, latest)
-    band = None if ended else _band(pid, latest)
-    changed = None if ended else _changed(pid, recs, groups)
-    return {"plan_id": p["id"], "type": p.get("type"), "title": plans.describe(p, tz), "start": p.get("start"),
+    dots = None if ended else _dots(own, latest)
+    band = None if ended else _band(own, latest)
+    changed = None if ended else _changed(own, recs, groups, days)
+    return {"plan_id": p["id"], "type": p.get("type"), "title": plans.describe(p, tz),
+            "spot": {k: pl.get(k) for k in ("name", "lat", "lon")} if pl.get("lat") is not None else None, "start": p.get("start"),
             "end": p.get("end"), "want": want, "status_line": status, "meter": meter if not ended else None,
-            "days": days, "series": {"what": "best chance" if (want or {}).get("prefer") == "yes" else "share of line",
+            "days": days, "series": {"what": "whole stay" if whole else "best chance" if (want or {}).get("prefer") == "yes" else "share of line",
                                      "points": series},
+            "chart": None if ended else _place_id(p, latest),
             "ended": ended, "outcome": outcome, "as_of_utc": latest.get("at_utc"),
             "receipt": _receipt(p["id"], root) if ended else None, "dots": dots, "band": band,
-            "changed": changed, "answer": answer}
+            "changed": changed, "answer": answer, "hours": None if ended else hours or None,
+            "measured_at": None if ended or flight or not days else _measured_at(p, latest)}
 
 
 def _dots(pid: str | None, rec: dict) -> dict | None:
@@ -205,6 +280,7 @@ def _dots(pid: str | None, rec: dict) -> dict | None:
     d = dots.pooled(row["members_m"], min(hz["snow"]["event_m"].values()))
     if d:
         d["as_of_utc"] = rec.get("at_utc")
+        d["by_model"] = dots.by_model(row["members_m"], d["line_m"])
     return d
 
 
@@ -270,7 +346,7 @@ def _stay_now(pid: str | None, rec: dict) -> dict:
     return out
 
 
-def _changed(pid: str | None, recs: list[dict], groups: list[str]) -> dict | None:
+def _changed(pid: str | None, recs: list[dict], groups: list[str], days: list[dict] | None = None) -> dict | None:
     """Step 3 C2 (study A1, "what changed since yesterday")"""
     if not pid or not recs:
         return None
@@ -288,10 +364,12 @@ def _changed(pid: str | None, recs: list[dict], groups: list[str]) -> dict | Non
     for k in ("chance", "middle_m", "earliest_utc"):
         if a[k] is not None and b[k] is not None:
             out[k] = {"then": a[k], "now": b[k]}
+    mine = {d["date"] for d in days or []}       # never a day outside the plan
     if "chance" not in out:                       # no stay row: the best chance over the days both records cover
         def by_day(r: dict) -> dict:
             return {w["date"]: float(w["p"]) for w in r.get("wires") or []
-                    if w.get("place") == pid and w.get("group") == groups[0] and w.get("p") is not None}
+                    if w.get("place") == pid and w.get("group") == groups[0] and w.get("p") is not None
+                    and (days is None or w["date"] in mine)}
         da, db = by_day(prev), by_day(latest)
         both = set(da) & set(db)
         if both:
@@ -308,7 +386,9 @@ def _receipt(pid: str, root: Path) -> dict | None:
         return None
 
 
-def plan_cards(now: datetime, root: Path | None = None, version: str | None = None, writer: str = "wants") -> list[dict]:
+def plan_cards(now: datetime, root: Path | None = None, version: str | None = None, writer: str = "wants", hours=None,
+               only: str | None = None) -> list[dict]:
+    """"""
     from bb import plans
     root = root or config.ROOT
     c = settings()
@@ -317,12 +397,20 @@ def plan_cards(now: datetime, root: Path | None = None, version: str | None = No
     out = []
     for p in plans.read_registry(root).values():
         end = _parse(p.get("end"))
+        if only and p["id"] != only:
+            continue
         if p.get("status") != "active" or end is None or end < keep or p.get("type") not in c["defaults"]:
             continue
+        near = None
+        if hours and end > now:
+            try:
+                near = hours(p, now)
+            except Exception:  # noqa: BLE001 - the forecast service being down never stops the card
+                near = None
         out.append(cards.validate_card({
             "card_id": f"trips/{p['id']}/plan", "version": cards.CONTRACT_VERSION, "issued_utc": _utc(now),
             "stale_after_utc": _utc(now + timedelta(hours=26)), "desk_version": version or cards.desk_version(),
-            "writer": writer, "model_runs": [], "payload": payload(p, now, root, recs)}))
+            "writer": writer, "model_runs": [], "payload": payload(p, now, root, recs, near)}))
     return out
 
 

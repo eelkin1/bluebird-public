@@ -2,6 +2,7 @@ tz: America/New_York
 stuck_minutes: 60        # a case with no progress this long after its last phase change is stuck: run it again once
 window_hours: 24         # cases stuck longer than this are left alone (the question has usually passed)
 retry_tiers: [standard, full]   # tiers the desk-briefing task can run; others go straight to the fallback
+no_retry: [paused, locked]      # a run that stopped for one of these would stop again: code answers at once
 morning:                 # the 7:00 am briefing: if no morning case exists in this window, frame it and start the desk
   after: "08:30"
   until: "11:00"

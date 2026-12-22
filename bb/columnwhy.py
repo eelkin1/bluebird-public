@@ -10,6 +10,7 @@ explain(column) -> {"falls", "line", "doubt", "steps", "cloud_layers", "freezing
   doubt         set when HRRR's ground call and its own column disagree, else ""
   steps         short facts top to bottom (cloud, melting, refreezing, ground), for the panel
   cloud_layers  [{base_m, top_m}] above ground, where the drawn cloud is (cloud or snow >= the scene's floor)
+  thin_layers   [{base_m, top_m, cover}] where HRRR's own cloud cover has cloud too thin to have a listed weight
   freezing_m    heights above ground where the wet-bulb crosses 0 °C
 """
 from __future__ import annotations
@@ -18,10 +19,12 @@ from bb import units
 
 CLOUD_KGKG = 1e-5       # the page's own "cloud here" floor (column3d.js q1e5), kept equal
 T0 = 273.15
+HIGH_M = 6000.0         # the page's "High" layer starts here (column3d.js MID)
 
 
 def _h(m: float) -> str:
-    return units.render(max(0.0, m), "height")
+    n, unit = units.render(max(0.0, m), "height").split(" ", 1)
+    return f"{int(n):,} {unit}"
 
 
 def _t(k: float | None) -> str:
@@ -45,6 +48,38 @@ def cloud_layers(profile: list[dict]) -> list[dict]:
         else:
             cur = None
     return out
+
+
+def thin_layers(profile: list[dict], cfg: dict | None = None) -> list[dict] | None:
+    """Layers with HRRR cloud cover but no drawn cloud weight: thin or patchy cloud. A run of levels touching a drawn
+    cloud is that cloud's edge, not a layer. None when the column carries no cover (it wasn't looked at)."""
+    if not any("cover" in r for r in profile):
+        return None
+    lo = float((cfg if cfg is not None else _cfg()).get("thin_min_cover", 0.1))
+    z0 = profile[0]["z_m"]
+    wet = [max(r.get("cloud") or 0.0, r.get("snow") or 0.0) >= CLOUD_KGKG for r in profile]
+    on = [not w and (r.get("cover") or 0.0) >= lo for r, w in zip(profile, wet)]
+    out, i = [], 0
+    while i < len(profile):
+        if not on[i]:
+            i += 1
+            continue
+        j = i
+        while j + 1 < len(profile) and on[j + 1]:
+            j += 1
+        if not (i > 0 and wet[i - 1]) and not (j + 1 < len(profile) and wet[j + 1]):
+            out.append({"base_m": round(profile[i]["z_m"] - z0, 1), "top_m": round(profile[j]["z_m"] - z0, 1),
+                        "cover": max(r["cover"] for r in profile[i:j + 1])})
+        i = j + 1
+    return out
+
+
+def _thin_words(x: dict) -> str:
+    """"thin cloud from 22,000 ft to 26,000 ft above the ground, covering about 95% of the sky"."""
+    kind = "thin cloud" if x["base_m"] >= HIGH_M else "thin or patchy cloud"
+    b, t = _h(x["base_m"]), _h(x["top_m"])
+    where = f"near {b}" if b == t else f"from {b} to {t}"
+    return f"{kind} {where} above the ground, covering about {5 * round(x['cover'] * 20)}% of the sky"
 
 
 def _t_at(profile: list[dict], agl: float) -> float | None:
@@ -92,7 +127,9 @@ def explain(col: dict, cfg: dict | None = None) -> dict:
     gt = gt_all.split(" and ")[0]          # worst first: the reasoning follows the worst type at the ground
     cl = cloud_layers(prof)
     fz = list(d.get("freezing_levels_m") or [])
-    out = {"falls": gt_all, "line": "", "doubt": "", "steps": [], "cloud_layers": cl, "freezing_m": fz,
+    thin = thin_layers(prof, cfg)
+    out = {"falls": gt_all, "line": "", "doubt": "", "steps": [], "cloud_layers": cl, "thin_layers": thin or [],
+           "freezing_m": fz,
            "intensity": ""}
     if d.get("gap") or not prof:
         out["line"] = "No explanation this hour: the model's column over the spot is incomplete."
@@ -110,11 +147,9 @@ def explain(col: dict, cfg: dict | None = None) -> dict:
     out["intensity"] = word
 
     # steps, top down: cloud, melting, refreezing, ground
-    if cl:
-        for c in reversed(cl):
-            out["steps"].append(f"Cloud and snow drawn from {_h(c['base_m'])} to {_h(c['top_m'])} above the ground")
-    else:
-        out["steps"].append("No cloud drawn over the spot")
+    sky = [(x["base_m"], (_thin_words(x)[:1].upper() + _thin_words(x)[1:])) for x in thin or []] + \
+          [(c["base_m"], f"Cloud and snow drawn from {_h(c['base_m'])} to {_h(c['top_m'])} above the ground") for c in cl]
+    out["steps"] += [s for _, s in sorted(sky, reverse=True)] or ["No cloud drawn over the spot"]
     if cold_cloud is not None:
         out["steps"].append(f"Coldest saturated air in the cloud: {_t(cold_cloud)} (ice grows below about {_t(T0 - 10.0)})")
     if wn:
@@ -135,6 +170,11 @@ def explain(col: dict, cfg: dict | None = None) -> dict:
         if cl:
             out["line"] = (f"Nothing falling: there's cloud from {_h(cl[0]['base_m'])} to {_h(cl[-1]['top_m'])} above "
                            "the ground, but the model has nothing falling from it this hour.")
+        elif thin:
+            top = max(thin, key=lambda x: x["cover"])
+            out["line"] = f"Nothing falling: {_thin_words(top)}" + (", with more at other heights." if len(thin) > 1 else ".")
+        elif thin is None:
+            out["line"] = "Nothing falling: no thick cloud over the spot this hour (thin cloud wasn't looked at)."
         else:
             out["line"] = "Nothing falling: no cloud over the spot this hour."
     elif kinds == {"snow", "rain"} or (gt == "rain" and "snow" in kinds):

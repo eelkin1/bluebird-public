@@ -25,10 +25,10 @@ part_bytes: 200000          # text JSON-escaped in a {key, n, text} document sta
 flip_models: [hrrr, rap, rrfs, gfs]
 max_station_km: 80
 stations:
-  - {id: kbos, name: "Boston Logan", lat: 42.36, lon: -71.01}
+  - {id: kbos, high_cloud: true, name: "Boston Logan", lat: 42.36, lon: -71.01}
   - {id: khya, name: "Hyannis, MA", lat: 41.67, lon: -70.28}
-  - {id: kewr, name: "Newark, NJ", lat: 40.69, lon: -74.17}
-  - {id: krdu, name: "Raleigh-Durham", lat: 35.88, lon: -78.79}
+  - {id: kewr, high_cloud: true, name: "Newark, NJ", lat: 40.69, lon: -74.17}
+  - {id: krdu, high_cloud: true, name: "Raleigh-Durham", lat: 35.88, lon: -78.79}
 # Forecaster pins: a seat's evidence that cites a `bb sounding` number is pinned at the height that number is about.
 # Truth checks (accuracy rule 4, bb.columncheck). Only hours already past can be checked; a replay checks them all.
 checks:
@@ -39,6 +39,10 @@ checks:
     top_m: 3660               # 12,000 ft: METARs from automated stations report nothing higher
     tolerance_m: 300          # pass when within this, or within tolerance_frac of the observed base
     tolerance_frac: 0.3
+  high_cloud:                 # above the ceilometers' 12,000 ft, at stations whose observers report it
+    amount_pct: {FEW: 19, SCT: 44, BKN: 75, OVC: 100}   # middle of each METAR amount
+    little_pct: 25            # wrong when one side has less than this and the other at least most_pct
+    most_pct: 62.5
   balloon:                    # IEM RAOB vs the same model run's BUFKIT sounding at the balloon site
     max_km: 250
     levels_hpa: [925, 850, 700, 500, 300]
@@ -67,6 +71,7 @@ run:
   max_places: 2             # plans first, then briefings; nearest in time first
   per_run: 1                # one bake (~4-5 min) per hourly run; a second due place waits an hour
 why:
+  thin_min_cover: 0.1        # HRRR cloud cover (0-1) that counts as thin cloud over the spot; METAR's "few" starts at 1/8
   intensity_mm_h:            # upper bound of each word; above the last is "heavy"
     - [0.1, "very light"]      # the line adds "flurries at most" for snow, "drizzle at most" for rain
     - [1.0, "light"]

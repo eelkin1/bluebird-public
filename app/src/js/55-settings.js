@@ -6,19 +6,12 @@
 const PUSH_LIMIT = { n: 4, options: [2, 3, 4, 6, 8], kvilleDay: 3 };   // config/alerts.yaml daily_limit (bb/tests/test_pushtable.py)
 ICONS.menu = '<path d="M4 7h16M4 12h16M4 17h16"/>';
 
-function healthLine() {
-  const p = payload("ops/health/now"), c = card("ops/health/now");
-  if (!c) return { st: "none", line: "No health check yet" };
-  const bad = arr(p.items).filter((i) => !i.ok).length;
-  if (isStale(c)) return { st: "amber", line: "Not updated since " + shortWhen(c.issued_utc, here().tz) };
-  if (p.ok || !bad) return { st: "green", line: "All good" };
-  return { st: bad >= 2 ? "red" : "amber", line: bad === 1 ? "1 thing needs a look" : bad + " things need a look" };
-}
-deskPill = function menuButton() {
+/** The menu button: its dot is the status, so "something is wrong" shows on every screen. */
+function deskPill() {
   const s = healthLine();
   return h("button.pill.menu-btn", { type: "button", "aria-haspopup": "dialog", "data-state": s.st, "aria-label": "Menu. Status: " + s.line,
     onclick: () => openMenu() }, h("span.dot"), icon("menu", 18));
-};
+}
 
 function menuRow(label, sub, onclick, href) {
   const inner = [h("div", h("div.mr-t", label), sub ? h("div.small", sub) : null), icon("chevron", 16)];
@@ -26,8 +19,8 @@ function menuRow(label, sub, onclick, href) {
 }
 function openMenu() {
   openSheet("Bluebird", h("div.menu-list",
-    menuRow("Status", healthLine().line, () => openHealth()),
-    menuRow("Settings", "Notifications, alert levels, K-ville this season", () => openSettings()),
+    menuRow("Status", healthLine().line, () => openStatus()),
+    menuRow("Settings", "Where you are, notifications, alert levels", () => openSettings()),
     menuRow("What Bluebird knows", "Your plans, places and preferences", null, "#knows"),
     menuRow("Track record", "How the forecasts have done", null, "#scorecard")));
 }
@@ -68,8 +61,10 @@ function limitRow() {
       ...PUSH_LIMIT.options.map((n) => h("button.choice", { type: "button", "data-limit": String(n), "aria-pressed": String(n === now), disabled: !state.db }, String(n)))));
 }
 function renderSettings(box) {
-  const w = here(), until = pausedUntil(), lv = alertLevels();
+  const until = pausedUntil(), lv = alertLevels();
   box.replaceChildren(
+    h("h3.set-h", "Where you are"),
+    whereRows(),
     h("h3.set-h", "Notifications"),
     setRow("Pause notifications", until ? "Paused until " + et(new Date(until).toISOString(), true) + " ET. Minute-by-minute alerts stop within the hour, everything else now" : "Pauses every Bluebird notification for " + CONTROLS.pauseHours + " hours",
       switchBtn("set-pause", !!until, "Pause notifications"), "set-pause-row"),
@@ -82,10 +77,9 @@ function renderSettings(box) {
     h("h3.set-h", "K-ville"),
     setRow("Tenting this season", "K-ville's cards, outlook and evening updates", switchBtn("set-tenting", tentingNow(), "Tenting this season")),
     lockRow(),
-    h("h3.set-h", "Where you are"),
-    setRow(w.place, "Set by your calendar and trips; tell Bluebird a plan to change it", h("span.small", tzName(w.tz))),
     h("span.small", { id: "settings-status", "data-msg": "" }));
   restoreMsgs(box);
+  restoreValues(box);
 }
 /** The lock (step 2 L1): the hourly health check's "lock" item, in code's words, or nothing before it exists. */
 function lockRow() {
@@ -93,13 +87,14 @@ function lockRow() {
   if (!i) return null;
   return setRow(i.ok ? "Locked" : "Lock: waiting for you", str(i.title), h("span.dot-l", { "data-ok": i.ok ? "1" : "0" }), "set-lock-row");
 }
-const tzName = (tz) => ({ "America/New_York": "Eastern time" }[tz] || tz);
+const tzName = (tz) => ({ "America/New_York": "Eastern time", "America/Chicago": "Central time", "America/Denver": "Mountain time", "America/Los_Angeles": "Pacific time" }[tz]
+  || str(tz).split("/").pop().replace(/_/g, " ") + " time");
 function openSettings() {
   const box = h("div.stack.settings");
   openSheet("Settings", box);
   renderSettings(box);
   // while the alert-level questions are open, only they redraw (a choice tap calls render)
-  state.sheetRefresh = () => { if ($("set-survey") && $("set-survey").childElementCount) settingsSurvey(); else renderSettings(box); };
+  state.sheetRefresh = () => { if (document.activeElement && document.activeElement.id === "where-town") return; if ($("set-survey") && $("set-survey").childElementCount) settingsSurvey(); else renderSettings(box); };
 }
 /** The alert-level questions, inside Settings, whether or not a survey was saved before (a new tap wins). */
 function settingsSurvey() {

@@ -105,6 +105,46 @@ def bake_frame(channels: dict[str, list[np.ndarray]], heights: list[np.ndarray],
     return out
 
 
+def cover_on_levels(frac: np.ndarray, pres_hpa: np.ndarray, levels: list[int]) -> np.ndarray:
+    """HRRR's cloud cover (n, ny, nx) on its native levels, put on the drawn pressure levels (len(levels), ny, nx):
+    each native value goes to the pressure level nearest to it (in log pressure) and the largest one is kept, so no
+    cloud layer is lost; a pressure level no native level is nearest to takes its nearest native level's own value.
+    Values are always the model's own: nothing is averaged or interpolated."""
+    lp, ln = np.log(np.asarray(levels, dtype=float)), np.log(np.asarray(pres_hpa, dtype=float))
+    n, ny, nx = ln.shape
+    near = np.abs(ln[:, None] - lp[None, :, None, None]).argmin(axis=1)               # native level -> drawn level
+    out = np.full((len(lp), ny, nx), -1.0)
+    r, c = np.indices((ny, nx))
+    for k in range(n):
+        out[near[k], r, c] = np.maximum(out[near[k], r, c], frac[k])
+    back = np.abs(ln[None] - lp[:, None, None, None]).argmin(axis=1)                  # drawn level -> native level
+    return np.clip(np.where(out < 0, np.take_along_axis(np.asarray(frac, dtype=float), back, axis=0), out), 0.0, 1.0)
+
+
+def pack_cover(cover: np.ndarray, heights: np.ndarray, terrain: np.ndarray) -> dict:
+    """The frame's cloud cover for the page: only levels with any, 4 bits a cell (value / 15), row by row, two cells a
+    byte (first cell in the high bits). Cells under the ground are 0."""
+    q = np.where(heights >= terrain[None], np.rint(cover * 15.0), 0).astype(np.uint8)
+    ks = [k for k in range(len(q)) if q[k].any()]
+    out = []
+    for k in ks:
+        a = q[k].ravel()
+        a = np.append(a, np.uint8(0)) if len(a) % 2 else a
+        out.append(((a[0::2] << 4) | a[1::2]).tobytes())
+    return {"levels": ks, "b64": base64.b64encode(b"".join(out)).decode()}
+
+
+def unpack_cover(d: dict, nk: int, ny: int, nx: int) -> np.ndarray:
+    """pack_cover's inverse (0-1), for tests; the page does the same."""
+    raw = np.frombuffer(base64.b64decode(d["b64"]), dtype=np.uint8)
+    size = (ny * nx + 1) // 2
+    out = np.zeros((nk, ny, nx))
+    for i, k in enumerate(d["levels"]):
+        b = raw[i * size:(i + 1) * size]
+        out[k] = np.stack([b >> 4, b & 15], axis=1).ravel()[:ny * nx].reshape(ny, nx) / 15.0
+    return out
+
+
 def decode_voxels(b64: str, with_rh: bool = False) -> np.ndarray:
     return np.frombuffer(base64.b64decode(b64), dtype=VOX2 if with_rh else VOX1)
 
@@ -164,6 +204,26 @@ def _decode(msg: bytes):
 
 def _sfc_url(cfg: dict, cycle: dt.datetime, fh: int) -> str:
     return f"{cfg['hrrr']['bucket']}/" + cfg["sfc"]["file"].format(ymd=cycle.strftime("%Y%m%d"), hh=cycle.strftime("%H"), fh=fh)
+
+
+def _native(cfg: dict, cycle: dt.datetime, fh: int, var: str, getter, crop) -> np.ndarray:
+    """One field on HRRR's lowest native levels, cropped."""
+    import eccodes
+    c = cfg["cover"]
+    url = f"{cfg['hrrr']['bucket']}/" + c["file"].format(ymd=cycle.strftime("%Y%m%d"), hh=cycle.strftime("%H"), fh=fh)
+    entries = grib.parse_idx(getter(url + ".idx").decode())
+    jobs = []
+    for n in range(1, int(c["native_levels"]) + 1):
+        sel = grib.select(entries, var, f"{n} hybrid level")
+        if not sel:
+            raise OSError(f"{var} at native level {n} missing from f{fh:02d}")
+        jobs.append((url, sel[0]))
+    out = []
+    for msg in grib.fetch_messages(jobs, workers=8, getter=getter):
+        gid, vals = _decode(msg)
+        eccodes.codes_release(gid)
+        out.append(vals[crop].copy())
+    return np.stack(out)
 
 
 def _boxes(cfg: dict, name: str, lat: float, lon: float, region: bool) -> list[dict]:
@@ -253,6 +313,15 @@ def bake(name: str, lat: float, lon: float, cfg: dict, now: dt.datetime, getter=
         j0, j1, i0, i1 = bx["grid"]
         bx["grid"] = (j0 - J0, j1 - J0, i0 - I0, i1 - I0)
     del lats, lons, vals
+    crop = (slice(J0, J1), slice(I0, I1))
+    native_hpa = None
+    if cfg.get("cover"):
+        # Native levels follow the ground's pressure, which moves them by a few hPa over a run (levels drawn are 25 hPa
+        # apart), so their pressure is read once. No cover = the scene says thin cloud wasn't looked at.
+        try:
+            native_hpa = _native(cfg, cycle, first, "PRES", getter, crop) / 100.0
+        except OSError as e:
+            log(f"cloud cover left out: {e}")
     for fh in range(first, first + cfg["hours"]):
         url = _url(cfg, cycle, fh)
         entries = grib.parse_idx(getter(url + ".idx").decode())
@@ -279,6 +348,12 @@ def bake(name: str, lat: float, lon: float, cfg: dict, now: dt.datetime, getter=
             eccodes.codes_release(gid)
             fields[key] = vals[J0:J1, I0:I1].copy()
             del vals
+        if native_hpa is not None:
+            try:
+                cov = cover_on_levels(_native(cfg, cycle, fh, cfg["cover"]["var"], getter, crop), native_hpa, levels)
+                fields.update({(lev, "COVER"): cov[k] for k, lev in enumerate(levels)})
+            except OSError as e:
+                log(f"f{fh:02d} cloud cover left out: {e}")
         for bx in boxes:
             j0, j1, i0, i1 = bx["grid"]
             s = bx["stride"]
@@ -301,6 +376,8 @@ def bake(name: str, lat: float, lon: float, cfg: dict, now: dt.datetime, getter=
             frame = bake_frame(channels, heights, terrain, cfg["quant"], rh, dbz_bytes)
             frame["valid_utc"] = (cycle + dt.timedelta(hours=fh)).strftime("%Y-%m-%dT%H:%MZ")
             frame["fh"] = fh
+            if (levels[0], "COVER") in sub:
+                frame["cover"] = pack_cover(np.stack([sub[(lev, "COVER")] for lev in levels]), np.stack(heights), terrain)
             if extras:
                 w = cfg["wind"]
                 ks, wb, wny, wnx = X.wind_bytes([sub[(lev, "UGRD")] for lev in levels], [sub[(lev, "VGRD")] for lev in levels],

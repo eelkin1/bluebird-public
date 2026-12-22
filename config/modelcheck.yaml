@@ -11,6 +11,7 @@ models:
     om_model: ncep_hrrr_conus
     meta_url: https://api.open-meteo.com/data/ncep_hrrr_conus/static/meta.json
     url: https://api.open-meteo.com/v1/forecast
+    hourly_from_h: 40          # keep the hours of a run reaching this far (the 00, 06, 12, 18Z ones) for the app's chart
     native: [[1, 48]]          # [step_h, to_h]: hourly to 48 h (18 h on off-synoptic runs; Open-Meteo stops there)
   gfs:
     cycles: ["00", "06", "12", "18"]
@@ -36,6 +37,26 @@ models:
     meta_url: https://ensemble-api.open-meteo.com/data/cmc_gem_geps/static/meta.json
     url: https://ensemble-api.open-meteo.com/v1/ensemble
     native: [[3, 192]]
+  hrrr_hours:                  # HRRR's next two days hour by hour for the app's chart (bb.pictures), from NOAA's own files: Open-Meteo refuses
+    via: noaa_hours
+    cycles: ["00", "06", "12", "18"]     # the runs that reach 48 h; the others stop at 18
+    to_h: 48
+    back_h: 12                 # look this far back for the newest whole run
+    snow_ratio: 10             # snow depth from the snow's own water, as in the other models' hours
+    fields:                    # idx variable, level, one-hour total or a value at the hour
+      t_k: [TMP, "2 m above ground", instant]
+      gust_ms: [GUST, "surface", instant]
+      cloud_pct: [TCDC, "entire atmosphere", instant]
+      water_mm: [APCP, "surface", hour_acc]
+      snow_water_mm: [WEASD, "surface", hour_acc]
+  gefs_om:                     # Open-Meteo's copy of the American ensemble, for the app's pictures only (bb.pictures);
+    cycles: ["00", "06", "12", "18"]   # the screen's own GEFS numbers come from NOAA's files (bb.tripgefs)
+    expect_h: 9.0
+    via: open_meteo_ens
+    om_model: ncep_gefs025
+    meta_url: https://ensemble-api.open-meteo.com/data/ncep_gefs025/static/meta.json
+    url: https://ensemble-api.open-meteo.com/v1/ensemble
+    native: [[3, 240]]
   rrfs:
     cycles: ["00", "06", "12", "18"]
     expect_h: 5.5

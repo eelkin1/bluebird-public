@@ -87,10 +87,11 @@ def _relabel(text: str, seat: str) -> str:
     return text
 
 
-def walk(root: Path, sc: Scenario, run: str) -> tuple[str, str | None, str | None]:
+def walk(root: Path, sc: Scenario, run: str, die_after: int | None = None) -> tuple[str, str | None, str | None]:
     """Play the model's part against the driver (bb.desk next), exactly as the live run step does:
     spawn = hand back the recorded memos through the real memo hook; resume = round-two memos;
     decide = take the defaults; write = fill the skeleton's slots; write_cards = written; push = sent.
+    `die_after`: the session vanishes after that many instructions, mid-step and without a word.
     Returns (outcome, last step, detail)."""
     from bb import case as bbcase, desknext
     cid = sc.case
@@ -135,7 +136,9 @@ def walk(root: Path, sc: Scenario, run: str) -> tuple[str, str | None, str | Non
 
     kw: dict = {}
     ins = desknext.next_instruction(cid, run, now=now, no_commit=True, offline=True, inputs_ready=True)
-    for _ in range(40):
+    for n in range(40):
+        if die_after is not None and n >= die_after:
+            return "died", ins["do"], None
         log.append(f"driver: {ins['do']}")
         kw = {}
         d = ins["do"]

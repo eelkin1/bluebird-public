@@ -280,6 +280,8 @@ def test_card_write_failure_fails_with_push(stage):
     nxt()
     nxt()
     ins = nxt(cards="failed")
+    assert ins["do"] == "write_cards" and "--only briefings" in ins["say"]       # once more, its own card alone
+    ins = nxt(cards="failed")
     assert ins["do"] == "push" and "The forecasters didn't finish. Models only: Raleigh-Durham" in ins["message"]
     fin = nxt(pushed="sent")
     assert "card: failed" in fin["closing"] and "push: failure sent" in fin["closing"]

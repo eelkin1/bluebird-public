@@ -72,6 +72,12 @@ def case_events(cases: Path) -> dict[str, dict]:
     return out
 
 
+def _inland() -> set[str]:
+    """Stations scored beside the screen's own (watch.blend_score.extra). No climatology and a snowier place: pooled with the
+    others they would blank the skill figure and move the error, so they are a family of their own."""
+    return {x["id"] for x in config.load("tripwires")["watch"]["blend_score"].get("extra") or []}
+
+
 def frame_event(key: str, frame: dict) -> dict | None:
     if frame["type"] == "event":
         ev = frame["event"]
@@ -80,7 +86,7 @@ def frame_event(key: str, frame: dict) -> dict | None:
                 "family": key.split(":")[0]}
     if frame["type"] == "screen_day":
         return {"start": _local_midnight(frame["date"]), "sig": key, "block": f"{frame['place']}:{frame['date']}",
-                "family": key.split(":")[0], "place": frame["place"], "group": frame["group"], "date": frame["date"]}
+                "family": "watch_inland" if frame["place"] in _inland() else key.split(":")[0], "place": frame["place"], "group": frame["group"], "date": frame["date"]}
     if frame["type"] == "screen_span":
         return {"start": _local_midnight(frame["first"]), "sig": key, "block": key, "family": "card",
                 "place": frame["place"], "group": frame["group"], "date": frame["first"]}
@@ -133,7 +139,7 @@ def items(lines: list[dict], cases: Path) -> tuple[list[dict], list[dict]]:
             preds.setdefault((ln["event"], ln["issuer"]), []).append(ln)
 
     asked_h = float((config.load("outcomes").get("scoring") or {}).get("asked_max_h", 12))
-    binary, quant, seen = [], [], set()
+    best: dict[tuple[str, str, str], tuple] = {}
     for (ev, issuer), ps in sorted(preds.items()):
         m, o = meta.get(ev), out[ev]
         if m is None:
@@ -144,9 +150,12 @@ def items(lines: list[dict], cases: Path) -> tuple[list[dict], list[dict]]:
             if p is not None:
                 picks.append((ASKED, p))
         for cp, p in picks:
-            if p is None or (m["sig"], issuer, cp) in seen:
+            if p is None:
                 continue
-            seen.add((m["sig"], issuer, cp))
+            key, was = (m["sig"], issuer, cp), best.get((m["sig"], issuer, cp))
+            at = _t(p["made_utc"])
+            if was is not None and (at >= was[0] if cp == ASKED else at <= was[0]):
+                continue
             row = {"issuer": issuer, "checkpoint": cp, "family": m["family"], "event": ev, "sig": m["sig"],
                    "block": m["block"], "made_utc": p["made_utc"], "place": m.get("place"),
                    "lead_h": round((m["start"] - _t(p["made_utc"])).total_seconds() / 3600, 1),
@@ -154,9 +163,10 @@ def items(lines: list[dict], cases: Path) -> tuple[list[dict], list[dict]]:
                    "group": m.get("group"), "date": m.get("date") or m["start"].astimezone(ZoneInfo(TZ)).date().isoformat()}
             if "quantiles" in p:
                 if o.get("value") is not None:
-                    quant.append({**row, "q": {k: float(v) for k, v in p["quantiles"].items()}, "value": o["value"]})
+                    best[key] = (at, "quant", {**row, "q": {k: float(v) for k, v in p["quantiles"].items()}, "value": o["value"]})
             elif o.get("hit") is not None and p.get("p_raw") is not None:
-                binary.append({**row, "p": float(p["p_raw"]), "y": 1.0 if o["hit"] else 0.0, "near": o.get("near", False)})
+                best[key] = (at, "binary", {**row, "p": float(p["p_raw"]), "y": 1.0 if o["hit"] else 0.0, "near": o.get("near", False)})
+    binary, quant = ([r for _, kind, r in best.values() if kind == k] for k in ("binary", "quant"))
     binary += paired_with_desk(binary, preds)
     binary += kville_items(lines)
     return binary, quant

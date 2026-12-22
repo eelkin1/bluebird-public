@@ -53,10 +53,12 @@ def verdict(root: Path | None = None) -> dict:
     rf = _ratings(root)
     bar = rf["bar"]
     cases_cfg = config.load("cases")
+    from bb import ledger
+    tapped_ = ledger.votes(ledger.read(root / "ledger"))
     rows = []
     for r in rf.get("ratings") or []:
         d = describe(r["case"], root, cases_cfg, bar)
-        rows.append(d | {"standin": r.get("standin"), "helpful": r.get("helpful")})
+        rows.append(d | {"standin": r.get("standin"), "helpful": r["helpful"] if r.get("helpful") is not None else tapped_.get(r["case"])})
     rated = sorted([r for r in rows if r["standin"] is not None], key=lambda r: r["asked_utc"])
     last = rated[-bar["last"]:]
     out = {"schema": "quality.v1", "rated": len(rated), "last": last, "why": []}
@@ -72,7 +74,7 @@ def verdict(root: Path | None = None) -> dict:
     if tapped and ok < min(bar["need"], len(tapped)):
         out["why"].append(f"Owner helpful on {ok} of {len(tapped)} he tapped")
     if not tapped:
-        out["note"] = "no tap from Owner on these yet (his useful / not tap ships with plan P1); stand-in only"
+        out["note"] = "no tap from Owner on these yet (the useful / not tap under each briefing is optional); stand-in only"
     mix = []
     if not any(r["where_he_is_or_boston"] for r in last):
         mix.append("none about Boston or where Owner was")

@@ -1,14 +1,14 @@
 const TABS = ["dashboard", "briefings", "kville", "plans", "scorecard"];
 const VIEWS = {};          // name -> () => Node   (each tab file registers its views)
-const SUB_TAB = { column: "dashboard", knows: "dashboard", data: "dashboard", team: "briefings", briefing: "briefings", room: "briefings" };
+const SUB_TAB = { column: "dashboard", hours: "dashboard", knows: "dashboard", team: "briefings", briefing: "briefings", room: "briefings" };
 const OLD_TALK = ["chat", "argue", "cross", "conference"];
 
 function parseHash(hash) {
   const raw = String(hash || "").replace(/^#/, "").toLowerCase();
   if (TABS.includes(raw)) return { tab: raw, sub: null, arg: null };
-  if (raw === "knows" || raw === "data") return { tab: "dashboard", sub: raw, arg: null };
+  if (raw === "knows") return { tab: "dashboard", sub: raw, arg: null };
   if (raw === "team") return { tab: "dashboard", sub: "team", arg: "" };
-  const m = /^(briefing|room|chat|argue|cross|conference|team|column)-(.+)$/.exec(raw);
+  const m = /^(briefing|room|chat|argue|cross|conference|team|column|hours)-(.+)$/.exec(raw);
   if (m && /^[a-z0-9-]+$/.test(m[2])) {
     const arg = m[2].replace(/^-/, "").replace(/^.*--/, "");
     if (OLD_TALK.includes(m[1])) return { tab: "briefings", sub: "team", arg };
@@ -16,7 +16,12 @@ function parseHash(hash) {
   }
   return { tab: store.get("tab") && TABS.includes(store.get("tab")) ? store.get("tab") : "dashboard", sub: null, arg: null };
 }
-function hashOf(r) { return r.sub ? (r.sub === "knows" || r.sub === "data" || (r.sub === "team" && !r.arg) ? r.sub : r.sub + "-" + r.arg) : r.tab; }
+/** The route in the address bar. The model-data screen is part of the Status page (step 4 Q4): an old #data link opens that. */
+function readHash() {
+  if (/^#data$/i.test(location.hash)) { state.openStatus = true; history.replaceState(null, "", "#dashboard"); }
+  return parseHash(location.hash);
+}
+function hashOf(r) { return r.sub ? (r.sub === "knows" || (r.sub === "team" && !r.arg) ? r.sub : r.sub + "-" + r.arg) : r.tab; }
 function go(name) {
   const h2 = "#" + name;
   if (location.hash !== h2) location.hash = h2; else route();
@@ -27,7 +32,7 @@ let pendingRender = false;
 function route() {
   const prev = hashOf(state.route);
   scrollByView.set(prev, window.scrollY);
-  state.route = parseHash(location.hash);
+  state.route = readHash();
   if (typeof columnLeave === "function") columnLeave(state.route);
   if (!state.route.sub) store.set("tab", state.route.tab);
   render(true);
@@ -43,6 +48,7 @@ function render(navigated) {
   applySky();
   const r = state.route, name = r.sub || r.tab;
   if (navigated && ["briefing", "room", "team"].includes(r.sub) && typeof seeAnswersFor === "function") seeAnswersFor(r.arg);
+  if (navigated) seeRoute();
   let node;
   try {
     node = !state.ready && !state.error && name !== "knows" ? loadingView() : (VIEWS[name] || VIEWS.missing)(r.arg);
@@ -53,7 +59,7 @@ function render(navigated) {
   }
   const off = offlineNote();
   if (off) node.prepend(off);
-  const ws = typeof workStrip === "function" && !["team", "briefings", "dashboard"].includes(name) ? workStrip() : null;   // step 3 C1-9 (those three list open requests themselves)
+  const ws = typeof workStrip === "function" && !["team", "briefings", "dashboard", "hours"].includes(name) ? workStrip() : null;   // step 3 C1-9 (those three list open requests themselves)
   if (ws) { const m = node.querySelector(":scope > .masthead"); if (m) m.after(ws); else node.prepend(ws); }
   const pv = name === "dashboard" ? previewNote() : null;
   if (pv) node.prepend(pv);
@@ -70,6 +76,7 @@ function render(navigated) {
     if (t.dataset.tab === r.tab) t.setAttribute("aria-current", "page"); else t.removeAttribute("aria-current");
   }
   renderChrome();
+  if (state.openStatus && state.ready) { state.openStatus = false; openStatus(); }
   if (typeof kvTabShown === "function") kvTabShown();
   document.documentElement.setAttribute("data-drawn", "1");   // app/src/guard.js: this render finished (4.1 layer 1)
 }
@@ -95,40 +102,12 @@ function renderChrome() {
   if (typeof renderRail === "function") renderRail();
 }
 
-/** The desk pill: ops/health/now's own words, green / amber / red. Tapping it opens the health sheet. */
-function deskPill() {
-  const p = payload("ops/health/now"), c = card("ops/health/now");
-  let text = str(p.pill) || "Desk", st = "none";
-  if (c) {
-    const bad = arr(p.items).filter((i) => !i.ok).length;
-    st = p.ok ? "green" : bad >= 2 ? "red" : "amber";
-    if (isStale(c)) { st = "amber"; text = text + " · old"; }
-  }
-  const b = h("button.pill", { type: "button", "aria-haspopup": "dialog", "data-state": st, "aria-label": "Desk status: " + text,
-    onclick: () => openHealth() }, h("span.dot"), h("span.t", text));
-  return b;
-}
-function openHealth() {
-  const p = payload("ops/health/now"), c = card("ops/health/now");
-  const list = h("div.stack");
-  if (!c) list.append(h("p.muted", "The desk hasn't posted its health check yet. It runs every hour."));
-  for (const i of arr(p.items)) {
-    list.append(h("div.row", { style: { alignItems: "flex-start" } },
-      h("span.dot-l", { "data-ok": i.ok ? "1" : "0" }),
-      h("div", h("div", { style: { fontWeight: 500 } }, str(i.title)), str(i.detail) ? h("div.small", str(i.detail)) : null)));
-  }
-  const rel = payload("ops/reliability/week");
-  if (str(rel.line)) list.append(h("p.small", str(rel.line)));
-  if (c) list.append(h("p.small", "Checked " + when(c.issued_utc, here().tz) + (isStale(c) ? " · this check is old" : "")));
-  openSheet("Desk status", list);
-}
-
 VIEWS.missing = () => h("div", masthead(), h("p.empty", "Nothing here. ", h("a", { href: "#dashboard" }, "Back to the Dashboard")));
 
 /** The page title follows the screen (screen readers announce it; the tab shows it on desktop). */
 function viewTitle(r) {
-  const names = { dashboard: "Dashboard", briefings: "Briefings", kville: "K-ville", plans: "Plans", scorecard: "Scorecard", knows: "What Bluebird knows", data: "Data status",
-    briefing: "Briefing", room: "Desk room", team: "Ask Bluebird" };
+  const names = { dashboard: "Dashboard", briefings: "Briefings", kville: "K-ville", plans: "Plans", scorecard: "Scorecard", knows: "What Bluebird knows",
+    briefing: "Briefing", room: "Desk room", team: "Ask Bluebird", hours: "Hour by hour" };
   return names[r.sub || r.tab] || "Bluebird";
 }
 

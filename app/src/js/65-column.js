@@ -19,7 +19,7 @@ function columnLink(where, label) {
   const c = columnFor(where);
   if (!c) return null;
   return h("a.card.tone.tone-blue.column-link", { href: "#column-" + c.p.key },
-    h("div.eyebrow", "The sky in 3D"), h("div", label || ("See what's falling over " + str(obj(c.p.place).name) + ", from the ground to about 36,000 ft ›")));
+    h("div.eyebrow", "The sky in 3D"), h("div", label || ("See what's falling over " + str(obj(c.p.place).name) + ", from the ground to about 39,000 ft ›")));
 }
 
 async function sha256Hex(text) {
@@ -74,6 +74,17 @@ function openHour(scene, p) {
   if (t(F[F.length - 1]) < now) { const i = F.findIndex(wet); return i >= 0 ? i : 0; }
   return 0;
 }
+
+function columnTick() {
+  const S = colState.scene, api = colState.handle && colState.handle.api;
+  if (!S || !api || api.touched || document.hidden) return;
+  const t = arr(S.frames).map((f) => Date.parse(str(f.valid_utc).replace(/Z$/, ":00Z")));
+  const hour = Math.floor(Date.now() / 3600000) * 3600000;
+  if (!(t[api.hour] < hour) || !(t[t.length - 1] >= hour)) return;       // still current or ahead; or the scene has run out
+  api.show(t.findIndex((x) => x >= hour));
+}
+setInterval(columnTick, 30000);
+document.addEventListener("visibilitychange", columnTick);
 
 function columnLeave(route) {
   if (route && route.sub === "column" && route.arg === colState.key) return;
@@ -158,7 +169,7 @@ function columnMast(F, flipSnd, flipName, pins) {
   const z0 = prof[0].z_m;
   const air = prof.map((r) => ({ z: r.z_m - z0, f: kToF(r.t_k) }));
   const other = arr(flipSnd && flipSnd.profile).map((r) => ({ z: r.z_agl_m, f: kToF(r.t_k) }));
-  const cl = arr(why.cloud_layers), top = cl.length ? cl[cl.length - 1].top_m : 0;
+  const cl = arr(why.cloud_layers), thin = arr(why.thin_layers), top = Math.max(0, ...cl.concat(thin).map((c) => c.top_m));
   const zmax = Math.min(12000, Math.max(4000, top + 1500));
   const inView = air.concat(other).filter((p) => p.z <= zmax).map((p) => p.f).concat([32]);
   const fmin = Math.floor((Math.min(...inView) - 4) / 10) * 10, fmax = Math.ceil((Math.max(...inView) + 4) / 10) * 10;
@@ -166,6 +177,7 @@ function columnMast(F, flipSnd, flipName, pins) {
   const x = (f) => L + (f - fmin) / (fmax - fmin) * (W - L - R), y = (z) => H - B - z / zmax * (H - T - B);
   const g = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, class: "col-mast", role: "img",
     "aria-label": "Temperature by height over the spot, with the cloud and the freezing line" });
+  for (const c of thin) g.append(svgEl("rect", { x: L, width: W - L - R, y: y(Math.min(zmax, c.top_m)), height: Math.max(2, y(c.base_m) - y(Math.min(zmax, c.top_m))), class: "m-thin" }));
   for (const c of cl) g.append(svgEl("rect", { x: L, width: W - L - R, y: y(Math.min(zmax, c.top_m)), height: Math.max(2, y(c.base_m) - y(Math.min(zmax, c.top_m))), class: "m-cloud" }));
   const wn = obj(obj(col.diagnosis).warm_nose);
   if (isNum(wn.base_m)) g.append(svgEl("rect", { x: L, width: W - L - R, y: y(Math.min(zmax, wn.top_m)), height: Math.max(2, y(wn.base_m) - y(Math.min(zmax, wn.top_m))), class: "m-warm" }));
@@ -174,7 +186,8 @@ function columnMast(F, flipSnd, flipName, pins) {
     g.append(svgEl("line", { x1: L, x2: W - R, y1: y(ft / COL_FT), y2: y(ft / COL_FT), class: "m-grid" }));
     g.append(svgEl("text", { x: L - 6, y: y(ft / COL_FT) + 4, "text-anchor": "end", class: "m-tick" }, ft === 0 ? "ground" : (ft / 1000) + "k ft"));
   }
-  for (let f = fmin; f <= fmax; f += 10) g.append(svgEl("text", { x: x(f), y: H - 10, "text-anchor": "middle", class: "m-tick" }, f + "°"));
+  const stepF = fmax - fmin > 70 ? 20 : 10;
+  for (let f = Math.ceil(fmin / stepF) * stepF; f <= fmax; f += stepF) g.append(svgEl("text", { x: x(f), y: H - 10, "text-anchor": "middle", class: "m-tick" }, f + "°"));
   if (32 >= fmin && 32 <= fmax) {
     g.append(svgEl("line", { x1: x(32), x2: x(32), y1: T, y2: H - B, class: "m-zero" }));
     g.append(svgEl("text", { x: x(32) + 4, y: T + 10, class: "m-tick m-zero-t" }, "32°F"));
@@ -189,7 +202,7 @@ function columnMast(F, flipSnd, flipName, pins) {
     g.append(svgEl("text", { x: W - R - 8, y: y(mid) + 4, "text-anchor": "middle", class: "m-pin-t" }, String(i + 1)));
   });
   const key = h("p.small.dim.col-key", h("span.k-air", "HRRR over the spot"), other.length ? h("span.k-other", flipName) : null,
-    cl.length ? h("span.k-cloud", "cloud") : null, isNum(wn.base_m) ? h("span.k-warm", "warm layer") : null, "True height, not ×5.");
+    cl.length ? h("span.k-cloud", "cloud") : null, thin.length ? h("span.k-thin", "thin cloud") : null, isNum(wn.base_m) ? h("span.k-warm", "warm layer") : null, "True height, not ×5.");
   return [g, key];
 }
 

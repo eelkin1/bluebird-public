@@ -11,6 +11,9 @@ declines it, tell him in one line to switch the session's mode menu away from Pl
 1. Run `date -u +i%Y%m%dT%H%M%SZ`; its output is RUN (reuse the session's RUN if you already have one).
 2. Run `uv run --frozen python -m bb.plans list` to see current plans (an id, then the plan in words), and
    `uv run --frozen python -m bb.plans chat aliases` for places he has named before.
+   A line marked "found, waiting for his yes" is a plan Bluebird found and he hasn't answered about. If that is what he
+   means ("yes, add the movie", "no, skip it"), his words are the yes or no. Run `uv run --frozen python -m bb.plans
+   answer --run RUN --id ID --say yes` (or `no`), then the commit in step 7, and reply with its `words`. Nothing more to confirm.
 3. If the place or the time is unclear and no alias or current plan settles it, ask him one short question
    and stop ("Which Springfield: Illinois?"). Ask once; his answer goes in `remember` below so you
    never ask again.
@@ -19,7 +22,8 @@ declines it, tell him in one line to switch the session's mode menu away from Pl
 ```json
 {"action": "add | change | remove",
  "id": "the plan id from step 2 (change and remove only)",
- "plan": {"type": "flight|train|kville_night|outdoor_event|drive|trip",
+ "plan": {"type": "flight|train|kville_night|outdoor_event|outing|drive|trip",
+          "what": "movie|dinner|lunch|show|concert|game|museum|party|class|hike|race|wedding|appointment (outing and outdoor_event only, optional)",
           "start_local": "YYYY-MM-DDTHH:MM", "end_local": "YYYY-MM-DDTHH:MM", "tz": "IANA zone",
           "place": {"code": "krdu|kbos|khya|kewr|kville"} or {"name": "Town", "lat": 0.0, "lon": 0.0},
           "to": {"...same shape, for a trip, drive, flight or train with a destination..."},
@@ -27,7 +31,8 @@ declines it, tell him in one line to switch the session's mode menu away from Pl
  "remember": [{"words": "the lake", "place": {"name": "Example Lake", "lat": 40.0, "lon": -83.0}}]}
 ```
 
-   A trip is a stay somewhere (it moves where Bluebird thinks he is); a drive, flight or train is the
+   A trip is a stay somewhere (it moves where Bluebird thinks he is); an outing is there and back the same day (a
+   movie, a dinner); a drive, flight or train is the
    journey. A whole day with no times given: 07:00 to 21:00 local. A place is a town or the nearest
    airport's town, never a street address.
 5. Run `uv run --frozen python -m bb.plans chat propose out/plan-RUN.json --run RUN`. If `ok` is false,

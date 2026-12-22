@@ -2,19 +2,6 @@ const GROUP_WORD = { snow: "1 in+ snow", snow_major: "4 in+ snow", ice_hi: "ice"
 const gword = (g) => GROUP_WORD[g] || String(g).replace(/_/g, " ");
 
 function svgEl(tag, attrs) { const n = document.createElementNS(SVGNS, tag); for (const [k, v] of Object.entries(attrs || {})) n.setAttribute(k, String(v)); return n; }
-/** A small trend line of 0-1 values over time, drawn at a fixed size; the last point marked. */
-function spark(points, tone) {
-  const pts = arr(points).filter((p) => isNum(p.value) && isFinite(Date.parse(p.at_utc)));
-  if (pts.length < 2) return null;
-  const W = 120, H = 32, t0 = Date.parse(pts[0].at_utc), t1 = Date.parse(pts[pts.length - 1].at_utc) || t0 + 1;
-  const max = Math.max(0.05, ...pts.map((p) => p.value));
-  const xy = pts.map((p) => [4 + (W - 8) * (Date.parse(p.at_utc) - t0) / Math.max(1, t1 - t0), H - 4 - (H - 8) * p.value / max]);
-  const s = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, width: W, height: H, class: "spark", "aria-hidden": "true" });
-  s.append(svgEl("path", { d: "M" + xy.map((q) => q[0].toFixed(1) + " " + q[1].toFixed(1)).join(" L"), fill: "none", stroke: `var(--${tone || "blue"})`, "stroke-width": 1.8, "stroke-linecap": "round", "stroke-linejoin": "round" }));
-  const last = xy[xy.length - 1];
-  s.append(svgEl("circle", { cx: last[0], cy: last[1], r: 3, fill: `var(--${tone || "blue"})` }));
-  return s;
-}
 function wantLine(want) {
   if (!want) return null;
   const w = str(want.what);
@@ -137,50 +124,142 @@ function briefingForPlan(plan) {
 function openPlanMenu(plan) {
   const t = planTitle(plan), b = briefingForPlan(plan);
   openSheet(t, h("div.menu-list",
-    menuRow("Change", "Dates, place or what you want: type it in the conversation", () => {
+    menuRow("Change the time", "Shows on the card at once, with Undo", () => openPlanTime(plan)),
+    menuRow("Change something else", "The place, or what you want: type it in the conversation", () => {
       closeSheet(); go("team"); setTimeout(() => { const i = $("ask-input"); i.value = "Change my plan " + t + ": "; i.focus(); }, 60); }),
-    menuRow("Remove", "Bluebird stops watching it; Undo comes back with the change", () => {
-      closeSheet(); sendRequest({ text: "Drop this plan: " + t + " (plan " + str(plan.id) + ")", mode: "known", sentText: "Removing " + t + ". Undo shows here when it's done." }); }),
+    menuRow("Remove", "Gone at once, with Undo", () => { closeSheet(); removePlan(str(plan.id), str(plan.title) || t); }),
     menuRow("Ask about this trip", "Opens the conversation" + (b && model.room(b.id) ? " about its latest briefing" : ""), () => {
       closeSheet(); openTeam(b && model.room(b.id) ? b.id : "", ""); setTimeout(() => { const i = $("ask-input"); if (!b || !model.room(b.id)) i.value = "About my plan " + t + ": "; i.focus(); }, 60); }),
     b ? menuRow("Open the latest briefing", dayLabel(b.issued, model.where().tz), null, "#briefing-" + b.id) : null));
 }
+/** The National Weather Service forecast for the plan's own hours (bb.planhours), one line for each end of it. */
+function hoursLines(plan) {
+  return arr(plan.hours).filter((x) => x && isNum(x.low_k) && isNum(x.high_k)).map((x) => {
+    const f = (k) => Math.round(cToF(k - 273.15)), lo = f(x.low_k), hi = f(x.high_k);
+    const bits = [lo === hi ? hi + "°F" : lo + " to " + hi + "°F", str(x.words).toLowerCase(), isNum(x.pop) ? pct(x.pop) + "% chance of rain or snow" : "",
+      isNum(x.wind_ms) ? "wind up to " + Math.round(x.wind_ms * 2.23694) + " mph" : ""].filter(Boolean);
+    return h("p.plan-hours", plan.type === "flight" ? h("b", plainPlaces(str(x.at)) + ", around " + clock(new Date((Date.parse(x.start_utc) + Date.parse(x.end_utc)) / 2).toISOString(), ET) + " ET: ") : h("b", "While you're there: "), bits.join(", ") + ".");
+  });
+}
+/** The town's own forecast over the plan (`now/<spot>/local`, bb.localcast): a line a day, never a nearby airport's. */
+function townForecast(plan) {
+  const c = BluebirdAssist.localFor(plan.spot, allCards());
+  if (!c) return null;
+  const p = c.payload, end = Date.parse(plan.end), start = Date.parse(plan.start), days = new Map();
+  for (const x of arr(p.periods)) {
+    if (!x.start_utc || Date.parse(x.end_utc) <= Math.max(start, Date.now()) || Date.parse(x.start_utc) >= end) continue;
+    const k = ymdOf(x.start_utc, ET), d = days.get(k) || { bits: [] };         // a night belongs to the day it starts on
+    if (k < ymdOf(plan.start, ET)) continue;
+    const f = isNum(x.high_k) ? x.high_k : x.low_k;
+    if (isNum(f)) d.bits.push((isNum(x.high_k) ? "high " : "low ") + Math.round(cToF(f - 273.15)) + "°");
+    if (!d.words || isNum(x.high_k)) d.words = str(x.short);
+    const n = parseInt(x.chance, 10);
+    if (n >= 15 && !(n <= d.p)) d.p = n;
+    days.set(k, d);
+  }
+  if (!days.size) return null;
+  return h("div.town-fc", h("p.small", h("b", "The forecast for " + str(p.name))),
+    ...[...days].map(([k, d]) => h("p.plan-hours", h("b", dateLabel(k) + ": "), [d.words, d.bits.join(", "), d.p ? d.p + "% chance of rain or snow" : ""].filter(Boolean).join(", ") + ".")),
+    ...arr(p.alerts).map((a) => h("p.plan-hours", h("b", "In effect: "), str(a.event) + ".")),
+    h("p.small", str(p.source) + ", updated " + shortWhen(p.forecast_utc, ET) + " ET"));
+}
+function answerAsk(a, yes) {
+  const send = (words) => sendRequest({ text: words + ": " + str(a.title) + " (plan " + a.plan_id + ")", mode: "known", quiet: true });
+  send(yes ? "Yes, add this plan" : "No, skip this plan");
+  if (BB_PREVIEW) return;
+  toast(yes ? "Added to your plans." : "Left out. Bluebird won't ask about it again.", { label: "Undo", run: () => send("Ask me again about this plan") }, "ok");
+}
+function askCard(a) {
+  return h("article.card.plan.ask-plan", { "data-ask": a.plan_id },
+    h("p.small", "Found in " + (str(a.found_in) || "your calendar") + ". Not in your plans yet."),
+    h("h2.title-m", str(a.title)),
+    h("div.ask-row", h("button.btn.primary.small-btn", { type: "button", "aria-label": "Yes, add " + str(a.title), onclick: () => answerAsk(a, true) }, "Yes, add it"),
+      h("button.btn.small-btn", { type: "button", "aria-label": "No, skip " + str(a.title), onclick: () => answerAsk(a, false) }, "No")));
+}
+function askList(asks) {
+  return h("div.stack.asks", h("div.eyebrow.amber", asks.length === 1 ? "Do you want this in your plans?" : "Do you want these in your plans?"), ...asks.map(askCard));
+}
+const sendPlan = (words, id, title, tail) => sendRequest({ text: words + ": " + title + " (plan " + id + ")" + (tail || ""), mode: "known", quiet: true });
+function removePlan(id, title) {
+  sendPlan("Remove this plan", id, title);
+  if (BB_PREVIEW) return;
+  toast("Removed from your plans.", { label: "Undo", run: () => { sendPlan("Put this plan back", id, title); toast("Back in your plans.", null, "ok"); } }, "ok");
+}
+/** Eastern clock time in a datetime-local box <-> UTC. "" when that time doesn't exist (the hour skipped in March). */
+const etBox = (utc) => { const y = ymdOf(utc, ET); return y ? y + "T" + zoned(utc, ET, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }) : ""; };
+function etToUtc(box) {
+  const t = Date.parse(box + ":00Z");
+  for (const off of [4, 5]) { const u = isFinite(t) ? iso(new Date(t + off * 3600e3)) : ""; if (u && etBox(u) === box) return u; }
+  return "";
+}
+function openPlanTime(plan) {
+  const box = (label, v) => h("input", { type: "datetime-local", "aria-label": label, value: etBox(v) });
+  const a = box("Starts", plan.start), b = box("Ends", plan.end), err = h("p.req-err", { role: "alert" });
+  openSheet(planTitle(plan), h("form.stack.plan-time", { onsubmit: (ev) => {
+    ev.preventDefault();
+    const s = etToUtc(a.value.slice(0, 16)), e = etToUtc(b.value.slice(0, 16));
+    const bad = !s || !e ? "Pick a start and an end." : e <= s ? "The end is before the start." : Date.parse(e) < nowDate().getTime() ? "Those times are already past."
+      : Date.parse(e) - Date.parse(s) > 30 * 864e5 ? "A plan is 30 days at most." : "";
+    if (bad) { err.textContent = bad; return; }
+    closeSheet();
+    if (s === plan.start && e === plan.end) return;
+    const id = str(plan.id), title = str(plan.title);
+    sendPlan("Change the time of this plan", id, title, " to " + s + "/" + e);
+    if (BB_PREVIEW) return;
+    toast("Changed.", { label: "Undo", run: () => sendPlan("Change the time of this plan", id, title, " to " + plan.start + "/" + plan.end) }, "ok");
+  } }, h("label", h("span.small", "Starts (Eastern time)"), a), h("label", h("span.small", "Ends (Eastern time)"), b), err,
+    h("button.btn.primary", { type: "submit" }, "Save")));
+}
 function planCard(plan) {
-  const tone = planTone(plan), kind = plan.type === "flight" ? "Flight" : plan.type === "trip" ? "Trip" : cap(str(plan.type) || "Plan");
+  const tone = planTone(plan), kind = plan.type === "flight" ? "Flight" : plan.type === "trip" ? "Trip" : cap(str(plan.type).replace(/_/g, " ") || "Plan");
   const f = plan.type === "flight" ? flightParts(plan) : null;
   const c = h("article.card.plan", { "data-focus": plan.id },
     h("div.between", h("span.small", [kind, f && f.flight, planWhen(plan)].filter(Boolean).join(" · ")),
       str(plan.status_line) ? h("span.tag.tone-" + tone, plan.status_line) : null),
     h("div.between.plan-top", h("h2.title-l.plan-t", planTitle(plan)),
-      h("button.icon-btn.plan-menu", { type: "button", "aria-label": "Plan menu: " + planTitle(plan), onclick: (ev) => { ev.preventDefault(); openPlanMenu(plan); } }, icon("dots", 22))));
-  const sub = [plan.type === "trip" ? str(plan.title).replace(/^Trip:\s*/, "").split(",").slice(0, 2).join(",") : "", wantLine(plan.want)].filter(Boolean);
+      /^p-/.test(plan.id) ? null : h("button.icon-btn.plan-menu", { type: "button", "aria-label": "Plan menu: " + planTitle(plan), onclick: (ev) => { ev.preventDefault(); openPlanMenu(plan); } }, icon("dots", 22))));
+  const own = plan.type === "trip" || f;
+  const sub = (own ? [plan.type === "trip" ? str(plan.title).replace(/^Trip:\s*/, "").split(",").slice(0, 2).join(",") : "", wantLine(plan.want)]
+    : [(/\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d.*$/.exec(str(plan.title)) || [""])[0]]).filter(Boolean);
   if (sub.length) c.append(h("p.small.plan-sub", sub.join(" · ")));
   if (f) {
     c.append(h("div.route",
       h("div", h("div.small", "Departs " + dateLabel(ymdOf(plan.start, ET))), f.fromCode ? h("div.code", f.fromCode) : h("div.code.word", f.from || "—"), h("div.small", f.fromCode ? f.from : "")),
       h("div.route-line", h("span.dash"), icon("plane", 18), h("span.dash")),
       h("div.r", h("div.small", "Lands " + clock(plan.end, ET) + " ET"), h("div.code", f.toCode || "—"), h("div.small", f.to))));
+    c.append(...hoursLines(plan));
     if (plan.meter) c.append(meterBar(plan.meter));
     const dg = dayGroups(plan);
     if (dg) c.append(dg);
+  } else if (!own) {
+    c.append(...hoursLines(plan));
+    if (plan.meter) c.append(meterBar(plan.meter));
+    const dg = dayGroups(plan);
+    if (dg) c.append(dg);
+    if (dg && str(plan.measured_at)) c.append(h("p.small", "These chances are for " + plainPlaces(plan.measured_at) + ", the nearest station Bluebird checks."));
   } else if (arr(plan.days).length) {
     const one = oneAnswer(plan.answer);
     if (one) c.append(one);
     c.append(dayBars(plan, { big: true }));
     const dots = twentyDots(plan.dots);
-    if (dots) c.append(dots);
+    if (dots) c.append(...[dots, splitDots(plan)].filter(Boolean));
     const band = startBand(plan.band);
     if (band) c.append(band);
     const chg = changedSince(plan.changed, plan.dots && plan.dots.line_m);
     if (chg) c.append(chg);
     if (arr(plan.days).some((d) => Object.values(d).some((x) => x && x.untested))) c.append(h("p.small", "Untested here: the snow line hasn't been checked against this place's history yet."));
   }
-  const sp = plan.series ? spark(plan.series.points, tone === "rust" ? "rust" : "blue") : null;
-  if (sp) c.append(h("div.trend", sp, h("span.small", "Last 7 days: " + str(plan.series.what))));
+  const fc = plan.type === "trip" && !plan.ended ? townForecast(plan) : null;
+  if (fc) c.append(fc);
+  const sr = obj(plan.series), ln = plan.card && str(sr.what) !== "share of line" ? chanceLine(arr(sr.points).map((p) => [p.at_utc, p.value ?? null]), plan.card.issued_utc, ET, seriesWords(plan)) : null;
+  if (ln) c.append(ln);
+  const reach = model.hours(str(plan.chart)), hl = reach && Date.parse(plan.start) < Date.parse(reach.steps[reach.steps.length - 1][0]) ? hoursLink(reach.place) : null;
+  if (hl) c.append(hl);
   if (plan.v === 1 && str(plan.status_line)) c.append(h("p", plan.status_line));
   const col = columnLink({ case: str(plan.case) || str(plan.id), place: str(plan.place) });   // V1: the Column for this plan
   if (col) c.append(col);
-  c.append(h("p.small", freshness(plan.card) + (plan.stale ? "" : "")));
+  if (arr(plan.hours).length) c.append(h("p.small", "Hour-by-hour forecast from the National Weather Service."));
+  if (plan.card && !plan.updating) c.append(h("p.small", freshness(plan.card)));
   return c;
 }
 function pastCard(plan) {
@@ -198,7 +277,7 @@ function pastCard(plan) {
   if (rc && arr(rc.lines).length) {
     const box = h("div.receipt.stack", { style: { gap: "6px", marginTop: "10px" } }, h("div.eyebrow", str(rc.title) || "How it turned out"));
     for (const l of arr(rc.lines)) if (str(l)) box.append(h("p", str(l)));
-    if (rc.complete === false) box.append(h("p.small", "Still waiting on a snow report; this fills in when it arrives."));
+    if (rc.complete === false) box.append(h("p.small", "Still waiting on a weather report; this fills in when it arrives."));
     c.append(box);
   }
   return c;
@@ -218,7 +297,7 @@ function spotCard(s) {
   return h("article.card.plan.spot", { "data-focus": s.id },
     h("div.between.plan-top", h("h2.title-l.plan-t", name),
       h("button.btn.small-btn", { type: "button", "aria-label": "Stop watching " + name, onclick: () => stopSpot(s.id, name) }, "Stop watching")),
-    h("p", s.why), s.card ? h("p.small", freshness(s.card)) : null);
+    h("p", s.why), hoursLink(s.id), s.card ? h("p.small", freshness(s.card)) : null);
 }
 
 VIEWS.plans = () => {
@@ -229,6 +308,8 @@ VIEWS.plans = () => {
   root.append(h("p.serif.i.hint", "To add one, type it in the bar: “Skiing at Example Mountain on Saturday, I want fresh snow.” You'll see it before it's saved."));
   const ns = model.notices().filter((n) => n.kind !== "commit");
   if (ns.length) root.append(h("div.plans-notices", h("div.eyebrow", "From this morning's plans check"), noticeList(ns, model.where().tz)));
+  const asks = model.asks();
+  if (asks.length) root.append(askList(asks));
   const list = h("div.stack");
   for (const p of live) list.append(planCard(p));
   if (!live.length) list.append(quiet("No plans yet. Tell Bluebird about one and it starts watching the weather for it.", "swift"));
