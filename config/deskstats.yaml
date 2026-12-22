@@ -1,0 +1,14 @@
+bars:
+  briefings: 3            # live briefings in the level
+  rated_of: 2             # "2 of 3"
+  standin_min: 4          # stand-in reviewer's 1-5 rating counts at 4 or higher
+  quick_median_s: 120     # quick take within 2 minutes, median
+  push_max_s: 3900
+  tiers: [quick, standard, full]   # measured tiers; the K-ville night desk waits for level 4.4
+# Matching a case to its sessions by SessionStart time (sessions don't carry run ids).
+session_match:
+  intake_before_s: 600    # the intake session starts up to 10 minutes before asked_utc
+  intake_after_s: 30      # or just after it (and always before the hand-off: the desk session starts then)
+ratings: []
+e16: {case: null, before_pct: null, after_pct: null}
+e16_more: []

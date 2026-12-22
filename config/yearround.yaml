@@ -1,0 +1,62 @@
+# Year-round highs and lows at KBOS and KRDU (level 4.4a; prereg ops/prereg/4.4a-yearround.md,
+# JC-136, JC-137). Every value here is fixed by that prereg; bb/tests/test_yearround_frame.py
+# checks they still match it. Nothing here is live until the tests are scored and pass.
+stations: [KBOS, KRDU]
+kinds: [temp_max, temp_min]
+years: [2024, 2025]
+leads_days: [1, 2]
+issue_local: "15:00"
+tz: {KBOS: America/New_York, KRDU: America/New_York}
+seasons: {DJF: [12, 1, 2], MAM: [3, 4, 5], JJA: [6, 7, 8], SON: [9, 10, 11]}
+not_independent: {KRDU: [[12, 1], [3, 15]]}
+lines: {percentiles: [20, 80], climo_years: [1995, 2023], window_days: 7}
+truth: {primary: cli, fallback: asos_daily}
+crps_levels: [10, 25, 50, 75, 90]
+bootstrap: {resamples: 2000, seed: 20261212, block: local_week, range: 0.90}
+fit:
+  sigma_floor_k: 0.5
+  priors:
+    b: {mean: 0.3333333333333333, sd: 0.25}
+    b_sum_sd: 0.1
+    a_season: {mean: 0.0, sd: 1.0}
+    c: {mean: 0.0, sd: 1.0}
+    d: {mean: 1.0, sd: 0.5}
+    e: {mean: 0.0, sd: 0.5}
+sanity: {max_abs_a_k: 3.0, b_sum: [0.8, 1.2],
+         effective_offset_max_k: 3.0, b_sum_tight: [0.95, 1.05]}
+# Prereg section 5: used only if segment 2's sizing says a full pull can't finish in time.
+thin: {every_nth_yday: 3}
+# Archive pulls (segment 2; prereg amendment 1). thin: true invokes the prereg's size-only rule.
+pull:
+  thin: true
+  wn3_dir: data/yearround/wn3
+valid: {places: [kbos, krdu], near_deg: 0.3, kinds: [temp_max, temp_min], season: any, leads_h: [0, 72],
+        tz: America/New_York}
+# Observations (segment 5; Y-c): IEM ASOS daily summaries 1995-2025 for the four places (climate
+# lines, history check) and the NWS CLI for the test years (truth).
+obs:
+  dir: data/yearround/obs
+  asos_url: https://mesonet.agron.iastate.edu/cgi-bin/request/daily.py
+  cli_url: https://mesonet.agron.iastate.edu/json/cli.py
+  asos: {KRDU: [RDU, NC_ASOS], KBOS: [BOS, MA_ASOS], KHYA: [HYA, MA_ASOS], KEWR: [EWR, NJ_ASOS]}
+  asos_years: [1995, 2025]
+  cli_stations: [KBOS, KRDU, KEWR]
+  cli_years: [2024, 2025]
+# Members and NBM (segment 5): run with the WN3 pull in the yearround-wn3 routine.
+members:
+  dir: data/yearround/members
+  sources: [gefs, ecmwf]
+  fallback_runs: 1
+  skip_after_errors: 3
+  parallel_days: 3                 # measured 21 Jul 2024: NBM 14 s, GEFS 59 s (0.5 GB), ECMWF 108 s (0.54 GB) a day alone
+nbm_dir: data/yearround/nbm
+maxima:
+  dir: data/yearround/maxima
+high_bias:
+  leads_days: [1, 2]
+  KBOS:
+    ecmwf: {DJF: -1.198, JJA: 0.087, MAM: -0.739, SON: -0.833}
+    gefs: {DJF: -0.526, JJA: 0.626, MAM: 0.141, SON: -0.276}
+  KRDU:
+    ecmwf: {JJA: -1.75, MAM: -2.058, SON: -1.778}
+    gefs: {JJA: 0.275, MAM: -1.336, SON: -0.806}

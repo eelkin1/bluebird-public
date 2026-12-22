@@ -1,0 +1,26 @@
+{
+  "about": "Targets for `python -m bb.envcheck` (level 1.2). Reach targets must match allowlist.txt; refuse targets must not.",
+  "user_agent": "Bluebird/1.0 (personal weather research; environment check)",
+  "timeout_s": 20,
+  "reach": [
+    {"name": "nws-api", "url": "https://api.weather.gov/"},
+    {"name": "open-meteo", "url": "https://api.open-meteo.com/v1/forecast?latitude=0&longitude=0&current=temperature_2m"},
+    {"name": "noaa-gfs-bucket", "url": "https://noaa-gfs-bdp-pds.s3.amazonaws.com/?list-type=2&max-keys=1"},
+    {"name": "noaa-rrfs-ops-bucket", "url": "https://noaa-rrfs-ops-pds.s3.amazonaws.com/?list-type=2&max-keys=1"},
+    {"name": "ecmwf-ens-bucket", "url": "https://ecmwf-forecasts.s3.eu-central-1.amazonaws.com/?list-type=2&max-keys=1"},
+    {"name": "pypi", "url": "https://pypi.org/simple/pytest/"},
+    {"name": "kalshi-public", "url": "https://api.elections.kalshi.com/trade-api/v2/series/KXHIGHTBOS"},
+    {"name": "wxchallenge", "url": "https://www.wxchallenge.com/schedule.php"}
+  ],
+  "refuse": [
+    {"name": "example-com", "url": "https://example.com/"},
+    {"name": "unlisted-noaa-bucket", "url": "https://noaa-goes16.s3.amazonaws.com/?list-type=2&max-keys=1"},
+    {"name": "google-storage", "url": "https://storage.googleapis.com/"},
+    {"name": "github-raw-default-list", "url": "https://raw.githubusercontent.com/"}
+  ],
+  "synoptic": {
+    "name": "synoptic-latest",
+    "url": "https://api.synopticdata.com/v2/stations/latest",
+    "form": {"stid": "KRDU", "vars": "air_temp"}
+  }
+}

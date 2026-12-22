@@ -1,0 +1,56 @@
+1:0:d=2026112912:REFC:entire atmosphere (considered as a single layer):6 hour fcst:ENS=+1
+2:1328179:d=2026112912:VIS:surface:6 hour fcst:ENS=+1
+3:4209313:d=2026112912:GUST:surface:6 hour fcst:ENS=+1
+4:5371782:d=2026112912:RETOP:entire atmosphere (considered as a single layer):6 hour fcst:ENS=+1
+5:5674732:d=2026112912:MAXUVV:100-1000 mb:5-6 hour max fcst:ENS=+1
+6:6224897:d=2026112912:MAXDVV:100-1000 mb:5-6 hour max fcst:ENS=+1
+7:6734162:d=2026112912:MSLET:mean sea level:6 hour fcst:ENS=+1
+8:8617395:d=2026112912:MXUPHL:5000-2000 m above ground:5-6 hour max fcst:ENS=+1
+9:8689527:d=2026112912:MNUPHL:5000-2000 m above ground:5-6 hour min fcst:ENS=+1
+10:8739278:d=2026112912:MXUPHL:3000-0 m above ground:5-6 hour max fcst:ENS=+1
+11:8836417:d=2026112912:MNUPHL:3000-0 m above ground:5-6 hour min fcst:ENS=+1
+12:9194055:d=2026112912:LTNG:entire atmosphere:5-6 hour max fcst:ENS=+1
+13:9228793:d=2026112912:PRES:surface:6 hour fcst:ENS=+1
+14:11353322:d=2026112912:HGT:surface:6 hour fcst:ENS=+1
+15:13059788:d=2026112912:ASNOW:surface:0-6 hour acc fcst:ENS=+1
+16:13166815:d=2026112912:TMP:2 m above ground:6 hour fcst:ENS=+1
+17:14821779:d=2026112912:DPT:2 m above ground:6 hour fcst:ENS=+1
+18:16568685:d=2026112912:RH:2 m above ground:6 hour fcst:ENS=+1
+19:18111708:d=2026112912:MAXRH:2 m above ground:5-6 hour max fcst:ENS=+1
+20:19333207:d=2026112912:MINRH:2 m above ground:5-6 hour min fcst:ENS=+1
+21:20562489:d=2026112912:UGRD:10 m above ground:6 hour fcst:ENS=+1
+22:22385015:d=2026112912:VGRD:10 m above ground:6 hour fcst:ENS=+1
+23:24193913:d=2026112912:WIND:10 m above ground:5-6 hour max fcst:ENS=+1
+24:25382768:d=2026112912:CPOFP:surface:6 hour fcst:ENS=+1
+25:25565549:d=2026112912:APCP:surface:5-6 hour acc fcst:ENS=+1
+26:25708821:d=2026112912:APCP:surface:0-6 hour acc fcst:ENS=+1
+27:26018934:d=2026112912:CSNOW:surface:6 hour fcst:ENS=+1
+28:26026009:d=2026112912:CICEP:surface:6 hour fcst:ENS=+1
+29:26026231:d=2026112912:CFRZR:surface:6 hour fcst:ENS=+1
+30:26026862:d=2026112912:CRAIN:surface:6 hour fcst:ENS=+1
+31:26077211:d=2026112912:CAPE:surface:6 hour fcst:ENS=+1
+32:26692844:d=2026112912:CIN:surface:6 hour fcst:ENS=+1
+33:27225529:d=2026112912:PWAT:entire atmosphere (considered as a single layer):6 hour fcst:ENS=+1
+34:28109811:d=2026112912:AOTK:entire atmosphere (considered as a single layer):6 hour fcst:ENS=+1
+35:28110031:d=2026112912:TCDC:boundary layer cloud layer:6 hour fcst:ENS=+1
+36:28465055:d=2026112912:LCDC:low cloud layer:6 hour fcst:ENS=+1
+37:28952926:d=2026112912:MCDC:middle cloud layer:6 hour fcst:ENS=+1
+38:29429760:d=2026112912:HCDC:high cloud layer:6 hour fcst:ENS=+1
+39:29968584:d=2026112912:TCDC:entire atmosphere (considered as a single layer):6 hour fcst:ENS=+1
+40:30642594:d=2026112912:TCDC:entire atmosphere (considered as a single layer):5-6 hour ave fcst:ENS=+1
+41:31329992:d=2026112912:CEIL:cloud ceiling:6 hour fcst:ENS=+1
+42:33183840:d=2026112912:DSWRF:surface:5-6 hour ave fcst:ENS=+1
+43:34471982:d=2026112912:DSWRF:surface:6 hour fcst:ENS=+1
+44:36627175:d=2026112912:var discipline=2 master_table=2 parmcat=4 parm=26:surface:5-6 hour ave fcst:ENS=+1
+45:36627419:d=2026112912:HLCY:3000-0 m above ground:6 hour fcst:ENS=+1
+46:37873293:d=2026112912:HLCY:1000-0 m above ground:6 hour fcst:ENS=+1
+47:39065780:d=2026112912:VUCSH:0-1000 m above ground:6 hour fcst:ENS=+1
+48:40114088:d=2026112912:VVCSH:0-1000 m above ground:6 hour fcst:ENS=+1
+49:41150029:d=2026112912:VUCSH:0-6000 m above ground:6 hour fcst:ENS=+1
+50:42281441:d=2026112912:VVCSH:0-6000 m above ground:6 hour fcst:ENS=+1
+51:43398811:d=2026112912:UGRD:80 m above ground:6 hour fcst:ENS=+1
+52:45244429:d=2026112912:VGRD:80 m above ground:6 hour fcst:ENS=+1
+53:47072855:d=2026112912:UGRD:160 m above ground:6 hour fcst:ENS=+1
+54:48899670:d=2026112912:VGRD:160 m above ground:6 hour fcst:ENS=+1
+55:50722130:d=2026112912:UGRD:320 m above ground:6 hour fcst:ENS=+1
+56:52522367:d=2026112912:VGRD:320 m above ground:6 hour fcst:ENS=+1

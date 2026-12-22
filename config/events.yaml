@@ -1,0 +1,153 @@
+# Generic event baseline (level 3.2; Product Document sections 7 step 2, 10 "Odds from ensembles",
+# 12 step 5, 19 baseline items 4, 5 and 7). Which framed events code can give a p_base outside
+# K-ville, and which member sources vote on each. SI throughout.
+
+# (variable, statistic) -> kind. For statistic "any" the threshold's direction picks the kind:
+# "any hour at or below" is the window minimum, "any hour at or above" the window maximum.
+kinds:
+  temp_min:   {variable: air_temperature, statistics: [min], any_ops: ["<=", "<"]}
+  temp_max:   {variable: air_temperature, statistics: [max], any_ops: [">=", ">"]}
+  snow_total: {variable: snow_depth_new,  statistics: [total]}
+  precip_total: {variable: precip_amount, statistics: [total]}   # rain/melted total (JC-93)
+  ice_total:  {variable: ice_accretion,   statistics: [total]}
+  gust_max:   {variable: wind_gust,       statistics: [max], any_ops: [">=", ">"]}
+  wind_max:   {variable: wind_speed,      statistics: [max], any_ops: [">=", ">"]}
+  thunder:    {variable: thunderstorm,    statistics: [any]}     # a thunderstorm at the point, >= 1 (step 4 W1, JC-S4-11)
+
+# Member sources that vote on each kind. Snow and ice: section 12 step 5 ("the baseline takes NBM
+# snowfall and ice percentiles and WPC's probabilities directly"; Open-Meteo snowfall never used),
+# so no member votes. Wind: section 19 item 7 ("wind triggers use NBM gust percentiles").
+member_sources:
+  temp_min: [gefs, ecmwf, geps]
+  temp_max: [gefs, ecmwf, geps]
+  snow_total: []        # temperature-path members; snow members come from snow_members below
+  precip_total: []      # totals come from the GEFS members' precipitation (snow_members machinery, JC-93)
+  ice_total: []
+  gust_max: []
+  wind_max: []
+  thunder: []           # NBM's own thunder chance (bb.nbmthunder); no ensemble member carries one
+
+# Initial-condition centres, one vote each before the fit (section 19 item 4). WN3 would sit in
+# the ECMWF family; the ECMWF family is capped at half the total weight.
+centres:
+  gefs: noaa
+  ecmwf: ecmwf
+  geps: canada
+ecmwf_family: [ecmwf, wn3]       # wn3: the WeatherNext 3 vote (JC-82), a pseudo-centre
+ecmwf_family_max_weight: 0.5
+
+# Period-extreme fields: hours each window covers, so a window is used only if it lies wholly
+# inside the event window (GEFS TMIN/TMAX are 6-hour, ECMWF mn2t3/mx2t3 3-hour).
+period_h:
+  gefs: 6
+  ecmwf: 3
+
+# NBM percentiles count only when the NBM product's window lies inside the event window: short of
+# it by at most nbm_window_slack_s at each edge (windows rarely line up exactly; JC-44), and past
+# it by at most nbm_window_extend_s. Extension 0 since level 3.2 segment 12: an NBM minimum read
+# over hours the event excludes runs too cold (pre-registered rule, ops/prereg/3.2-generic-baseline.md;
+# report reports/generic_baseline.md).
+nbm_window_slack_s: 10800        # 3 hours short at most
+nbm_window_extend_s: 0           # never past the event window
+
+# WeatherNext 3 as a second ECMWF-family vote in the generic baseline (JC-82,
+# ops/prereg/wn3-generic-vote.md, reports/wn3_generic_vote.json: both groups entered 3/3 winters).
+# Lead = hours from the WN3 run's init to the event window start. Only temperature events, only
+# with at least one member centre, only from a `bb wn3 event` record (`bb baseline --wn3 REF`).
+wn3_vote:
+  enabled: true
+  kinds: [temp_min]
+  season: [[12, 1], [3, 15]]
+  tz: America/New_York
+  valid: {places: [krdu], near_deg: 0.3, kinds: [temp_min], season: [[12, 1], [3, 15]], leads_h: [0, 168],
+          tz: America/New_York}
+  groups:                  # checked in order; the first whose max_lead_h covers the lead decides
+    - {name: night1, max_lead_h: 24, enters: true}
+    - {name: nights2_7, max_lead_h: 168, enters: true}
+
+snow_families:
+  enabled: true
+  blend: true
+  short_weight: 0.5
+nbm_snow:
+  enabled: true
+snow_members:
+  enabled: true
+  bucket_h: 6
+  slack_h: 3              # a bucket may start or end up to 3 h outside the window
+  workers: 32
+  split: true             # JC-89: a window past the reach = members to the reach + past years for the rest
+
+# History-based starting number (level 3.5 long-range fix L2, JC-86): the share of the most recent
+# `years` years in which the same calendar window met the event, from the official daily record
+# (ACIS). The baseline only when no model reaches the window; otherwise shown as "in a typical year".
+history:
+  enabled: true
+  years: 30
+  min_years: 20
+  max_missing_days: 1     # a past window with more missing days is skipped
+  max_days: 62
+  max_km: 25              # nearest listed place with an ACIS id
+
+
+# Confidence in code for desk events (level 3.5 fix pass part 2, JC-92; Product Document section
+# 17: how much the number may move before the decision; high < 8 points, moderate 8-15, low > 15).
+# sigma_upd_k: expected update of the temperature forecast by lead day, the backtest's measured RMS
+# change of the KRDU NBM low (data/backtest/ecall/grace_extras.json sigma_upd, 247-250 nights).
+confidence:
+  sigma_upd_k: {1: 0.337, 2: 0.645, 3: 0.984, 4: 1.349, 5: 1.697, 6: 2.307, 7: 2.827}
+  moderate_cap_lead_days: 3      # starts 3+ days out: never "high" (as K-ville nights 4-7)
+  past_reach_low_share: 0.5      # more than half the window past the models' reach: "low"
+
+skeleton:
+  act:
+    classes:
+      - {class: storm, variable: snow_depth_new, at: 0.1016}
+      - {class: storm, variable: ice_accretion, at: 0.00635}      # 1/4 in, ice-storm warning ice
+      - {class: storm, variable: wind_gust, at: 25.9}             # 58 mph, NWS severe gusts
+      - {class: road, variable: snow_depth_new, at: 0.0254}
+      - {class: road, variable: ice_accretion, at: 0.0}
+      - {class: wind, variable: wind_gust, at: 20.1}              # 45 mph
+      - {class: rain, variable: precip_amount, at: 0.0}
+      - {class: thunder, variable: thunderstorm, at: 1}
+      - {class: cold, variable: air_temperature, below: 263.71}   # 15 F
+      - {class: freeze, variable: air_temperature, below: 273.2, above: 272.5}   # 32 F only; a tent-grace line gets no advice
+      - {class: heat, variable: air_temperature, at: 305.3}       # 90 F
+    rules:
+      trip:
+        - {for: [storm], level: trip, do: "Have a backup for getting there and back."}
+        - {for: [road, storm], level: drive, do: "Allow extra time on the roads."}
+        - {for: [cold], level: outdoor_event, do: "Pack for bitter cold."}
+        - {for: [wind], level: outdoor_event, do: "Allow extra time: strong wind could slow travel."}
+        - {for: [thunder], level: outdoor_event, do: "Keep an indoor option for when storms come through."}
+        - {for: [rain], level: outdoor_event, do: "Pack for rain."}
+        - {for: [heat], level: outdoor_event, do: "Pack for the heat."}
+      flight:
+        - {for: [storm, road], level: flight, do: "Check your options to change the flight.", low: "Keep an eye on your flight."}
+        # at the 50% level, not the 10% one, which is about changing a flight: 10% is most Durham summer afternoons
+        - {for: [thunder], level: outdoor_event, do: "Storms could delay your flight. Check it before you leave."}
+      train:
+        - {for: [storm, road], level: train, do: "Check for a train before the weather."}
+      drive:
+        - {for: [road, storm], level: drive, do: "Leave extra time, or go before it starts."}
+        - {for: [thunder], level: outdoor_event, do: "Storms could slow the drive. Leave extra time."}
+      outdoor_event:
+        - {for: [storm, road, rain, wind, thunder], level: outdoor_event, do: "Have a plan B indoors."}
+      none:
+        - {for: [storm], level: trip, do: "Plan around it: roads could be bad."}
+        - {for: [road], level: drive, do: "Allow extra time on the roads."}
+        - {for: [thunder], level: outdoor_event, do: "Plan to be indoors when storms come through."}
+        - {for: [rain], level: outdoor_event, do: "Take an umbrella."}
+        - {for: [wind], level: outdoor_event, do: "Tie down anything loose outside."}
+        - {for: [cold], level: outdoor_event, do: "Dress for bitter cold."}
+        - {for: [freeze], level: outdoor_event, do: "Protect plants and pipes."}
+        - {for: [heat], level: outdoor_event, do: "Plan for the heat."}
+    # What the morning can ask with no line on purpose (bb/tests/test_advice_lines.py): a push then gives the chance alone.
+    silent:
+      flight: [rain, wind, cold, heat]
+      train: [rain, wind, cold, heat, thunder]
+      drive: [rain, wind, cold, heat]
+      outdoor_event: [cold, heat]
+    none: {plan: "No need to change your plan.", other: "Nothing you need to do."}
+  cycle_hours_utc: [0, 12]
+  cycle_arrival_h: 7

@@ -1,0 +1,38 @@
+1:0:d=2026112912:VIS:surface:12 hour fcst:ENS=+1
+2:339057:d=2026112912:GUST:surface:12 hour fcst:ENS=+1
+3:877807:d=2026112912:MSLET:mean sea level:12 hour fcst:ENS=+1
+4:1738768:d=2026112912:PRES:surface:12 hour fcst:ENS=+1
+5:2485667:d=2026112912:TSOIL:0-0.1 m below ground:12 hour fcst:ENS=+1
+6:2994009:d=2026112912:SOILW:0-0.1 m below ground:12 hour fcst:ENS=+1
+7:3353743:d=2026112912:WEASD:surface:12 hour fcst:ENS=+1
+8:3648496:d=2026112912:SNOD:surface:12 hour fcst:ENS=+1
+9:3926229:d=2026112912:ICETK:surface:12 hour fcst:ENS=+1
+10:4016411:d=2026112912:TMP:2 m above ground:12 hour fcst:ENS=+1
+11:4767902:d=2026112912:DPT:2 m above ground:12 hour fcst:ENS=+1
+12:5548451:d=2026112912:RH:2 m above ground:12 hour fcst:ENS=+1
+13:6212500:d=2026112912:TMAX:2 m above ground:6-12 hour max fcst:ENS=+1
+14:6945490:d=2026112912:TMIN:2 m above ground:6-12 hour min fcst:ENS=+1
+15:7692333:d=2026112912:UGRD:10 m above ground:12 hour fcst:ENS=+1
+16:8525142:d=2026112912:VGRD:10 m above ground:12 hour fcst:ENS=+1
+17:9343705:d=2026112912:CPOFP:surface:12 hour fcst:ENS=+1
+18:9908532:d=2026112912:APCP:surface:6-12 hour acc fcst:ENS=+1
+19:10172001:d=2026112912:CSNOW:surface:6-12 hour ave fcst:ENS=+1
+20:10202276:d=2026112912:CICEP:surface:6-12 hour ave fcst:ENS=+1
+21:10202538:d=2026112912:CFRZR:surface:6-12 hour ave fcst:ENS=+1
+22:10204107:d=2026112912:CRAIN:surface:6-12 hour ave fcst:ENS=+1
+23:10279947:d=2026112912:LHTFL:surface:6-12 hour ave fcst:ENS=+1
+24:10752606:d=2026112912:SHTFL:surface:6-12 hour ave fcst:ENS=+1
+25:11496853:d=2026112912:CAPE:surface:12 hour fcst:ENS=+1
+26:11936151:d=2026112912:CIN:surface:12 hour fcst:ENS=+1
+27:12454477:d=2026112912:PWAT:entire atmosphere (considered as a single layer):12 hour fcst:ENS=+1
+28:12908489:d=2026112912:TCDC:entire atmosphere:6-12 hour ave fcst:ENS=+1
+29:13497146:d=2026112912:HGT:cloud ceiling:12 hour fcst:ENS=+1
+30:14463740:d=2026112912:DSWRF:surface:6-12 hour ave fcst:ENS=+1
+31:15317328:d=2026112912:DLWRF:surface:6-12 hour ave fcst:ENS=+1
+32:15793831:d=2026112912:USWRF:surface:6-12 hour ave fcst:ENS=+1
+33:16499803:d=2026112912:ULWRF:surface:6-12 hour ave fcst:ENS=+1
+34:16874383:d=2026112912:ULWRF:top of atmosphere:6-12 hour ave fcst:ENS=+1
+35:17314553:d=2026112912:HLCY:3000-0 m above ground:12 hour fcst:ENS=+1
+36:17915644:d=2026112912:CAPE:180-0 mb above ground:12 hour fcst:ENS=+1
+37:18358525:d=2026112912:CIN:180-0 mb above ground:12 hour fcst:ENS=+1
+38:18855623:d=2026112912:PRMSL:mean sea level:12 hour fcst:ENS=+1

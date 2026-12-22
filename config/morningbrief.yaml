@@ -1,0 +1,28 @@
+tz: America/New_York
+tier: full
+release_local: "07:00"
+                               # a briefing done early waits for this time before its card and push (bb.desknext).
+early:                         # step 4 Q1 (JC-S4-2): the models' answer on the app while the forecasters still work
+  minutes_before: 2            # on screen this long before release_local (6:58); null switches the early edition off
+  late_minutes: 90             # still "meeting" this long after release: the page says the team hasn't finished
+  label: "The forecasters are still meeting. This is the computer models' answer; their briefing replaces it when it's done."
+rounds:                        # step 4 Q1 (JC-S4-3): a round's latest finish, so the briefing still makes release_local
+  r1: {before_release_min: 15, at_least_min: 8}         # left for the Red Team (about 7), round two (2), writing (4)
+  challenge: {before_release_min: 8, at_least_min: 5}   # ... and a late round always gets at_least_min
+plan_days: 10                  # a plan starting within this many days (or under way) is the morning's question
+reuse_hours: 6                 # step 1 F2 1.8: a briefing on the same plan asked (or still running) within this many
+cold_months: [11, 12, 1, 2, 3, 4]   # snow and ice events in these months; rain and heat otherwise
+storm_months: [4, 5, 6, 7, 8, 9]    # a thunderstorm question in these months (by the window's start). October's 45 mph
+ice_month_lat: {4: 43.0}       # in April from this latitude north, freezing rain keeps its question and the storm gives way: since
+flight_before_h: 3             # a flight's departure window: this long before take-off
+flight_after_h: 1              # ... to this long after (and around landing at the other end)
+# Thresholds in SI (°F, mph and inches only at render). Rain and snow "measurable" match the intake rules (JC-89).
+thresholds:
+  rain_measurable_m: 0.000254      # 0.01 in
+  snow_measurable_m: 0.00254
+  snow_travel_m: 0.0254            # 1 in (a plan: the amount that disrupts travel)
+  ice_any_m: 0.000254              # 0.01 in of ice
+  snow_major_m: 0.1016
+  ice_heavy_m: 0.00254             # 0.10 in of ice: a Standing Watch heavy-ice alert on a plan (FRAM line, JC-37)
+  gust_ms: 20.1168                 # 45 mph, the section 18 wind trip
+  heat_k: 305.372                  # 90 °F

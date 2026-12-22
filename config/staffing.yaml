@@ -1,0 +1,83 @@
+# The one staffing table (Product Document section 8; Agent Manual, Chief tab step 6 and The
+# seats). Read by `bb staff`, which outputs seat -> model for a case; the Chief passes that model
+# through and the hook allows Opus or Fable only where bb staff said so.
+
+stage: before_freeze             # before_freeze | after_tenting (seats with stage after_tenting wait)
+
+# Seat defaults from the Agent Manual seats table. model is the alias the spawn passes; Fable is
+# pinned by full id because the `fable` alias resolves to Fable 5.1.
+seats:
+  ensemble-analyst:     {model: sonnet, effort: medium, stage: before_freeze}
+  mesoscale-analyst:    {model: opus,   effort: high,   stage: before_freeze}
+  local-analyst:        {model: opus,   effort: medium, stage: before_freeze}
+  observations-analyst: {model: sonnet, effort: medium, stage: before_freeze}
+  scout:                {model: sonnet, effort: low,    stage: before_freeze, conditional: true}
+  red-team:             {model: opus,   effort: medium, stage: before_freeze}
+  wildcard:             {model: sonnet, effort: high,   stage: before_freeze}
+  standards-editor:     {model: sonnet, effort: medium, stage: before_freeze}
+  pattern-analyst:      {model: sonnet, effort: high,   stage: after_tenting}
+  climatologist:        {model: sonnet, effort: medium, stage: after_tenting}
+  aviation-analyst:     {model: sonnet, effort: medium, stage: after_tenting}
+
+# Scout shipped in level 4.4b (Stage 1 security spikes S1, S3, S4 passed; ops/policy/scout_hosts.txt
+# lists its fetch hosts). Full briefings only.
+scout_shipped: true
+
+# Round one by lead time: hours from the case's time (asked_utc) to the earliest event window
+# start. A band holds lead_h in [min_h, max_h). "Ensemble if the event is still in doubt" under
+# 2 days: doubt is p_base inside in_doubt (the night-desk gate band, section 19), or no baseline yet.
+lead_bands:
+  - name: beyond_7d
+    min_h: 168
+    max_h: null
+    before_freeze: [ensemble-analyst]
+    after_tenting: [climatologist, pattern-analyst]
+  - name: 3_to_7d
+    min_h: 72
+    max_h: 168
+    before_freeze: [ensemble-analyst, local-analyst]
+    after_tenting: [pattern-analyst]
+  - name: 2_to_3d
+    min_h: 48
+    max_h: 72
+    before_freeze: [mesoscale-analyst, ensemble-analyst, local-analyst]
+    after_tenting: [pattern-analyst]
+  - name: under_2d
+    min_h: null
+    max_h: 48
+    before_freeze: [mesoscale-analyst, observations-analyst, local-analyst]
+    if_in_doubt: [ensemble-analyst]
+    after_tenting: []
+in_doubt: {p_low: 0.15, p_high: 0.85}
+window_spans_bands: true
+flight_seats: [aviation-analyst]  # any flight question (after tenting)
+
+# Tiers (section 8 "Three depth tiers"). Standard: three or four analysts plus the Red Team on
+# Opus. Full ("Briefing level"): every relevant analyst, the Red Team on Fable, the Wildcard, the
+# Scout (if shipped) and the Standards Editor.
+tiers:
+  quick: {analysts_max: 0}
+  standard: {analysts_max: 4, add: [red-team]}
+  full: {analysts_max: null, add: [red-team, wildcard, scout, standards-editor]}
+
+quiet_morning:
+  enabled: true
+  plan_days: 5
+  vote_spread: 0.40       # ensemble centres further apart than this on a briefed event = in doubt, whatever their average says
+  drop: [mesoscale-analyst, wildcard, scout]    # the Mesoscale Analyst alone is about a third of a morning's cost
+  red_team_model: opus                          # as at the standard tier; no Opus escalation either
+
+# The gated K-ville night desk (section 13): Local, Red Team (Opus), Observations, Wildcard.
+night_desk: [local-analyst, red-team, observations-analyst, wildcard]
+
+# Model rules in code (The seats, "Escalation for big events"; Red Team row).
+red_team_fable:
+  model: claude-fable-5-2
+  tiers: [full]                  # Briefing level only; Opus at standard and on K-ville nights
+  fallback: opus                 # Fable unavailable or its allowance used up
+escalation:
+  # A case at Briefing level (full tier) inside 72 hours runs these seats on Opus. Nothing else.
+  tier: full
+  max_lead_h: 72
+  seats: [ensemble-analyst, pattern-analyst]
+  model: opus

@@ -1,0 +1,21 @@
+weekly_ceiling_weighted_tokens: 60000000
+warn_at_share: 0.8
+groups:                          # group -> run steps (file names without .md); order = order shown
+  hourly: [watchdog]
+  morning: [dispatch-morning, morning-brief, context]
+  asks: [desk-request, intake, plans-chat, desk-briefing, scene-write, card-delete]
+  kville: [dispatch-afternoon, dispatch-ladder, dispatch-ladder-dryrun, kville-night-desk]
+  checks: [smoke, testfire, runtime-facts, push-check, usage-read, platform-retest, drill-live, scout-runtime-check,
+           registrar-eval, seat-evals,
+           seat-evals-retest, seat-evals-retest-pairs]
+  data: [wn3-fetch, wn3-archive, wn3-archive-18z, wn3-archive-holdout, wn3-s13, wn3-s13b, yearround-wn3,
+         lookahead]
+labels:                          # how the app names each group
+  hourly: hourly refresh
+  morning: morning runs
+  asks: your asks
+  kville: K-ville
+  checks: checks and tests
+  data: data pulls
+  other: other
+  unlabelled: runs before labels (until 28 Dec)

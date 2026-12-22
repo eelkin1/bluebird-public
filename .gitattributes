@@ -1,0 +1,3 @@
+# Ledger, plans and run records are append-only JSON Lines written to
+# run-unique paths; union merge keeps both sides if two branches add lines.
+*.jsonl merge=union

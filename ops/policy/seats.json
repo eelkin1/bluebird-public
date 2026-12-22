@@ -1,0 +1,406 @@
+{
+  "_about": "Seat rows for ops/hooks/seat_policy.py. Source: Agent Manual seat tabs (Tools and Agent file sections) and Product Document section 24 (bb wn3 table). Protected path: a run cannot write it.",
+  "version": 1,
+  "wn3_member_layer": false,
+  "wn3_never": [
+    "fetch",
+    "purge"
+  ],
+  "seats": {
+    "pattern-analyst": {
+      "stage": "after_tenting",
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Bash"
+      ],
+      "bb": [
+        "chart",
+        "indices",
+        "official",
+        "point",
+        "runs",
+        "track",
+        "trend",
+        "wn3"
+      ],
+      "wn3": [],
+      "wn3_member_layer": [
+        "clusters",
+        "tracks"
+      ]
+    },
+    "ensemble-analyst": {
+      "stage": "before_freeze",
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Bash"
+      ],
+      "bb": [
+        "chart",
+        "clusters",
+        "ens",
+        "nbm",
+        "official",
+        "rain",
+        "runs",
+        "trend",
+        "wn3"
+      ],
+      "wn3": [
+        "point",
+        "trend",
+        "compare"
+      ],
+      "wn3_member_layer": [
+        "lagged",
+        "tracks",
+        "clusters",
+        "outliers"
+      ]
+    },
+    "mesoscale-analyst": {
+      "stage": "before_freeze",
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Bash"
+      ],
+      "bb": [
+        "chart",
+        "ens",
+        "official",
+        "point",
+        "rain",
+        "runs",
+        "sounding",
+        "thickness",
+        "wn3"
+      ],
+      "wn3": [
+        "precip",
+        "cloud",
+        "point",
+        "wind",
+        "trend",
+        "compare"
+      ],
+      "wn3_member_layer": [
+        "profile"
+      ]
+    },
+    "local-analyst": {
+      "stage": "before_freeze",
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Bash"
+      ],
+      "bb": [
+        "chart",
+        "obs",
+        "official",
+        "point",
+        "rain",
+        "sounding",
+        "wn3"
+      ],
+      "wn3": [
+        "point",
+        "cross",
+        "cloud",
+        "wind",
+        "analysis",
+        "precip"
+      ],
+      "wn3_member_layer": []
+    },
+    "observations-analyst": {
+      "stage": "before_freeze",
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Bash"
+      ],
+      "bb": [
+        "chart",
+        "initcheck",
+        "obs",
+        "official",
+        "point",
+        "runs",
+        "wn3"
+      ],
+      "wn3": [
+        "analysis",
+        "point",
+        "trend"
+      ],
+      "wn3_member_layer": [],
+      "flags": {
+        "initcheck": {
+          "forbid": [
+            "--apply"
+          ]
+        }
+      }
+    },
+    "climatologist": {
+      "stage": "after_tenting",
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Bash"
+      ],
+      "bb": [
+        "analogs",
+        "chart",
+        "climo",
+        "indices",
+        "official"
+      ],
+      "wn3": [],
+      "wn3_member_layer": []
+    },
+    "scout": {
+      "stage": "before_freeze",
+      "tools": [
+        "WebSearch",
+        "WebFetch"
+      ],
+      "bb": [],
+      "wn3": [],
+      "wn3_member_layer": []
+    },
+    "aviation-analyst": {
+      "stage": "after_tenting",
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Bash"
+      ],
+      "bb": [
+        "air",
+        "ens",
+        "obs",
+        "official",
+        "point",
+        "wn3"
+      ],
+      "wn3": [
+        "wind",
+        "cloud",
+        "precip"
+      ],
+      "wn3_member_layer": []
+    },
+    "red-team": {
+      "stage": "before_freeze",
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Bash"
+      ],
+      "bb": [
+        "chart",
+        "climo",
+        "ens",
+        "initcheck",
+        "obs",
+        "official",
+        "point",
+        "sounding",
+        "trend",
+        "wn3"
+      ],
+      "wn3": [
+        "compare",
+        "cross"
+      ],
+      "wn3_member_layer": [
+        "outliers",
+        "tracks"
+      ],
+      "flags": {
+        "initcheck": {
+          "forbid": [
+            "--apply"
+          ]
+        }
+      }
+    },
+    "wildcard": {
+      "stage": "before_freeze",
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Bash"
+      ],
+      "bb": [
+        "chart",
+        "climo",
+        "ens",
+        "official",
+        "point",
+        "rain",
+        "sounding",
+        "wn3"
+      ],
+      "wn3": [
+        "precip",
+        "point",
+        "wind",
+        "compare"
+      ],
+      "wn3_member_layer": [
+        "outliers",
+        "tracks",
+        "lagged"
+      ]
+    },
+    "advocate": {
+      "stage": "after_tenting",
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Bash"
+      ],
+      "bb": [
+        "chart",
+        "ens",
+        "matrix",
+        "obs",
+        "point",
+        "sounding",
+        "trend"
+      ],
+      "wn3": [],
+      "wn3_member_layer": [],
+      "flags": {
+        "matrix": {
+          "require": [
+            "--show"
+          ],
+          "only": [
+            "--case",
+            "--show"
+          ]
+        }
+      }
+    },
+    "decision-analyst": {
+      "stage": "after_tenting",
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Bash"
+      ],
+      "bb": [
+        "ens",
+        "point"
+      ],
+      "wn3": [],
+      "wn3_member_layer": []
+    },
+    "standards-editor": {
+      "stage": "before_freeze",
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Bash"
+      ],
+      "bb": [
+        "lint"
+      ],
+      "wn3": [],
+      "wn3_member_layer": []
+    },
+    "scorekeeper": {
+      "stage": "before_freeze",
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Bash"
+      ],
+      "bb": [
+        "air",
+        "ledger",
+        "obs",
+        "official"
+      ],
+      "wn3": [],
+      "wn3_member_layer": [],
+      "flags": {
+        "air": {
+          "require": [
+            "--history"
+          ],
+          "forbid": [
+            "--taf",
+            "--status",
+            "--demand",
+            "--inbound",
+            "--conditional"
+          ]
+        }
+      }
+    },
+    "test-seat-a": {
+      "stage": "test",
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Bash"
+      ],
+      "bb": [
+        "point"
+      ],
+      "wn3": [],
+      "wn3_member_layer": []
+    },
+    "test-seat-b": {
+      "stage": "test",
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob"
+      ],
+      "bb": [],
+      "wn3": [],
+      "wn3_member_layer": []
+    },
+    "test-seat-fable": {
+      "stage": "test",
+      "tools": [
+        "Read"
+      ],
+      "bb": [],
+      "wn3": [],
+      "wn3_member_layer": []
+    },
+    "dashboard-editor": {
+      "stage": "before_freeze",
+      "tools": [
+        "Read"
+      ],
+      "bb": [],
+      "wn3": [],
+      "wn3_member_layer": []
+    }
+  }
+}

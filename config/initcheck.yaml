@@ -1,0 +1,9 @@
+# bb initcheck (level 3.4 segment 4; Product Document sections 6, 8 and 9; Observations tab
+# step 2): each model's first hours against the RTMA/URMA analysis at the point and the station.
+flag_delta_k: 1.1111111   # 2 °F: flag a model only when it is off from BOTH by more than this
+analysis_order: [rtma, urma]   # RTMA lands ~0.9 h after the hour, URMA ~7 h (models.yaml S6)
+analysis_back_h: 4
+station_tolerance_min: 40      # station report used if within this of the analysis hour
+models: [hrrr, rrfs]           # hourly point sources in models.yaml `point.sources`
+cycles_per_model: 2            # newest runs per model that cover the analysis hour (f >= 1)
+max_back_h: 12

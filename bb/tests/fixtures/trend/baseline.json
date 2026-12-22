@@ -1,0 +1,35 @@
+{
+ "schema": "baseline.v1",
+ "case": "rdu-freeze-20261207-2",
+ "label": "uncalibrated",
+ "events": [
+  {
+   "event": "E1",
+   "label": "uncalibrated",
+   "issuer": "baseline",
+   "gaps": [],
+   "kind": "temp_min",
+   "p_raw": 0.023809523809523808,
+   "centres": {
+    "noaa": {
+     "share": 0.0,
+     "members": 31,
+     "weight": 0.5
+    },
+    "canada": {
+     "share": 0.047619047619047616,
+     "members": 21,
+     "weight": 0.5
+    }
+   },
+   "p_nbm": 0.09076697627351521,
+   "nbm_product": "NBM qmd 20261207 06Z temp_min",
+   "p_wpc": null,
+   "wpc_product": null,
+   "p_base": 0.05728825004151951,
+   "basis": "members+nbm",
+   "members_used": 52
+  }
+ ],
+ "gaps": []
+}

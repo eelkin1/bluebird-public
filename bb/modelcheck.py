@@ -1,0 +1,491 @@
+"""    python -m bb.modelcheck run [--at UTC] [--root DIR] [--only hrrr,gfs]
+    python -m bb.modelcheck show [--root DIR]
+
+Code only. Nothing pushes, and nothing here feeds the K-ville number or any headline chance: the summaries are
+references (the data status card, a by-model line, the desk's seats). Every value is SI and at the model's
+native time step: a 3-hourly ensemble's day is made of whole 3-hour blocks, never hours spread inside one.
+Sources: Open-Meteo (HRRR, GFS, ECMWF ENS, GEPS; one call per model for all places, stamped with the run
+Open-Meteo says it serves, read before and after), IEM BUFKIT station files (RRFS) and the NOAA analysis
+files (RTMA, URMA). A source that fails is a gap; the check always finishes.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import statistics
+import sys
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from urllib.parse import urlencode
+from zoneinfo import ZoneInfo
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from bb import config  # noqa: E402
+
+UTC = timezone.utc
+VARS = ["temperature_2m", "precipitation", "snowfall", "wind_gusts_10m"]
+
+
+def settings() -> dict:
+    return config.load("modelcheck")
+
+
+def _utc(t: datetime) -> str:
+    return t.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _get(url: str, rng: str | None = None) -> bytes:
+    from bb import grib
+    return grib.http_get(url, rng)
+
+
+# ----- what Bluebird already has ------------------------------------------------------------------------------
+
+def records(root: Path, model: str, cfg: dict | None = None) -> list[dict]:
+    """Every line for `model`, oldest first (files are per UTC day of the pull)."""
+    d = root / (cfg or settings())["out_dir"] / model
+    out = []
+    for p in sorted(d.glob("*.jsonl")) if d.is_dir() else []:
+        for line in p.read_text().splitlines():
+            try:
+                out.append(json.loads(line))
+            except ValueError:
+                continue
+    return sorted(out, key=lambda r: (r.get("run_utc") or "", r.get("pulled_utc") or ""))
+
+
+def latest(root: Path, model: str, cfg: dict | None = None) -> dict | None:
+    recs = records(root, model, cfg)
+    return recs[-1] if recs else None
+
+
+def have(root: Path | None = None) -> dict[str, dict]:
+    """{model: {run_utc, pulled_utc}} for every model in config: what bb.datastatus shows as `have_utc`."""
+    cfg = settings()
+    out = {}
+    for m in cfg["models"]:
+        rec = latest(root or config.ROOT, m, cfg)
+        if rec:
+            out[m] = {"run_utc": rec["run_utc"], "pulled_utc": rec.get("pulled_utc")}
+    return out
+
+
+# ----- native steps and days ------------------------------------------------------------------------------------
+
+def native_ok(init: datetime, valid: datetime, native: list) -> bool:
+    """True when `valid` is one of the model's own output times (no interpolated hours)."""
+    lead = (valid - init).total_seconds() / 3600.0
+    if lead < 0:
+        return False
+    start = 0.0
+    for step, to_h in native:
+        if lead <= to_h + 1e-9:
+            return abs(((lead - start) / step) - round((lead - start) / step)) < 1e-9
+        start = float(to_h)
+    return False
+
+
+def _step_at(init: datetime, valid: datetime, native: list) -> int:
+    lead = (valid - init).total_seconds() / 3600.0
+    for step, to_h in native:
+        if lead <= to_h + 1e-9:
+            return int(step)
+    return int(native[-1][0])
+
+
+def _day_of_block(valid: datetime, step_h: int, tz: ZoneInfo) -> str:
+    """A precipitation block ending at `valid` belongs to the local day holding its middle."""
+    mid = valid - timedelta(hours=step_h / 2.0)
+    return mid.astimezone(tz).date().isoformat()
+
+
+def _pct(xs: list[float], q: float) -> float:
+    s = sorted(xs)
+    if len(s) == 1:
+        return s[0]
+    k = (len(s) - 1) * q
+    lo, hi = int(k), min(int(k) + 1, len(s) - 1)
+    return s[lo] + (s[hi] - s[lo]) * (k - lo)
+
+
+def _series(hourly: dict, key: str, member: str = "") -> list:
+    return hourly.get(f"{key}{member}") or []
+
+
+def blocks(times: list[datetime], hourly: dict, init: datetime, native: list, member: str = "") -> list[dict]:
+    """Native output times with the instant temperature/gust there and the precipitation and snow of the block
+    ending there (Open-Meteo spreads a block's total over its hours; the block sum is the model's own total)."""
+    t2m, pr, sn, gu = (_series(hourly, k, member) for k in VARS)
+    idx = {t: i for i, t in enumerate(times)}
+    out = []
+    for i, t in enumerate(times):
+        if not native_ok(init, t, native):
+            continue
+        step = _step_at(init, t, native)
+        hrs = [idx.get(t - timedelta(hours=h)) for h in range(step)]
+        if any(j is None for j in hrs) or (t - timedelta(hours=step)) < init:
+            p = s = None                 # the block isn't all inside the run: no total
+        else:
+            pv = [pr[j] if j < len(pr) else None for j in hrs]
+            sv = [sn[j] if j < len(sn) else None for j in hrs]
+            p = None if any(v is None for v in pv) else sum(pv) / 1000.0           # mm -> m
+            s = None if any(v is None for v in sv) else sum(sv) / 100.0 * 10.0 / 7.0   # 7:1 cm -> 10:1 m (as the desk's)
+        tv = t2m[i] if i < len(t2m) else None
+        gv = gu[i] if i < len(gu) else None
+        out.append({"t": t, "step": step, "t_k": None if tv is None else tv + 273.15,
+                    "gust_ms": None if gv is None else gv / 3.6, "precip_m": p, "snow_m": s})
+    return out
+
+
+def days_of(bl: list[dict], tz: ZoneInfo, ndays: int, first: str) -> dict[str, dict]:
+    """Per local day: high/low of the instant temperatures, the block totals and the strongest gust."""
+    out: dict[str, dict] = {}
+    for b in bl:
+        dt = b["t"].astimezone(tz).date().isoformat()
+        bd = _day_of_block(b["t"], b["step"], tz)
+        for day, key, v in ((dt, "t", b["t_k"]), (dt, "g", b["gust_ms"]), (bd, "p", b["precip_m"]),
+                            (bd, "s", b["snow_m"])):
+            if v is None:
+                continue
+            out.setdefault(day, {"t": [], "g": [], "p": [], "s": [], "hours": 0})[key].append(v)
+        out.setdefault(bd, {"t": [], "g": [], "p": [], "s": [], "hours": 0})
+        if b["precip_m"] is not None:
+            out[bd]["hours"] += b["step"]
+    last = (datetime.fromisoformat(first) + timedelta(days=ndays - 1)).date().isoformat()
+    res = {}
+    for day in sorted(out):
+        if day < first or day > last:
+            continue
+        d = out[day]
+        res[day] = {"high_k": max(d["t"]) if d["t"] else None, "low_k": min(d["t"]) if d["t"] else None,
+                    "precip_m": round(sum(d["p"]), 6) if d["p"] else None,
+                    "snow_m": round(sum(d["s"]), 5) if d["s"] else None,
+                    "gust_ms": round(max(d["g"]), 2) if d["g"] else None, "hours": d["hours"],
+                    "partial": d["hours"] < 24}
+    return res
+
+
+def det_summary(times, hourly, init, native, tz, ndays, first) -> list[dict]:
+    out = []
+    for day, d in days_of(blocks(times, hourly, init, native), tz, ndays, first).items():
+        out.append({"date": day, **{k: (round(v, 2) if isinstance(v, float) and k.endswith("_k") else v)
+                                    for k, v in d.items()}})
+    return out
+
+
+def members_in(hourly: dict) -> list[str]:
+    """'' (control) plus '_member01'... as Open-Meteo names them."""
+    ms = sorted({k[len("temperature_2m"):] for k in hourly if k.startswith("temperature_2m")})
+    return ms
+
+
+def ens_summary(times, hourly, init, native, tz, ndays, first, th: dict) -> list[dict]:
+    per: dict[str, list[dict]] = {}
+    for m in members_in(hourly):
+        for day, d in days_of(blocks(times, hourly, init, native, m), tz, ndays, first).items():
+            per.setdefault(day, []).append(d)
+    out = []
+    for day in sorted(per):
+        ds = per[day]
+        hi = [d["high_k"] for d in ds if d["high_k"] is not None]
+        lo = [d["low_k"] for d in ds if d["low_k"] is not None]
+        pr = [d["precip_m"] for d in ds if d["precip_m"] is not None]
+        sn = [d["snow_m"] for d in ds if d["snow_m"] is not None]
+        gu = [d["gust_ms"] for d in ds if d["gust_ms"] is not None]
+        row = {"date": day, "members": len(ds), "partial": any(d["partial"] for d in ds)}
+        for name, xs in (("high_k", hi), ("low_k", lo)):
+            if xs:
+                row[name] = {"p10": round(_pct(xs, 0.1), 2), "p50": round(statistics.median(xs), 2),
+                             "p90": round(_pct(xs, 0.9), 2)}
+        if pr:
+            row["precip_m_p50"] = round(statistics.median(pr), 6)
+            row["p_rain"] = round(sum(x >= th["rain_m"] for x in pr) / len(pr), 3)
+        if sn:
+            row["p_snow"] = round(sum(x >= th["snow_m"] for x in sn) / len(sn), 3)
+        if gu:
+            row["p_gust"] = round(sum(x >= th["gust_ms"] for x in gu) / len(gu), 3)
+        out.append(row)
+    return out
+
+
+# ----- sources ----------------------------------------------------------------------------------------------------
+
+def om_meta(url: str, get) -> datetime | None:
+    try:
+        j = json.loads(get(url).decode())
+        return datetime.fromtimestamp(int(j["last_run_initialisation_time"]), UTC)
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def om_available(url: str, get) -> datetime | None:
+    """When Open-Meteo says the newest run became available (its metadata's last_run_availability_time)"""
+    try:
+        j = json.loads(get(url).decode())
+        return datetime.fromtimestamp(int(j["last_run_availability_time"]), UTC)
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def om_url(spec: dict, places: list[dict], init: datetime, now: datetime) -> str:
+    reach_h = max(t for _, t in spec["native"])
+    end = init + timedelta(hours=reach_h)
+    days = max(1, min(16, (end.date() - now.date()).days + 1))
+    q = {"latitude": ",".join(f"{p['lat']:.4f}" for p in places),
+         "longitude": ",".join(f"{p['lon']:.4f}" for p in places),
+         "models": spec["om_model"], "hourly": ",".join(VARS), "timezone": "UTC",
+         "past_days": 1, "forecast_days": days}
+    return f"{spec['url']}?{urlencode(q)}"
+
+
+def _om_blocks(j) -> list[dict]:
+    return j if isinstance(j, list) else [j]
+
+
+def pull_open_meteo(spec: dict, places: list[dict], now: datetime, get, cfg: dict, ens: bool) -> dict:
+    before = om_meta(spec["meta_url"], get)
+    if before is None:
+        return {"gap": "run metadata unreadable"}
+    body = json.loads(get(om_url(spec, places, before, now)).decode())
+    after = om_meta(spec["meta_url"], get)
+    if after != before:
+        return {"gap": f"run changed during the pull ({_utc(before)} -> {after and _utc(after)})"}
+    avail = om_available(spec["meta_url"], get)
+    out = []
+    for p, blk in zip(places, _om_blocks(body)):
+        if blk.get("error"):
+            out.append({"id": p["id"], "gap": str(blk.get("reason"))[:120]})
+            continue
+        h = blk.get("hourly") or {}
+        times = [datetime.fromisoformat(t).replace(tzinfo=UTC) for t in h.get("time", [])]
+        tz = ZoneInfo(p.get("tz") or cfg.get("tz", "America/New_York"))
+        first = now.astimezone(tz).date().isoformat()
+        args = (times, h, before, spec["native"], tz, int(cfg["summary_days"]), first)
+        days = ens_summary(*args, cfg["thresholds"]) if ens else det_summary(*args)
+        out.append({"id": p["id"], "days": days})
+    return {"run": before, "places": out, "available": avail}
+
+
+def newest_bufkit(model: str, now: datetime, get, station: str) -> tuple[datetime, dict]:
+    from bb import sounding
+    return sounding.fetch(model, now, getter=lambda u, r=None: get(u, r), station=station)
+
+
+def pull_bufkit(spec: dict, places: list[dict], now: datetime, get, cfg: dict) -> dict:
+    from bb import sounding
+    st = [p for p in places if p["id"] in sounding.stations()]
+    if not st:
+        return {"gap": "no place here has a BUFKIT station file"}
+    run, out = None, []
+    for p in st:
+        try:
+            cyc, d = newest_bufkit(spec["model"], now, get, p["id"])
+        except (OSError, LookupError, ValueError) as e:
+            out.append({"id": p["id"], "gap": f"{type(e).__name__}: {e}"[:120]})
+            continue
+        run = cyc if run is None else max(run, cyc)
+        tz = ZoneInfo(p.get("tz") or cfg.get("tz", "America/New_York"))
+        first = now.astimezone(tz).date().isoformat()
+        rows = d["surface"]
+        times = [r["valid_utc"] for r in rows]
+        hourly = {"temperature_2m": [None if r.get("t2m_k") is None else r["t2m_k"] - 273.15 for r in rows],
+                  "precipitation": [r.get("P01M") for r in rows], "snowfall": [], "wind_gusts_10m": []}
+        out.append({"id": p["id"], "run_utc": _utc(cyc),
+                    "days": det_summary(times, hourly, cyc, [[1, 84]], tz, int(cfg["summary_days"]), first)})
+    return {"run": run, "places": out} if run else {"gap": "; ".join(x.get("gap", "") for x in out)[:200]}
+
+
+def newest_analysis(kind: str, now: datetime, back_h: int, place: dict, get) -> dict | None:
+    from bb import analysis
+    base = now.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
+    for h in range(int(back_h) + 1):
+        valid = base - timedelta(hours=h)
+        try:
+            a = analysis.point(kind, valid, place["lat"], place["lon"], getter=lambda u, r=None: get(u, r))
+        except (OSError, LookupError, ValueError):
+            continue
+        return a | {"valid": valid}
+    return None
+
+
+def pull_analysis(spec: dict, places: list[dict], now: datetime, get, cfg: dict, have: datetime | None) -> dict:
+    """The newest analysed hour; stops early when it is the hour Bluebird already has."""
+    first = newest_analysis(spec["kind"], now, int(spec["back_h"]), places[0], get)
+    if first is None:
+        return {"gap": f"no {spec['kind']} analysis in the last {spec['back_h']} h"}
+    run = first["valid"]
+    if have is not None and run <= have:
+        return {"run": run, "places": None}
+    out = []
+    for i, p in enumerate(places):
+        a = first if i == 0 else newest_analysis(spec["kind"], run + timedelta(minutes=59), 0, p, get)
+        if a is None:
+            out.append({"id": p["id"], "gap": "analysis point unreadable"})
+            continue
+        out.append({"id": p["id"], "values": {k: (round(v, 2) if isinstance(v, float) else v)
+                                              for k, v in a.items() if k not in ("valid", "kind", "valid_utc")}})
+    return {"run": run, "places": out}
+
+
+def newest_run(model: str, spec: dict, now: datetime, get, places: list[dict]) -> datetime | None:
+    """The newest run that is out, read cheaply (no data): Open-Meteo's metadata; BUFKIT/analysis read inside."""
+    if spec["via"] in ("open_meteo", "open_meteo_ens"):
+        return om_meta(spec["meta_url"], get)
+    return None
+
+
+# ----- the check ------------------------------------------------------------------------------------------------------
+
+def _parse(s: str | None) -> datetime | None:
+    if not s:
+        return None
+    return datetime.strptime(s, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+
+
+def check(now: datetime, root: Path | None = None, get=None, places: list[dict] | None = None,
+          only: list[str] | None = None, write: bool = True, out_root: Path | None = None) -> dict:
+    """One pass over every model. Returns {model: {status new | have | gap | late, run_utc, seconds, ...}}."""
+    root = root or config.ROOT
+    cfg = settings()
+    get = get or _get
+    if places is None:
+        from bb import watch
+        places = watch.places(now, root)[0]
+    places = [p for p in places if p.get("lat") is not None]
+    out_root = out_root or root          # where the records live (a practice run writes elsewhere)
+    t0 = time.monotonic()
+    res: dict[str, dict] = {}
+    for model, spec in cfg["models"].items():
+        if only and model not in only:
+            continue
+        if time.monotonic() - t0 > float(cfg["time_budget_s"]):
+            res[model] = {"status": "late", "detail": "time budget spent; next hour"}
+            continue
+        if not places:
+            res[model] = {"status": "gap", "detail": "no US place to pull for"}
+            continue
+        t = time.monotonic()
+        prev = latest(out_root, model, cfg)
+        have = _parse(prev.get("run_utc")) if prev else None
+        try:
+            newest = newest_run(model, spec, now, get, places)
+            if newest is not None and have is not None and newest <= have:
+                res[model] = {"status": "have", "run_utc": _utc(have), "seconds": round(time.monotonic() - t, 1)}
+                continue
+            if spec["via"] == "open_meteo":
+                got = pull_open_meteo(spec, places, now, get, cfg, ens=False)
+            elif spec["via"] == "open_meteo_ens":
+                got = pull_open_meteo(spec, places, now, get, cfg, ens=True)
+            elif spec["via"] == "bufkit":
+                got = pull_bufkit(spec, places, now, get, cfg)
+            else:
+                got = pull_analysis(spec, places, now, get, cfg, have)
+        except Exception as e:  # noqa: BLE001 - one model must not stop the check
+            got = {"gap": f"{type(e).__name__}: {e}"[:200]}
+        secs = round(time.monotonic() - t, 1)
+        if "gap" in got:
+            res[model] = {"status": "gap", "detail": got["gap"], "seconds": secs,
+                          "run_utc": _utc(have) if have else None}
+            continue
+        run = got["run"]
+        if (have is not None and run <= have) or got["places"] is None:
+            res[model] = {"status": "have", "run_utc": _utc(max(run, have) if have else run), "seconds": secs}
+            continue
+        line = {"schema": "modelcheck.v1", "model": model, "run_utc": _utc(run), "pulled_utc": _utc(now),
+                "via": spec["via"], "places": got["places"]}
+        if got.get("available"):
+            line["available_utc"] = _utc(got["available"])
+        if write:
+            p = out_root / cfg["out_dir"] / model / f"{now.astimezone(UTC):%Y%m%d}.jsonl"
+            p.parent.mkdir(parents=True, exist_ok=True)
+            with p.open("a") as f:
+                f.write(json.dumps(line, separators=(",", ":")) + "\n")
+        res[model] = {"status": "new", "run_utc": _utc(run), "seconds": secs,
+                      "path": str((Path(cfg["out_dir"]) / model / f"{now.astimezone(UTC):%Y%m%d}.jsonl"))}
+    return res
+
+
+def lags(root: Path | None = None, days: int = 7, now: datetime | None = None) -> dict:
+    """"""
+    root = root or config.ROOT
+    cfg = settings()
+    now = now or datetime.now(UTC)
+    out = {}
+    for model, spec in cfg["models"].items():
+        d = root / cfg["out_dir"] / model
+        rows = []
+        for p in sorted(d.glob("*.jsonl")) if d.exists() else []:
+            for ln in p.read_text().splitlines():
+                try:
+                    r = json.loads(ln)
+                except ValueError:
+                    continue
+                run = _parse(r.get("run_utc"))
+                seen = _parse(r.get("available_utc")) or _parse(r.get("pulled_utc"))
+                if run and seen and now - run <= timedelta(days=days):
+                    rows.append((run, (seen - run).total_seconds() / 3600, bool(r.get("available_utc")),
+                                 r.get("pulled_utc")))
+        if rows:          # the model's very first pass found a run already out for hours: not a sighting
+            first = min(x[3] or "" for x in rows)
+            rows = [x[:3] for x in rows if x[2] or x[3] != first]
+        if not rows:
+            continue
+        hs = sorted(h for _, h, _ in rows)
+
+        def p90(v: list[float]) -> float:
+            v = sorted(v)
+            return round(v[min(len(v) - 1, int(round(0.9 * (len(v) - 1))))], 2)
+        by = {}
+        for run, h, _ in rows:
+            by.setdefault(f"{run:%H}", []).append(h)
+        exact = all(e for _, _, e in rows)
+        out[model] = {"n": len(rows), "p90_h": p90(hs), "max_h": round(hs[-1], 2), "exact": exact,
+                      "by_cycle": {k: p90(v) for k, v in sorted(by.items())}, "expect_h": spec.get("expect_h"),
+                      "suggest_h": round(p90(hs) + (0.5 if exact else 0.0), 1)}
+    return out
+
+
+def summary_line(res: dict) -> str:
+    new = [m for m, r in res.items() if r["status"] == "new"]
+    gaps = [m for m, r in res.items() if r["status"] in ("gap", "late")]
+    s = f"models: {len(new)} new ({', '.join(new) or 'none'})"
+    return s + (f", gaps {', '.join(gaps)}" if gaps else "")
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="bb modelcheck")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("run")
+    r.add_argument("--at")
+    r.add_argument("--root")
+    r.add_argument("--only")
+    r.add_argument("--out", help="write records under this folder instead of the root (practice runs)")
+    s = sub.add_parser("show")
+    s.add_argument("--root")
+    lg = sub.add_parser("lags", help="posting lags from the records (p90 per model and cycle) against expect_h")
+    lg.add_argument("--root")
+    lg.add_argument("--days", type=int, default=7)
+    a = ap.parse_args(argv)
+    root = Path(a.root) if a.root else None
+    if a.cmd == "lags":
+        print(json.dumps(lags(root, a.days), indent=1))
+        return 0
+    if a.cmd == "show":
+        cfg = settings()
+        for m in cfg["models"]:
+            rec = latest(root or config.ROOT, m, cfg)
+            print(f"{m:6} {rec['run_utc'] if rec else '-'}")
+        return 0
+    now = datetime.fromisoformat(a.at.replace("Z", "+00:00")) if a.at else datetime.now(UTC)
+    res = check(now, root, only=a.only.split(",") if a.only else None, out_root=Path(a.out) if a.out else None)
+    print(json.dumps(res, indent=1))
+    print(summary_line(res))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,440 @@
+"""One morning push per plan, and one "it changed" push (step 4 Q2; next-phase addendum change 7)."""
+
+from __future__ import annotations
+
+import json
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from bb import cards, config, pushtable, pushwords, render, units
+
+TZ = ZoneInfo("America/New_York")
+SENT = ("sent", "sending")
+SNOW = "snow_depth_new"
+# A Standing Watch group as an event, so it is worded like every other push. The rest (severe storms, heat, tropical,
+# a model shift, NWS products) keep their own words.
+GROUP_VAR = {"snow": (SNOW, ">="), "snow_major": (SNOW, ">="), "wind": ("wind_gust", ">="),
+             "cold": ("air_temperature", "<="), "rain": ("precip_amount", ">="), "ice": ("ice_accretion", ">="),
+             "ice_hi": ("ice_accretion", ">=")}
+
+
+def _t(s: str) -> datetime:
+    return datetime.fromisoformat(s.replace("Z", "+00:00"))
+
+
+def _at(h: dict) -> datetime | None:
+    s = h.get("sending_utc") or h.get("sent_utc")
+    return _t(s) if s else None
+
+
+def group_line(group: str) -> float | None:
+    hz = config.load("tripwires")["hazards"]
+    return {"snow": lambda: min(hz["snow"]["event_m"].values()), "snow_major": lambda: min(hz["snow_major"]["event_m"].values()),
+            "wind": lambda: hz["wind"]["event_gust_ms"], "cold": lambda: hz["cold"]["event_min_k"],
+            "rain": lambda: hz["rain"]["event_24h_m"], "ice": lambda: 0.000254, "ice_hi": lambda: 0.00254
+            }.get(group, lambda: None)()
+
+
+def snow_number(card: dict, rec: dict) -> float | None:
+    """The chance a snow card shows, on the app and the widget alike"""
+    if card.get("group") not in ("snow", "snow_major") or card.get("rest_of_day"):
+        return None
+    rows = [r for r in rec.get("trip_days") or [] if r.get("place") == card["place"] and card["first"] <= str(r.get("date")) <= card["last"]]
+    lo = max((float(r["snow_lo"]) for r in rows if r.get("snow_lo") is not None), default=None)
+    if card["group"] == "snow" or lo is None:
+        return lo if card["group"] == "snow" else None
+    hi = max((float(r["snow_hi"]) for r in rows if r.get("snow_hi") is not None), default=card.get("p_max"))
+    return None if hi is None else min(hi, lo)
+
+
+def _span(first: str, last: str, tz: ZoneInfo) -> dict:
+    s = datetime.combine(date.fromisoformat(first), datetime.min.time(), tz)
+    e = datetime.combine(date.fromisoformat(last) + timedelta(days=1), datetime.min.time(), tz)
+    return {"start_utc": cards.utc_text(s), "end_utc": cards.utc_text(e), "tz": tz.key}
+
+
+def card_event(card: dict, rec: dict) -> dict:
+    """A Standing Watch card as a framed event: place, days, variable and line."""
+    p = next((p for p in rec.get("places", []) if p["id"] == card["place"]), {})
+    var, op = GROUP_VAR.get(card["group"], (None, None))
+    ev = {"place": {"name": p.get("name") or "", "lat": p.get("lat"), "lon": p.get("lon")},
+          "window": _span(card["first"], card["last"], TZ), "variable": var, "wording": ""}
+    if var:
+        ev["threshold"] = {"op": op, "value": group_line(card["group"])}
+    return ev
+
+
+def in_plan(card: dict, rec: dict) -> dict | None:
+    """The plan place a card is at, when its days touch the plan's own days; None for home or for other days there."""
+    p = next((p for p in rec.get("places", []) if p["id"] == card["place"]), None)
+    if not p or not p.get("plan_type") or not p.get("from"):
+        return None
+    return p if card["first"] <= (p.get("to_date") or p["from"]) and card["last"] >= p["from"] else None
+
+
+def gone_by(card: dict, rec: dict) -> bool:
+    """Weather at a trip's place after the trip"""
+    p = next((p for p in rec.get("places", []) if p["id"] == card["place"]), {})
+    return p.get("plan_type") == "trip" and bool(p.get("to_date")) and card["first"] > p["to_date"]
+
+
+
+
+def event_note(ev: dict, p: float | None) -> dict:
+    """"""
+    th, pl, w = ev.get("threshold") or {}, ev.get("place") or {}, ev.get("window") or {}
+    return {"variable": ev.get("variable"), "op": th.get("op"), "value": th.get("value"), "lat": pl.get("lat"),
+            "lon": pl.get("lon"), "start_utc": w.get("start_utc"), "end_utc": w.get("end_utc"), "p": p}
+
+
+def today_pushes(hist: list[dict], now: datetime) -> list[dict]:
+    day = now.astimezone(TZ).date()
+    return [h for h in hist if h.get("status") in SENT and _at(h) and _at(h).astimezone(TZ).date() == day]
+
+
+def told_today(card: dict, rec: dict, hist: list[dict], now: datetime, p: float | None = None) -> bool:
+    """A push today already said this hazard's own line (or a worse one) here for these days, at a chance no more than
+    `changed_points` below the card's (`p`, else its p_max). An NWS product is always news of its own."""
+    p = card.get("p_max") if p is None else p
+    pts = float(pcfg()["changed_points"]) / 100 - 1e-9
+    if card.get("official"):
+        return False
+    ev = card_event(card, rec)
+    if not ev.get("threshold") or ev["place"]["lat"] is None:
+        return False
+    v, low = ev["threshold"]["value"], ev["threshold"]["op"].startswith("<")
+    for h in today_pushes(hist, now):
+        for n in h.get("events") or []:
+            if n.get("p") is None or n.get("variable") != ev["variable"] or n.get("lat") is None or n.get("value") is None:
+                continue
+            if p is not None and p - n["p"] >= pts:
+                continue
+            near = abs(n["lat"] - ev["place"]["lat"]) < 0.25 and abs(n["lon"] - ev["place"]["lon"]) < 0.35
+            same = str(n.get("op", ">=")).startswith("<") == low
+            hard = n["value"] <= v + 1e-6 if low else n["value"] >= v - 1e-6
+            if near and same and hard and n["start_utc"] < ev["window"]["end_utc"] and ev["window"]["start_utc"] < n["end_utc"]:
+                return True
+    return False
+
+
+def plan_told(hist: list[dict], plan_id: str) -> list[dict]:
+    """Pushes that gave this plan's own number, oldest first."""
+    return sorted((h for h in hist if h.get("plan_id") == plan_id and h.get("status") in SENT and h.get("p") is not None
+                   and _at(h)), key=_at)
+
+
+def before(hist: list[dict], plan_id: str | None, ev: dict, now: datetime) -> dict | None:
+    """{p, at_utc}"""
+    for h in reversed(plan_told(hist, plan_id) if plan_id else []):
+        n = h.get("lead_event") or {}
+        if n.get("variable") == ev.get("variable") and n.get("value") == (ev.get("threshold") or {}).get("value") \
+                and _at(h).astimezone(TZ).date() < now.astimezone(TZ).date():
+            return {"p": h["p"], "at_utc": cards.utc_text(_at(h))}
+    return None
+
+
+# ---------------------------------------------------------------- the hourly numbers
+
+
+def stay(rec: dict | None, plan_id: str) -> dict | None:
+    r = next((r for r in (rec or {}).get("trip_days") or [] if r.get("date") == "stay" and r.get("place") == plan_id), None)
+    return r if r and r.get("snow_lo") is not None else None
+
+
+def inputs_of(row: dict) -> str:
+    """Which model runs a stay row was counted from: run times, or the votes themselves in older records."""
+    return json.dumps(row.get("runs") or row.get("votes") or row.get("snow_lo"), sort_keys=True)
+
+
+def starts(row: dict | None) -> str | None:
+    """The likely start of the snow, from the members' own timing."""
+    from bb import answers
+    if not row:
+        return None
+    a = answers.from_stay_row(row, "")
+    w = ((a or {}).get("headline") or {}).get("window") or {}
+    return w.get("likely_utc")
+
+
+def inch(row: dict | None, now: datetime) -> dict | None:
+    """When a plan's snow reaches an inch, and what has fallen or is still ahead (dots.inch_pooled)."""
+    from bb import dots
+    try:
+        return dots.inch_pooled((row or {}).get("timing"), now)
+    except (KeyError, ValueError, TypeError, IndexError):
+        return None
+
+
+def newest_row(plan_id: str | None, now: datetime, root: Path) -> dict | None:
+    """The plan's newest recorded stay row, no more than 12 hours old."""
+    rows = series(plan_id, now, root, hours=12) if plan_id else []
+    return rows[-1][1] if rows else None
+
+
+def plan_starts(plan_id: str | None, now: datetime, root: Path) -> str | None:
+    """The likely start in the plan's newest recorded numbers."""
+    return starts(newest_row(plan_id, now, root))
+
+
+def series(plan_id: str, now: datetime, root: Path, hours: float = 48) -> list[tuple[datetime, dict]]:
+    """Every stay row recorded for a plan in the last `hours`, oldest first (hourly and 7:12 am records)."""
+    w = config.load("tripwires")["watch"]
+    out = []
+    since = now - timedelta(hours=hours)
+    for folder in (w["refresh"]["out_dir"], w["out_dir"]):
+        d = root / folder
+        for f in sorted(d.glob("*.json")) if d.is_dir() else []:
+            try:
+                at = datetime.strptime(f.stem[1:], "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
+            except ValueError:
+                continue
+            if since <= at <= now:
+                row = stay(json.loads(f.read_text()), plan_id)
+                if row:
+                    out.append((at, row))
+    return sorted(out, key=lambda x: x[0])
+
+
+def newest(now: datetime, root: Path) -> dict | None:
+    """The newest record of today with trip numbers, hourly or 7:12 am."""
+    w = config.load("tripwires")["watch"]
+    files = [f for folder in (w["refresh"]["out_dir"], w["out_dir"]) for f in (root / folder).glob("*.json")]
+    day = now.astimezone(TZ).date().isoformat()
+    for f in sorted(files, key=lambda f: f.stem[1:], reverse=True)[:12]:
+        rec = json.loads(f.read_text())
+        if rec.get("trip_days") and rec.get("local_date") == day and f.stem[1:] <= now.strftime("%Y%m%dT%H%M%SZ"):
+            return rec
+    return None
+
+
+# ---------------------------------------------------------------- the morning push
+
+
+def active_plans(rec: dict, now: datetime) -> list[dict]:
+    """"""
+    td = config.load("tripwires")["watch"].get("trip_daily") or {}
+    today = now.astimezone(TZ).date()
+    out = []
+    for p in rec.get("places", []):
+        if not p.get("from") or not any(r["place"] == p["id"] for r in rec.get("trip_days") or []):
+            continue
+        a, b = date.fromisoformat(p["from"]), date.fromisoformat(p.get("to_date") or p["from"])
+        if a - timedelta(days=int(td.get("lead_days", 5))) <= today <= b:
+            out.append(p)
+    return out
+
+
+def desk_working(plan_id: str, now: datetime, root: Path) -> bool:
+    """This morning's briefing is about this plan and may still push: its case is framed, and it is before the time
+    the plan's push stops waiting for it (watch.push.plan_fallback_after)."""
+    from bb import morningbrief
+    try:
+        q = json.loads((root / "cases" / morningbrief.case_id(now) / "question.json").read_text())
+    except (OSError, ValueError):
+        return False
+    hh, mm = (int(x) for x in str(pcfg()["plan_fallback_after"]).split(":"))
+    loc = now.astimezone(TZ)
+    return q.get("plan_id") == plan_id and (loc.hour, loc.minute) < (hh, mm)
+
+
+def _also(card: dict, rec: dict, now: datetime) -> str:
+    """'Also hard cold ...': one Heads-up inside its plan's push."""
+    from bb import watchpush as wp
+    ev = card_event(card, rec)
+    span = pushwords.when(ev["window"]["start_utc"], ev["window"]["end_utc"], now, TZ.key)
+    if card.get("p_max") is None:
+        return f"Also {card.get('official') or wp.WHAT.get(card['group'], card['group']).lower()}, {span}."
+    what = pushwords.phrase(ev) if ev.get("threshold") else wp.WHAT.get(card["group"], card["group"]).lower()
+    return f"Also {pushwords.chance(what, card['p_max'])}, {span}."
+
+
+def trip_events(place: dict, rec: dict) -> list[tuple[dict, float | None]]:
+    """The plan's own questions with the models' numbers: 1 in and 4 in of snow over the stay."""
+    rows = [r for r in rec.get("trip_days") or [] if r["place"] == place["id"]]
+    row = next((r for r in rows if r.get("date") == "stay"), None)
+    if row is None:                               # an older record with no whole stay: the largest day
+        got = [r for r in rows if r.get("snow_lo") is not None]
+        row = max(got, key=lambda r: r["snow_lo"]) if got else {}
+    w = row.get("window")
+    win = {"start_utc": w[0], "end_utc": w[1], "tz": TZ.key} if w else \
+        _span(place["from"], place.get("to_date") or place["from"], TZ)
+    base = {"place": {"name": place.get("name") or "", "lat": place.get("lat"), "lon": place.get("lon")}, "window": win,
+            "variable": SNOW, "wording": ""}
+    return [(base | {"threshold": {"op": ">=", "value": group_line(g)}}, row.get(k))
+            for g, k in (("snow", "snow_lo"), ("snow_major", "snow_hi"))]
+
+
+def plan_line(place: dict, rec: dict, hist: list[dict], now: datetime, riders: list[dict] = ()) -> dict | None:
+    """The models' push for a plan: {line, p, do, lead_event, events, rode (ids of the Heads-ups it carries)}."""
+    evs = trip_events(place, rec)
+    row = stay(rec, place["id"])
+    c = pushwords.call(evs, now, place.get("plan_type") or "trip", starts_utc=starts(row),
+                       before=before(hist, place["id"], evs[0][0], now),
+                       fallen=inch(row, now),
+                       also=[_also(r, rec, now) for r in riders if r["group"] not in ("snow", "snow_major")])
+    if c is None:
+        return None
+    days = [r for r in rec["trip_days"] if r["place"] == place["id"] and r.get("date") != "stay"
+            and r.get("snow_lo") is not None and r["date"] >= now.astimezone(TZ).date().isoformat()]
+    line = c["line"]
+    if len(days) > 1:
+        line = pushwords.fit([line], ["By day: " + ", ".join(
+            f"{date.fromisoformat(r['date']):%a} {render.pct_text(r['snow_lo'])}" for r in days) + "."])
+    major = next((r for r in riders if r["group"] == "snow_major"), None)
+    if major and "4 inches or more" not in line:
+        line = pushwords.fit([line], [_also(major, rec, now)])
+    # the plan's own number covers its 1 in snow case; any other Heads-up only rides when its words fitted
+    rode = [r for r in riders if r["group"] == "snow" or _also(r, rec, now) in line
+            or (r["group"] == "snow_major" and "4 inches or more" in line)]
+    return {"line": line, "p": evs[0][1], "lead_event": event_note(*evs[0]), "likely_utc": starts(row),
+            "inch_utc": (inch(row, now) or {}).get("likely_utc"), "events": [event_note(*evs[i]) for i in c["said"] if i < len(evs)] + [event_note(card_event(r, rec), r.get("p_max")) for r in rode],
+            "rode": [r["id"] for r in rode]}
+
+
+def morning(rec: dict, hist: list[dict], now: datetime, root: Path, heads: list[dict] = ()) -> list[dict]:
+    """The plan pushes due now, not yet checked against the push table: [{kind, case, plan_id, line, ...}]. `heads`:
+    the Heads-up cards that have not been pushed; the ones at a plan's place ride in its push."""
+    out = []
+    done = {h.get("plan_id") for h in today_pushes(hist, now) if h.get("p") is not None}
+    for p in active_plans(rec, now):
+        if p["id"] in done or desk_working(p["id"], now, root):
+            continue
+        c = plan_line(p, rec, hist, now, [h for h in heads if h["place"] == p["id"] and in_plan(h, rec)])
+        if c:
+            out.append({"kind": "trip_daily", "case": f"trip-{p['id']}", "plan_id": p["id"],
+                        "group": "snow" if c["p"] is not None and c["p"] >= 0.5 else "trip",      # the storm reserve
+                        "screen": rec["run"], **c})
+    return out
+
+
+# ---------------------------------------------------------------- it changed
+
+
+def pcfg() -> dict:
+    return config.load("tripwires")["watch"]["push"]
+
+
+def _told_p(last: dict, group: str) -> float | None:
+    """The number a push gave for 1 in or 4 in of snow; None when its words didn't say."""
+    if group == "snow":
+        return last["p"]
+    return next((e["p"] for e in last.get("events") or [] if e.get("variable") == SNOW and e.get("p") is not None
+                 and abs((e.get("value") or 0) - group_line(group)) < 1e-6), None)
+
+
+def _newer(base: dict, cur: dict) -> list[str]:
+    """The ensembles with a newer run than at the last push; older records without run times: whose votes differ."""
+    key = "runs" if base.get("runs") and cur.get("runs") else "votes"
+    x, y = base.get(key) or {}, cur.get(key) or {}
+    return [f for f in y if x.get(f) != y[f]]
+
+
+def _agree(base: dict, cur: dict, key: str, way: int) -> bool:
+    """"""
+    least = float(pcfg()["changed_family_points"]) / 100 - 1e-9
+    va, vb = base.get("votes") or {}, cur.get("votes") or {}
+    moved = [f for f in _newer(base, cur) if (va.get(f) or {}).get(key) is not None and (vb.get(f) or {}).get(key) is not None
+             and (vb[f][key] - va[f][key]) * way >= least]
+    return len(moved) >= 2
+
+
+def change(rows: list[tuple[datetime, dict]], last: dict, now: datetime) -> dict | None:
+    """The move since the last push, when it is real: {group (snow or snow_major), p, was, start_utc, why}. `rows`: the
+    plan's recorded numbers, oldest first; `last`: the push {p, events, likely_utc, sending_utc}."""
+    sent = _at(last)
+    then = [r for at, r in rows if at <= sent]
+    since = [r for at, r in rows if at > sent]
+    if not then or not since:
+        return None
+    base, cur = then[-1], since[-1]
+    other = [r for r in since if inputs_of(r) != inputs_of(cur)]
+    if inputs_of(cur) == inputs_of(base) or not other:
+        return None
+    held = other[-1]
+    if any(set(r.get("families") or []) != set(cur.get("families") or []) for r in (base, held)):
+        return None
+    line = float(pcfg()["changed_points"]) / 100 - 1e-9
+
+    def moved(group: str, key: str) -> bool:
+        told = _told_p(last, group)
+
+        def far(r: dict) -> int:
+            if r.get(key) is None or base.get(key) is None:
+                return 0
+            a = r[key] - base[key]
+            b = a if told is None else r[key] - told
+            return (1 if a > 0 else -1) if min(abs(a), abs(b)) >= line and a * b > 0 else 0
+        return bool(far(cur)) and far(cur) == far(held) and _agree(base, cur, key, far(cur))
+    down = pushwords.inch_down(inch(cur, now))          # an inch already down is not a change to plan for
+    one, major = not down and moved("snow", "snow_lo"), moved("snow_major", "snow_hi")
+    act = float(config.load("preferences")["act_at"]["trip"])
+    group = "snow_major" if major and (not one or max(cur["snow_hi"], base["snow_hi"]) >= act) else "snow"
+    was = _told_p(last, group)
+    out = {"group": group, "p": cur["snow_hi" if group == "snow_major" else "snow_lo"], "start_utc": starts(cur),
+           "was": was if was is not None else base.get("snow_hi"), "why": ["odds"] if one or major else []}
+    # the time half the members reach an inch, not their first flurry (N1): logged until recorded storms show how much
+    # it moves by itself
+    begun, new, mid = last.get("inch_utc"), (inch(cur, now) or {}).get("likely_utc"), (inch(held, now) or {}).get("likely_utc")
+    out["inch_utc"] = new
+    if begun and new and mid and min(last["p"], cur["snow_lo"]) >= float(pcfg()["changed_timing_min_p"]) and _t(new) > now \
+            and len(_newer(base, cur)) >= 2:
+        h1, h2 = ((_t(x) - _t(begun)).total_seconds() / 3600 for x in (new, mid))
+        if min(abs(h1), abs(h2)) >= float(pcfg()["changed_hours"]) - 1e-9 and h1 * h2 > 0:
+            out["why"].append("timing")
+    return out if out["why"] else None
+
+
+def changed(rec: dict, hist: list[dict], now: datetime, root: Path) -> list[dict]:
+    """The "it changed" pushes due now, not yet checked against the push table. `log_only`: a move in timing alone,
+    recorded and not sent while `changed_timing` is log."""
+    out = []
+    quiet_timing = pcfg()["changed_timing"] != "push"
+    for p in active_plans(rec, now):
+        told = [h for h in plan_told(hist, p["id"]) if (h.get("lead_event") or {}).get("variable") == SNOW
+                and abs((h["lead_event"].get("value") or 0) - group_line("snow")) < 1e-6]
+        if not told or _at(told[-1]).astimezone(TZ).date() != now.astimezone(TZ).date():
+            continue                              # the morning push comes first
+        c = change(series(p["id"], now, root), told[-1], now)
+        if c is None:
+            continue
+        log_only = quiet_timing and c["why"] == ["timing"]
+        said = c | {"why": ["odds"]} if quiet_timing and "odds" in c["why"] else c
+        line = changed_line(p, rec, told[-1], said, now)
+        evs = trip_events(p, rec)
+        lead = evs[1][0] if c["group"] == "snow_major" else evs[0][0]
+        notes = [event_note(lead, c["p"])]
+        if c["group"] == "snow_major" and _inch(evs) in line:
+            notes.append(event_note(*evs[0]))
+        out.append({"kind": "sw_changed", "case": f"trip-{p['id']}", "plan_id": p["id"], "group": c["group"], "line": line,
+                    "p": c["p"], "likely_utc": c["start_utc"], "inch_utc": c["inch_utc"], "lead_event": notes[0], "events": notes,
+                    "why_changed": c["why"], "screen": rec["run"]} | ({"log_only": True} if log_only else {}))
+    return out
+
+
+def _inch(evs: list[tuple[dict, float | None]]) -> str:
+    return pushwords._cap(pushwords.chance(pushwords.phrase(evs[0][0]), evs[0][1])) + "."
+
+
+def changed_line(place: dict, rec: dict, last: dict, c: dict, now: datetime) -> str:
+    """"""
+    evs = trip_events(place, rec)
+    at = 1 if c.get("group") == "snow_major" else 0
+    evs[at] = (evs[at][0], c["p"])
+    from bb import skeleton
+    a = skeleton.advice(evs, place.get("plan_type") or "trip")
+    name, what, ago = pushwords.place(place.get("name")), pushwords.phrase(evs[at][0]), pushwords.ago(cards.utc_text(_at(last)), now)
+    d, was = render.display_pct(c["p"]), render.pct_text(c.get("was", last["p"]))
+    if "odds" in c["why"]:
+        head = f"{name}: {what} now {render.word(d)} ({d}%), was {was} {ago}."
+        if render.word(d) in ("almost no chance", "roughly even odds"):
+            head = f"{name}: now {render.word(d)} of {what} ({d}%), was {was} {ago}."
+    else:
+        head = f"{name}: the timing moved. {what[:1].upper() + what[1:]} still at {d}%."
+    timing = None
+    if c.get("start_utc") and _t(c["start_utc"]) > now and c["p"] >= 0.35:
+        timing = f"Likely starting {pushwords.clock(c['start_utc'])}."
+    if "timing" in c["why"]:
+        timing = f"Likely there by {pushwords.clock(c['inch_utc'])}, was {pushwords.clock(last['inch_utc'])}."
+        return pushwords.fit([head, timing, a["do"]], [])
+    return pushwords.fit([head, a["do"]], [_inch(evs) if at and evs[0][1] is not None else None, timing])

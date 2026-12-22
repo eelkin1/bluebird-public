@@ -1,0 +1,15 @@
+# Level 1.8 heartbeat run (Product Document section 24, Reliability: idempotent runs and
+# heartbeat). One daily slot on the real schedule; the run claims it, writes heartbeat cards
+# and sends at most one controlled push for the whole level.
+slot:
+  prefix: hb                 # slot id = <prefix>-<local date YYYYMMDD>
+  local_time: "07:12"        # scheduled start, local wall time
+  tz: America/New_York       # schedules use CRON_TZ=America/New_York
+  early_minutes: 30          # a run this early still claims today's slot
+  late_minutes: 120          # later than this, the marker records the run as late
+  grace_minutes: 45          # footer turns amber this long after the next slot is due
+branch: claude/heartbeat     # where slot markers and alert files are committed
+history_days: 3              # days the footer strip shows; level 1.8 is done at 3 green
+push:
+  alert_id: heartbeat-1      # at most once: alerts/<alert_id>.json is committed before it fires
+  text: "Bluebird heartbeat ✓ · desk ran {time} ET on {day}. This is the one test push."

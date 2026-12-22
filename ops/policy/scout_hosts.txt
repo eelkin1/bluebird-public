@@ -1,0 +1,59 @@
+# Hosts the Scout may WebFetch (ops/hooks/seat_policy.py). One host per line.
+# Exact host, or "*.example.org" for its subdomains (not the bare domain).
+# User-content hosts (social media, forums, file shares, page builders, link shorteners) are never listed.
+# Level 4.4b list (after the R2 review: exact Duke hosts, no *.duke.edu; nj.com and cbsnews.com dropped). Each host must also be allowed in the bluebird-run environment's network
+# settings, or the fetch fails there too. A-grade hosts are only duke.edu and *.weather.gov.
+
+# Official weather (NWS, NOAA)
+*.weather.gov
+mping.nssl.noaa.gov
+www.spc.noaa.gov
+www.wpc.ncep.noaa.gov
+
+# Volunteers
+www.cocorahs.org
+maps.cocorahs.org
+
+# Duke
+duke.edu
+www.duke.edu
+today.duke.edu
+emergency.duke.edu
+
+# Airlines (waivers, operations)
+news.example.com
+www.delta.com
+www.aa.com
+news.aa.com
+www.united.com
+www.jetblue.com
+www.southwest.com
+
+# Airports
+www.massport.com
+www.rdu.com
+www.panynj.gov
+
+# Roads
+www.drivenc.gov
+www.ncdot.gov
+www.mass511.com
+www.mass.gov
+www.511nj.org
+
+# Power
+poweroutage.us
+www.duke-energy.com
+www.eversource.com
+www.nationalgridus.com
+
+# Local broadcasters and papers (Raleigh-Durham, Boston, New Jersey/New York)
+www.wral.com
+abc11.com
+www.cbs17.com
+www.newsobserver.com
+www.wcvb.com
+www.boston25news.com
+www.nbcboston.com
+www.nbcnewyork.com
+abc7ny.com

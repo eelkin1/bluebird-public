@@ -1,0 +1,297 @@
+# App card contract
+
+Product Document section 22 ("How data reaches the app"). The repository is canonical; the
+app's database is a published copy that `bb app sync` can rebuild. `bb.cards` builds and
+validates every document described here; runs never hand-write a card.
+
+## Collections
+
+| Collection | Written by | Read by | Holds |
+| --- | --- | --- | --- |
+| `cards` | runs only (through `ArtifactData` batch) | the page | one document per card |
+| `taps` | the page only | runs (read, validate, copy to the ledger) | one document per tap |
+
+## Card document (`cards/<doc_id>`)
+
+`doc_id` is the `card_id` with `/` replaced by `~` (database ids are one path segment).
+
+| Field | Type | Rule |
+| --- | --- | --- |
+| `card_id` | string | `<tab>/<case_or_plan>/<slot>`; tab is one of `now`, `kville`, `briefings`, `trips`, `scorecard`, `ops`, `context`, `knows` (level R1, `bb.pack`), `replies` (level R1, `bb.requests`), `desk` (level R1, `bb.deskroom`); the other two parts match `[a-z0-9][a-z0-9_.-]{0,63}` |
+| `version` | integer | card contract version, currently `1` |
+| `issued_utc` | string | UTC, `YYYY-MM-DDTHH:MM:SSZ` |
+| `stale_after_utc` | string | UTC, later than `issued_utc`; past it the page shows the card as stale |
+| `desk_version` | string | the commit the run started from (short sha) |
+| `writer` | string | the writer slot that owns this card; a card is never written by two slots |
+| `model_runs` | list | `{model, cycle_utc}` per model run used; may be empty (heartbeat) |
+| `payload` | object | tab-specific content; numbers in SI, rendered by the page |
+
+The database keeps its own document `version` for conflict checks; that is separate from the
+contract `version` above. A run reads the current database versions first and pins each
+write (`if_version`); on a conflict it re-reads and retries once (section 22).
+
+### Heartbeat cards
+
+`card_id = now/heartbeat/<stage>`, stage one of `start`, `baseline_published`,
+`agents_done`, `pushed`. Payload: `{run_id, slot, stage, status}` with status `ok` or
+`failed`. The footer reads the latest `pushed` card ("Desk last ran 4:24 pm ✓") and turns
+amber after one missed slot and red after two.
+
+## Tap document (`taps/<tap_id>`)
+
+| Field | Type | Rule |
+| --- | --- | --- |
+| `tap_id` | string | `[a-z0-9][a-z0-9_.-]{0,63}`, made by the page |
+| `kind` | string | `grace`, `not_yet`, `unknown`, `pause_pushes`, `tenting_season`, `test`, `reading`, `shift`, `push_limit` or `catchup_check` |
+| `value` | boolean | the state the tap sets |
+| `tapped_utc` | string | UTC, `YYYY-MM-DDTHH:MM:SSZ` |
+| `nights` | list, optional | grace only: the night(s) the grace covers, `YYYY-MM-DD` (evening date), 1 to 7 |
+| `called_utc` | string, optional | grace only: when grace was announced (UTC) |
+| `until_utc` | string, optional | grace only: the announced end, if any (UTC) |
+| `reason` | string, optional | grace only: `cold`, `ice`, `snow`, `storm`, `wind`, `lightning`, `weather` (weather) or `p_checks`, `event`, `game`, `other` (programmed) |
+
+### Grace taps from the page
+
+- **Grace:** `value: true`, `called_utc` (the posted time he enters, not later than the tap),
+  `nights` (tonight plus up to 6 more, evening dates in Durham time), `until_utc` if announced
+  (after `called_utc`), `reason` one of `weather`, `p_checks`, `event`, or absent (not stated).
+- **No grace:** `value: false`, `nights: [tonight]`, no times.
+- **Nothing announced yet:** `kind: not_yet`, `value: true`, the four tap fields only. The ledger
+  files it as an `outcome_check` line: no call seen by `tapped_utc`.
+- **Daily push limit (step 4 Q2):** `kind: push_limit`, `value: true`, `n`: one of `config/alerts.yaml`
+  `daily_limit.options`. The newest wins, against a change he asked for in words (`bb.pushtable.limit`).
+- **Dry-run check-in:** `kind: catchup_check`, `value: true`, `nights: [last night]`. On dry-run
+  mornings (config/ladder.yaml `rehearsal`) the catch-up card shows last night's saved readings and one
+  "Got it" button. The ledger files it as an `outcome_check` line (`kville_catchup_dryrun`), never an outcome.
+- A later tap for the same night replaces an earlier one in scoring (`ledger.latest_calls`); the
+  ledger keeps both.
+
+### Reading taps (`kind = reading`, the R9 reading box)
+
+A reading tap has exactly the four tap fields above plus these, and none of the grace fields.
+`value` is always `true`.
+
+| Field | Type | Rule |
+| --- | --- | --- |
+| `read_utc` | string | the minute Owner looked at the app (UTC), not later than the tap |
+| `app_f` | integer | the temperature the app showed, whole °F as displayed (the one input kept in °F, because it is the observation; `bb.readings` converts to kelvin) |
+| `location` | string | the app's location setting: `27708`, `kville_gps`, `durham` or `other` |
+
+`bb.readings ingest` files each valid reading once (by `tap_id`) under `data/kville/readings/`,
+tagged prompted or spontaneous and in or out of the 21:00-02:00 ET window, with the section 19
+context fields left empty for a later filler.
+
+Runs never write `taps`. They validate each tap against this table, drop any that fail
+(logged, never acted on) and copy the valid ones to the ledger once, keyed by `tap_id`.
+
+## Batch file (`out/cards_batch.json`)
+
+`{"writer": <slot>, "writes": [...]}`, 50 entries or fewer, each
+`{op: "set", collection: "cards", doc_id, data}` and, once pinned, `if_version`. The agent
+passes `writes` to one `ArtifactData` batch call.
+
+## Control taps: shift strip and the two switches
+
+| Kind | Fields beyond the four | Meaning; the latest tap wins |
+| --- | --- | --- |
+| `shift` | `day` (Eastern date), `shift` (`off`, `day`, `night`); `value` true | Owner's shift that day; `night` = the night beginning that evening |
+| `pause_pushes` | none | `true` pauses pushes for `controls.pause_hours` (24) from the tap; `false` resumes |
+| `tenting_season` | none | `true` / `false`; before any tap, `controls.tenting_default` |
+
+`python -m bb.appstate --listing-dir out/taps/taps` writes `out/appstate.json` (shifts, paused
+until, tenting) for the run's alert and card code.
+
+## Morning catch-up and the WN3 line
+
+- In season (`periods`), from `catchup.from_local` (07:12 ET) to `catchup.until_local`, if last
+  night has no grace or unknown tap, the Now tab's top card asks "Last night: was grace called?"
+  It writes a grace tap (`nights: [last night]`, `called_utc` from "Posted at"), a no-grace tap,
+  or `kind: unknown` with `nights` only ("Don't know": an `outcome_check`, counted as missing).
+- `ops/wn3/status` (`bb.cards.wn3_card`): payload `{cycle_utc, status}`; the footer reads
+  "WN3 cycle 06Z ✓", amber past `stale_after_utc`, red one more period on or when failed.
+- `kville/grace/night1` payload: optional `wn3` `{p_pct, cycle, counted, text,
+  credit}` (WeatherNext's own chance; `counted` true only when model C made the number) and
+  optional `night1_model_note` when a fallback model was used. The page shows `text`, then
+  `credit`, as written.
+
+- `kville/grace/night1`-`night7` payload: optional `changed`, a code-written line
+  ("Up from 30% on Sat's card: newer ECMWF, GEFS and NBM runs (newest Sun 3 pm ET).") when `number_a_pct`
+  moved `config/kville.yaml` `grace_card.changed_points` or more since the previous afternoon run's card
+  for the same `night_date`. The page shows it under tonight's `why` and under the 7-night list.
+
+## Evening ladder card
+
+`kville/ladder/tonight` (writer = the ladder slot, `ld-<night>-<HHMM>`; `bb.laddernext.ladder_card`):
+payload `{night, slot, status: ok|failed, next_update}`, plus when ok `{pct, word, text, model,
+partial[], initcheck?, desk?, why?}` and when failed `{text}`. The page shows it under tonight's card only when
+`night` equals tonight's `night_date`; stale after the next slot plus 40 minutes. Every word is
+code-written: `text` ("Update 8:08 pm: 36% if nothing has been announced by now."), `model`,
+`initcheck` (the INIT_ERROR_PERSIST shadow, "shown, not counted"), `desk`, `why` (the night
+desk's one-line reason, "Forecast team: ...", no number; only in night_desk mode on), `next_update`.
+Level 4.2 adds `reminder?` (the next app-reading prompt from `config/kville.yaml`
+readings.prompts_local, until its 30-minute tolerance closes; `bb.ladder.reading_reminder`) and,
+on a dry-run evening (`config/ladder.yaml` `rehearsal`), `rehearsal` (a fixed line saying it is a
+rehearsal night). Both are shown as text, never pushed.
+
+## Survey tap
+
+`kind: survey`, `value: true`, `answers` `{act_at: {drive, flight, train, outdoor_event, trip},
+swap_margin, home_by}` with values from `config/survey.yaml`, and `survey_version`. The Now tab
+shows the survey until one of the current version is saved. `python -m bb.prefs` writes the
+latest valid one to `config/preferences.yaml`.
+
+## Standing Watch cards
+
+Written by the morning slot (`dm-YYYYMMDD`) from `bb.watchcards`, all under the Now tab, rendered by the
+generic card renderer (`title`, `probability`, `why`). Between mornings the hourly refresh (`bb.nowrefresh`,
+writer `nr-YYYYMMDD`, 15 Dec 2026) rewrites the same cards with the newest runs' numbers and an `updated` line
+("Updated 2:27 pm ET (NBM 18Z, GEFS 12Z). Cases open and close at the 7:12 am check."); it never closes a case. Cards:
+
+| card_id | payload |
+| --- | --- |
+| `now/watch/summary` | `kind: standing_watch`, `level: summary`, `title` ("All clear for the next 10 days" or "Standing Watch: N cases"), `why` |
+| `now/sw-<place>-<hazard>-<first date>/watch` | `level` watching, heads_up or closed; `title`, `probability` (0-1 or null), `why`, `first`, `last`; a closed case carries `hide_after_utc` |
+| `now/wn3-<place>/watch` | `level: shown`, WeatherNext's next 15 days at home, labelled not scored |
+| `now/<place>/models` | `kind: models` (16 Dec 2026, `bb.modelcards` in the hourly Now refresh): title "What each model says", `place`, `why` = one sentence per model (HRRR, RRFS, GFS, ECMWF ensemble, Canadian ensemble) for the next 3 days, or from a plan's first day, ending "Reference only: the chances above come from NBM and GEFS.", `rows[]` {model, label, run_utc, days[] {date, high_f, low_f, rain_in, snow_in, p_snow_pct}} (rendered text), `updated`. Never changes a chance above it. |
+| `now/<place>/trip` | `level: shown`, title "Your trip, day by day", `why` = the daily trip line (each trip day's chance of 1 in of snow, and a major storm when 10% or more); 15 Dec 2026 |
+
+Any card whose `payload.hide_after_utc` has passed is not shown (the page filters it). Any card whose
+`payload.show_from_utc` is still ahead is not shown either (step 4 Q1): the page and the team chat read cards only
+through `allCards()`, `card()` and `cardsUnder()`, which leave it out until then.
+
+The morning's early edition (step 4 Q1, `bb.briefing.early_card`): `briefings/<case>/latest` with `status: team_meeting`,
+`p_team` null, `label`, `show_from_utc` (6:58 am ET) and `late_after_utc` (from then the page says the team hasn't
+finished). Written before the forecasters start; the finished briefing, or `team_unfinished`, overwrites it. A briefing
+finished before 7:00 is written at once with `show_from_utc` 7:00 (its desk room card too).
+
+## Briefings that always arrive (level R1 segment 7, `bb.sweep`)
+
+The hourly watchdog runs the sweep after its own checks; every card below is written under the watchdog run's id
+(`w<UTC>`) as writer.
+
+| card_id | payload |
+| --- | --- |
+| `briefings/<case>/latest` | the case's Briefings card when the team didn't finish (re-run once, still stuck an hour later): the same fields as a desk briefing, with `status: team_unfinished`, `run_id: null`, `label` ("The team didn't finish this one, so this is code's own answer."), `fallback_source` `quick_take` \| `baseline` \| `none`, `retry` `{text, mode: "quick"}` (the page offers "Ask again" with it). A late desk run that publishes overwrites it (the one card with two writers, like the Now cards and the hourly refresh). |
+| `ops/schedule/next` | `next[{what, at_utc}]` (the next morning briefing), `in_progress[{case, question, phase, since_utc}]` |
+| `ops/reliability/week` | `days`, `delivered`, `due`, `team`, `fallback`, `missed[]`, `promised` (briefings that carry a promise: the morning one by 07:00, an asked full/standard one within 40 min; config/sweep.yaml `promise`), `on_time`, `late[]` {case, promise_utc, landed_utc or null when code answered, late_min}, `line` ("Briefings delivered: 5 of 5 in the last 7 days; 4 of 5 on time.") (step 1 F2 1.10) |
+| `now/where/here` | segment 8, `bb.whereabouts.here`: `place`, `tz`, `source` home \| trip \| flight, `plan_id`, `line`, `local_time`, `lat`, `lon`, `flight` {plan_id, flight, to, lands_utc} or null, `sun` {elevation_deg, is_day, phase day \| golden \| civil_twilight \| nautical_twilight \| astronomical_twilight \| night, polar null \| night \| day, sunrise, sunset, dawn, dusk, next_sunrise, next_sunset (UTC)}, `next` {what move \| trip \| flight, place, at_utc, flight?}. Phone location isn't available in the app frame; the timeline, trips and flights are the source. |
+| `now/minute/here` | step 4 V2, hourly from the minute-alert server (`bb.minutelink`): `place`, `at_utc` (the radar scan), `kind`, `line` (one sentence, code's odds), `minutes[]` [minutes after the scan, chance 0 to 1] every 2 minutes for 2 hours. Stale 2 hours after the scan. Absent where the national radar doesn't reach. |
+| `now/weather/here` | segment 9, `bb.nowwx`: `place`, `source`, `lat`, `lon`, `obs` (nearest METAR: station, name, dist_km, obs_utc, age_min, old, raw, temp_c, dewpoint_c, wind_dir_deg, wind_ms, gust_ms, vis_m, vis_or_more, cover, flight_category) or null, `model` (Open-Meteo: elevation_m, current {t_utc, temp_c, feels_c, rh_pct, precip_mm, code (WMO), cloud_pct, wind_ms, gust_ms}, hours[12] {t_utc, temp_c, precip_mm, precip_prob, snow_cm, gust_ms, code}) or null, `issues[]`. SI; the page renders °F and mph. |
+| `now/digest/latest` | segment 9: `items[]` {at_utc, kind briefing \| briefing_fallback \| push \| plan_added \| case_stuck \| reply \| setting, text, refs} for the last 48 h, newest first (30 at most), `since_hour`, `more`. The page shows "since you last looked" by filtering on its own last visit. |
+| `now/dashboard/top` | segment 10, `bb.dashboard` (the Dashboard Editor, 6 am to midnight where he is; code's own top otherwise): `headline`, `headline_spans[]` {t, em}, `tone` calm \| heads_up \| alert, `highlights[]` {text, figures[{id, text}] (code-worded numbers to show beside the words), link {tab, id} or null}, `foot`, `by` editor \| code, `run`, `updated_utc`. Its words carry no digits. |
+| `trips/<plan_id>/plan` | segment 11, `bb.wants`: `plan_id`, `type`, `title`, `start`, `end`, `want` {what, prefer yes \| no, groups} or null (status only), `status_line` (code's words), `meter` (flights: {level low \| watch \| high, share of the push line, groups, label "Weather at <airport> only; not airline delays."}) or null, `days[]` {date, <group>: {p, line, source, untested}}, `series` {what, points[{at_utc, value}]} (last 7 days), `ended`, `outcome[]` {date, group, happened}, `as_of_utc`, `receipt` (19 Dec 2026, `bb.receipt`: an ended trip's "how it turned out", {title, lines[] (code's words), complete, written_utc}) or null, `dots` (21 Dec 2026, step 3 C2, `bb.dots.pooled`: the stay's snow as 20 real member totals, the three ensembles one equal share each: {dots_m[20] (m, sorted), line_m, at_or_above, families, as_of_utc}) or null, `answer` (21 Dec 2026, step 3 3.1, `bb.answers`: the plan's one answer to its snow question, read by every surface: {question_id, line_m, p, shown (rounded once), amount {p10, p50, p90} m or null, window {earliest_utc, likely_utc} or null, lead chance | amount, depth fast | full, version, issued_utc, inputs_utc, votes {centre: shown}}) or null, `changed` (21 Dec 2026, step 3 C2, `bb.wants._changed`: the stay now against the record 20-30 h before: {since_utc, as_of_utc, chance {then, now} | best_day {then, now}, middle_m {then, now}, earliest_utc {then, now}}, each part only when both records have it) or null, `band` (21 Dec 2026, step 3 C2, `bb.dots.band_pooled`: when snow falls over the stay, the three ensembles one equal share each, model blocks read whole: {band[] {start_utc, end_utc, share} (3-hour slots), earliest_utc (1 future in 10 has snow falling by then) or null, likely_utc (half of futures) or null, snow_share, families, as_of_utc}) or null. Active plans and plans ended in the last 14 days. |
+| `ops/health/now` | segment 9: `ok`, `pill` ("Desk OK" or "Desk: N issues"), `items[]` {key paused \| runs \| morning \| delivered \| start \| weather, ok, title, detail}. Step 1 F2 1.10: the morning item says when it landed against the promise ("This morning's briefing landed 7:16, 16 minutes late", not ok); `delivered` is ok only when nothing is missed or late. |
+| `ops/data/status` | level RD, hourly from bb.sweep (`bb.datastatus`): `checked_utc`, `all_current`, `line`, `groups[]` {key hourly \| desk, title, all_current}, `models[]` {id, label, group, have_utc, expected_utc, status current \| behind \| unknown, age_h}, `refresh_utc`, `desk` {run_utc, case, question} or null (the newest full desk run), `briefing` {case, question, delivered_utc, by team \| code} or null (the newest delivered briefing). |
+
+A request waiting on a case (`replies/<id>/reply`, status `working`) turns `done` when the case publishes or falls
+back; a fallback answer starts "The team didn't finish this one".
+
+## Desk room and Scorecard rows
+
+| card_id | payload |
+| --- | --- |
+| `desk/<case>/<run>` | `bb.deskroom` (run id lower-cased in the id; written with the briefing card at publish, by writer `desk-briefing`, and backfilled by the sweep for desk runs of the last 14 days): `case`, `run_id`, `question`, `tier`, `night_desk`, `issued_utc`, `events[]` {event, wording, team_pct}, `seats[]` {seat, name, model, effort, why_staffed, role analyst \| red_team, round, filed, `memo_summary`, `gut[]` {event, pct}, `moves[]` {event, code, mechanism, about, target, size (code-rendered, e.g. "-1.5 °F"), capped, verdict (Red Team: stands \| …), accepted, reason, status, alone_pct}, `dissent[]` {event, gut_pct, team_pct} (15 points or more), `evidence[]` {eid, kind, ref, text}, `evidence_refs[]`, `what_would_change[]`, `gaps[]`}, `red_team` {verdict, audit_findings[], bust_stories[], verdicts[]} or null, `chief` {decisions[] {seat, code, event, accepted, reason}, notes[]}, `path[]` {event, wording, label, steps[] {label, pct, kind baseline \| move \| together \| cap \| team}}, `follows`. Every number in its text is already rendered by code; a stale reference shows "(n/a)". |
+| `scorecard/cases/latest` | `bb.scoretab`, daily at 9 am where he is: every question he asked, once. `line`; `cases[]` {case, event, question, wording, date, checkpoint, lead_h, team_pct or quick_pct (only a quick answer; quick_basis `history` = past years), baseline_pct, guidance[] {system, name, pct}, happened, measured, near_miss, brier_team, verdict closer than / further than / same as the baseline (null for a quick answer), auto (a morning briefing, not his question), chat (asked in the chat), times_asked, earlier[] {case, asked_utc, pct}, follow_ups[] (his texts), still_open[] (wordings of the question's parts not over yet)}; `waiting[]` {case, event, question, wording, ends_utc, over, pct, times_asked, follow_ups[]}; `unscored[]` (the same plus why, happened, measured); `auto_unscored` (count); `note`. |
+| `scorecard/season/archive` | `bb.scorecard` via `bb.scoretab`: `title`, `archive[]` {place, season, kind, not_independent, skill{nbm, members, baseline, wn3}, skill_90, temp_error_k, days}, `live[]`, `note`. Skill is unitless (0 = no better than climatology). |
+| `scorecard/kville/reliability` | `title`, `backtest` {nights, bins[] {from_pct, to_pct, nights, said_pct, happened_pct, happened, few_nights}, what}, `live` {nights, bins[], what}, `note`. |
+| `scorecard/seats/report` | `title`, `seats[]` {seat, name, runs, moves, kept, overruled, stands, challenged, models[] {model, runs}, gut_record}, `note`. |
+| `scorecard/usage/week` | `weighted_tokens`, `sessions`, `weekly_pct` (null until calibrated), `budget_pct`, `groups` (`group`, `label`, `tokens`, `sessions` by kind of run, config/usage.yaml), `ceiling` (one weekly ceiling in weighted tokens, null until set), `ceiling_share`, `line` (code's words: use by kind, against the ceiling). |
+
+## Dig deeper (level R1 segment 15, `bb.seatlive`)
+
+The page fires a request with `mode: "live"` and `target` {case, run, seats[], kind chat \| argue \| cross}
+(`BluebirdAssist.liveRequest(room, seats, text, kind)` builds it). The desk re-runs the case as a new case
+(`<case>-N`, tier standard, about 40 minutes) with the pressed seats asked Owner's question on fresh data. Its reply
+card is `working` until the new briefing publishes. The new `briefings/<case>-N/latest` card (and its desk room) carries
+`follows` {case, run, request_id, seats, kind, text}: show it as an update of the earlier briefing. A live
+request without a case is treated as `full`.
+
+
+## Quick debate (level R1 follow-up F1, `bb.debate`)
+
+The middle of three ways to make seats argue: instant (`BluebirdAssist.argue`, in the page,
+seconds), **quick debate** (the real seat agents on the case as it stands, a few minutes) and dig deeper (`live`, a new
+case on fresh data, about 40 minutes). A quick debate never changes a number.
+
+The page fires `mode: "debate"` with `target` {case, run, seats[], kind argue \| cross \| chat, rounds 1-3}
+(`BluebirdAssist.debateRequest(room, seats, text, kind, {rounds})` builds it). argue takes two to four seats, cross and
+chat one (the Chief is implied, never listed). Seats must be in the desk room and not the Scout. A debate without a
+case is treated as `known`.
+
+Its reply card `replies/<id>/reply` is rewritten as each turn lands (status `working`, then `done` or `failed`) and
+carries `payload.debate`:
+- `case`, `run`, `kind`, `seats[]`, `rounds`, `status` (working \| done), `turns_total` (seat turns plus Chief
+  questions; the close isn't counted);
+- `turns[]` {n, seat (a seat id or `chief`), name, role turn \| question \| close, status ok \| held, text,
+  evidence_refs[]}. A `held` turn failed code's number check twice: show its text ("held back") greyed;
+- `chief_call` {text, recheck yes \| no, reason}, or null (a seat chat has no close);
+- `followup`: when `recheck` is yes, the ready-made `live` request (everything but `sent_utc`, which the page adds when
+  Owner taps "Re-check with the team"); otherwise null.
+
+The transcript is also kept in the repo as `cases/<case>/debates/<id>.json`.
+
+
+## Team chat (thread "Make asking the team feel like a chat", 17 Dec 2026, `bb.chat`)
+
+Step 3 C1: the team chat is now **the one conversation** behind the bar ("Ask Bluebird", `#team`,
+`#team-<case>` = the same thread with an "About" chip). One thread per device (`localStorage` key `team|one`); each of
+Owner's turns carries `about` (the case on screen, or ""). The page decides obvious commands itself (tabs open at
+once), shows anything else Claude picked as "Bluebird understood" with one Confirm / Not right, sends "full briefing"
+outright (`mode: "full"`), and answers the rest instantly (`teamTurn`, labelled "one Claude voicing the forecasters'
+notes"). `teamTurn` now also returns `full` (the whole team would add something): the exchange then ends with one
+"Get a full briefing (about 40 minutes, you'll get a push)" button. A code reply's `chat.recheck` shows the same one
+button (its `followup` request when present). No request contract changed.
+
+Owner: "when I click ask the team, it opens up a chatbot like thing, and the different agents answer fairly
+shortly. They decide on their own if they need to run new code or if they can just answer super quickly."
+
+What success looks like: he types, a seat or two answer in a few short sentences within seconds, and when the
+answer needs a fresh number the team says so, runs code, and the answer lands in the same chat a few minutes later.
+Every number still comes from code: instant replies may only repeat numbers already on the cards, and code
+answers only numbers that a bb command printed in that request.
+
+Two layers:
+1. **Instant (in the page, seconds).** One `sample` call (`BluebirdAssist.teamTurn`) plays the Chief: it picks the
+   one to three seats the question needs and writes their short replies from the case's desk room, the cards and the
+   core card, or says code is needed (`need_code`, one line on what to run). Each reply's numbers are checked; a
+   reply that fails is dropped and the question goes to the desk instead.
+2. **Code (a cloud desk run, a few minutes).** The page fires `mode: "chat"` with `target` {case (optional), seats
+   (optional hint, up to four), kind `chat`} and `chat` {thread, history[], need}. `thread` is the page's id for the
+   conversation (`t-` + 6-40 a-z0-9), `history` the last turns [{who: "owner" or a seat id, text}] (eight at most,
+   600 characters each), `need` the instant layer's line on what to run (or empty). The desk answers as the Chief
+   without spawning seats; `python -m bb.chat run --id ID -- <bb args>` runs a seat tool, or the quick take's pull
+   (`pull --quick --case CASE`: fresh odds for the case's events, snow from the three-ensemble blend), and counts its
+   output as evidence for the number check.
+
+**Scoring chat questions** (22 Dec 2026, `bb.chatcast`, `config/chatcast.yaml`): `teamTurn` also returns `forecast`, what he
+asked as up to two lines {what snow|rain|low|high|gust|thunder, over (in, °F, mph), place, lat, lon, from, to (local days)}.
+Code answers carry it as `chat.forecast`, and the desk's `bb.chat frame` saves it as the case `cases/chat-<id>/` with fresh
+odds. An instant answer saves a document in the `requests` collection instead: {request_id, text, mode `instant`, action,
+door, sent_utc, status `answered`, forecast}. It shows no request row and has no deadline; the hourly watchdog frames it and
+pulls its odds (code only). The page never writes odds.
+
+The reply card `replies/<id>/reply` (mode `chat`) carries `payload.chat`:
+- `thread`, `turns[]` {seat (a seat id or `chief`), name, text}: the seats' replies in order;
+- `ran[]`: the bb commands run for this answer (shown as "Ran: bb ens ..." under the turns);
+- `recheck`: one line when the question needs the whole team on fresh data (about 40 minutes), else null, and
+  `followup`: the ready-made `live` request for that re-check, as for a quick debate (page adds `sent_utc`).
+`answer_md` holds the same turns as `**Name:** text` lines for the push and older pages.
+
+
+## Contract v2 (level R1 segment 17, `config/contract.yaml`)
+
+The redesigned page reads the cards above. Retired at go-live, with what replaces each:
+
+| retired | replaced by |
+| --- | --- |
+| `now/<plan_id>/trip` | `trips/<plan_id>/plan` |
+
+Kept at go-live, shown by the page as desk notices (Plans, the Dashboard's desk section for warnings, the data screen; with `now/plans/suspect`): `now/plans/next` (the 7:05 run's
+Registrar check: new plans, removed plans, flight mismatches, "Plans not refreshed") and `ops/commit/<slot>`
+(a run could not push). Nothing else carries those lines, so they are still written.
+
+Until `v2_live` is set, every card is still written (the current page reads them). From go-live `bb.cards` drops
+retired cards from every batch. The builder then deletes the old documents `python -m bb.cards prune --listing-dir DIR`
+lists: the retired cards, plus any card more than 14 days past its stale time outside `briefings`, `desk`,
+`scorecard`, `replies`, `knows` and `context`. From segment 17 the sweep also writes `context/pack/core` and the four
+`knows/*/list` cards every hour, so the page and the chat door always have the current core.

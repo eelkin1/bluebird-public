@@ -1,0 +1,164 @@
+#cloud-config
+# First boot of the minute-alert server. Filled in by bb/minuteserver.py; the blanks hold keys, so a filled copy is never saved.
+# Open to the internet: ports 80 and 443 only. No remote login is set up at all.
+package_update: true
+packages: [caddy, unattended-upgrades, ca-certificates]
+users:
+  - {name: minute, system: true, shell: /usr/sbin/nologin, homedir: /var/lib/minute}
+write_files:
+  - path: /etc/minute.env
+    permissions: "0600"
+    content: |
+      MINUTE_KEY={{SIGN_KEY}}
+      MINUTE_UPDATE_KEY={{UPDATE_KEY}}
+      NTFY_TOPIC={{TOPIC}}
+      NTFY_SERVER_PASSWORD={{SERVER_PW}}
+  - path: /etc/ntfy/server.yml.in
+    permissions: "0600"
+    content: |
+      base-url: "https://HOSTNAME"
+      listen-http: "127.0.0.1:2586"
+      behind-proxy: true
+      cache-file: "/var/lib/ntfy/cache.db"
+      cache-duration: "2h"
+      auth-file: "/var/lib/ntfy/user.db"
+      auth-default-access: "deny-all"
+      auth-users:
+        - "{{USER}}:{{USER_HASH}}:user"
+        - "server:{{SERVER_HASH}}:user"
+      auth-access:
+        - "{{USER}}:{{TOPIC}}:ro"
+        - "server:{{TOPIC}}:wo"
+      enable-login: true
+      enable-signup: false
+      web-push-public-key: "{{VAPID_PUBLIC}}"
+      web-push-private-key: "{{VAPID_PRIVATE}}"
+      web-push-file: "/var/lib/ntfy/webpush.db"
+      web-push-email-address: "{{CONTACT}}"
+      web-push-expiry-duration: "8760h"
+      web-push-expiry-warning-duration: "8000h"
+  - path: /etc/caddy/Caddyfile.in
+    content: |
+      {
+        servers {
+          timeouts {
+            read_header 10s
+            idle 2m
+          }
+          max_header_size 16KB
+        }
+      }
+      HOSTNAME {
+        handle /minute/* {
+          request_body {
+            max_size 512KB
+          }
+          reverse_proxy 127.0.0.1:8081
+        }
+        handle {
+          reverse_proxy 127.0.0.1:2586
+        }
+      }
+  - path: /etc/systemd/system/minute.service
+    content: |
+      [Unit]
+      Description=Bluebird minute alerts
+      After=network-online.target ntfy.service
+      Wants=network-online.target
+      StartLimitIntervalSec=0
+      [Service]
+      User=minute
+      EnvironmentFile=/etc/minute.env
+      WorkingDirectory=/opt/minute/current
+      ExecStart=/opt/minute/venv/bin/python -m bb.minute.service --home /var/lib/minute --root /opt/minute
+      Restart=always
+      RestartSec=5
+      MemoryMax=750M
+      NoNewPrivileges=true
+      ProtectSystem=strict
+      ProtectHome=true
+      PrivateTmp=true
+      ReadWritePaths=/var/lib/minute /opt/minute
+      [Install]
+      WantedBy=multi-user.target
+  - path: /etc/systemd/system/wayback.service
+    content: |
+      [Unit]
+      Description=Undo a code update that is not healthy
+      [Service]
+      Type=oneshot
+      User=minute
+      ExecStart=/usr/bin/python3 /usr/local/lib/wayback.py /opt/minute /var/lib/minute
+  - path: /etc/systemd/system/wayback.timer
+    content: |
+      [Unit]
+      Description=Look every 30 seconds
+      [Timer]
+      OnBootSec=60
+      OnUnitActiveSec=30
+      AccuracySec=5
+      [Install]
+      WantedBy=timers.target
+  - path: /etc/systemd/system/ntfyup.service
+    content: |
+      [Unit]
+      Description=Update ntfy in place
+      [Service]
+      Type=oneshot
+      ExecStart=/usr/local/sbin/ntfyup.sh
+  - path: /etc/systemd/system/ntfyup.path
+    content: |
+      [Unit]
+      Description=Wait for an ntfy order
+      [Path]
+      PathChanged=/opt/minute/ntfy.want
+      [Install]
+      WantedBy=multi-user.target
+  - path: /usr/local/lib/wayback.py
+    encoding: b64
+    content: {{WAYBACK}}
+  - path: /usr/local/sbin/ntfyup.sh
+    permissions: "0700"
+    encoding: b64
+    content: {{NTFYUP}}
+  - path: /opt/minute/bundle.zip
+    encoding: b64
+    content: {{BUNDLE}}
+  - path: /opt/minute/requirements.txt
+    encoding: b64
+    content: {{REQUIREMENTS}}
+  - path: /root/setup.sh
+    permissions: "0700"
+    content: |
+      #!/bin/bash
+      set -euxo pipefail
+      HOST="{{HOST}}"
+      fallocate -l 1G /swapfile; chmod 600 /swapfile; mkswap /swapfile; swapon /swapfile
+      echo "/swapfile none swap sw 0 0" >> /etc/fstab
+      cd /root
+      curl -fsSL --retry 5 -o ntfy.deb https://github.com/binwiederhier/ntfy/releases/download/v{{NTFY_VERSION}}/ntfy_{{NTFY_VERSION}}_linux_amd64.deb
+      echo "{{NTFY_SHA256}}  ntfy.deb" | sha256sum -c
+      dpkg --force-confold -i ntfy.deb
+      sed "s/HOSTNAME/$HOST/" /etc/ntfy/server.yml.in > /etc/ntfy/server.yml
+      chown ntfy:ntfy /etc/ntfy/server.yml; chmod 600 /etc/ntfy/server.yml; rm /etc/ntfy/server.yml.in
+      mkdir -p /var/lib/ntfy; chown ntfy:ntfy /var/lib/ntfy
+      sed "s/HOSTNAME/$HOST/" /etc/caddy/Caddyfile.in > /etc/caddy/Caddyfile
+      curl -fsSL --retry 5 -o uv.tgz https://github.com/astral-sh/uv/releases/download/{{UV_VERSION}}/uv-x86_64-unknown-linux-gnu.tar.gz
+      echo "{{UV_SHA256}}  uv.tgz" | sha256sum -c
+      tar xzf uv.tgz --strip-components=1 -C /usr/local/bin
+      export UV_PYTHON_INSTALL_DIR=/opt/python
+      uv venv --python 3.13 /opt/minute/venv
+      uv pip install --python /opt/minute/venv/bin/python --require-hashes --no-build -r /opt/minute/requirements.txt
+      mkdir -p /opt/minute/releases/first /var/lib/minute
+      /opt/minute/venv/bin/python -m zipfile -e /opt/minute/bundle.zip /opt/minute/releases/first
+      ln -s /opt/minute/releases/first /opt/minute/current
+      chown -R minute:minute /opt/minute/releases /opt/minute/current /var/lib/minute
+      chown minute:minute /opt/minute
+      systemctl disable --now ssh.service ssh.socket || true
+      systemctl daemon-reload
+      echo "{{NTFY_VERSION}}" > /var/lib/ntfy-version
+      systemctl enable ntfy minute caddy
+      systemctl enable --now wayback.timer ntfyup.path
+      systemctl restart ntfy minute caddy
+runcmd:
+  - [bash, -c, "/root/setup.sh > /var/log/setup.log 2>&1"]

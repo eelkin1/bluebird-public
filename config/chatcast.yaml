@@ -1,0 +1,20 @@
+kinds:
+  snow:    {variable: snow_depth_new,  statistic: total, op: ">=", kind: length,      unit: inch, playbook: winter_storm,
+            source: "NWS observations nearest the place (IEM), totals over the window"}
+  rain:    {variable: precip_amount,   statistic: total, op: ">=", kind: length,      unit: inch, playbook: rain,
+            source: "NWS observations nearest the place (IEM), totals over the window"}
+  low:     {variable: air_temperature, statistic: min,   op: "<=", kind: temperature, unit: degF, playbook: overnight_low,
+            source: "NWS observations nearest the place (IEM), over the window"}
+  high:    {variable: air_temperature, statistic: max,   op: ">=", kind: temperature, unit: degF, playbook: long_range,
+            source: "NWS observations nearest the place (IEM), over the window"}
+  gust:    {variable: wind_gust,       statistic: max,   op: ">=", kind: speed,       unit: mph,  playbook: wind,
+            source: "NWS observations nearest the place (IEM), over the window"}
+  thunder: {variable: thunderstorm,    statistic: any,   op: ">=", kind: count,       unit: "1",  playbook: convective,
+            source: "NWS observations nearest the place (IEM), over the window"}
+# The line a plain question means ("will it snow?"), when the chat gives none.
+default_over: {snow: 0.1, rain: 0.01, low: 32, thunder: 1}
+any_words: {snow: 0.1, rain: 0.01}      # these lines read as "any measurable snow/rain"
+tz: America/New_York                    # a line's own `tz` wins
+max_lines: 2
+max_days: 60                            # a window ending later than this isn't framed
+instant_per_hour: 3                     # instantly answered questions the hourly watchdog frames per run (one pull each, no Claude)

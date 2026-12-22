@@ -1,0 +1,28 @@
+[project]
+name = "bluebird"
+version = "0.1.0"
+description = "Bluebird: Owner's personal AI weather desk. bb is the workstation that makes every number."
+readme = "README.md"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "eccodes>=2.50.1",
+    "eccodeslib>=2.50.0.34",
+    "numcodecs>=0.15",
+    "numpy>=2.5.5",
+    "pint>=0.26.2",
+    "pyyaml>=6.0.4",
+]
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.uv]
+# Not installed as a package yet; packaging (the `bb` entry point) comes with the first bb command.
+package = false
+# Binary wheels only: never build a dependency from source.
+no-build = true
+
+[tool.pytest.ini_options]
+testpaths = ["bb/tests"]
+pythonpath = ["."]
+addopts = "-ra"

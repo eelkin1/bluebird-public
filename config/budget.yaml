@@ -1,0 +1,30 @@
+ceilings_pct:                  # Bluebird's ceiling, in % of your plan's weekly limit
+  kville_weeks: 35
+  other_weeks: 15
+kville_weeks:                  # local dates, inclusive: the tenting periods in config/kville.yaml
+  from: "2027-01-10"
+  to: "2027-02-07"
+# bb budget refuses a tier once this week's use passes this share of the ceiling (section 25).
+# Baseline cards are never refused.
+refuse_above:
+  full: 0.60
+  standard: 0.85
+tier_order: [full, standard, quick]      # a refused tier drops to the next one down
+window_days: 7                 # rolling week; Claude's own weekly reset time isn't visible to code
+
+weighted_tokens_per_weekly_pct: null
+# Relative weight of each token type in the meter's totals (input = 1). Provisional, from public
+# API price ratios: cache writes cost more than input, cache reads about a tenth, output about five
+# times; the calibration absorbs any error in the overall scale.
+token_weights:
+  input_tokens: 1.0
+  cache_creation_input_tokens: 1.25
+  cache_read_input_tokens: 0.1
+  output_tokens: 5.0
+model_weights:                 # relative to Sonnet; Opus costs more per token, Haiku less
+  claude-opus: 1.67
+  claude-sonnet: 1.0
+  claude-haiku: 0.33
+  claude-fable: 1.67
+usage_dir: ops/runs/usage
+pause_file: ops/PAUSE          # if it exists, runs publish the baseline only (kill switch)

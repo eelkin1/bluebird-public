@@ -1,0 +1,109 @@
+# bb lint and bb render (level 3.2; Product Document section 10 "Numbers by reference"; desk
+# standards 3 and "Probability words"). Patterns are Python regular expressions, matched
+# case-insensitively against the draft with placeholders removed.
+
+# Bare digits allowed in prose: times, dates, highways, run cycles, and names that carry digits.
+allow:
+  - '\b\d{1,2}(:\d{2})?\s?(am|pm)\b'                     # 7 pm, 7:12 am
+  - '\b\d{1,2}:\d{2}\b'                                   # 19:00
+  - '\b\d{1,2}(:\d{2})?\s?(to|-|–|or)\s?\d{1,2}(:\d{2})?\s?(am|pm)\b'   # clock ranges: 7 to 10 pm (BQ seat evals)
+  - '\b([01]\d|2[0-3])\s?Z\b'                           # any hour in Z: 01Z, 23Z (BQ seat evals)
+  - '\b\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2})?Z?)?\b'
+  - '\b\d{1,2}\s(jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|june?|july?|aug(ust)?|sept?(ember)?|oct(ober)?|nov(ember)?|dec(ember)?)\b(\s\d{4})?'
+  - '\b(jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|june?|july?|aug(ust)?|sept?(ember)?|oct(ober)?|nov(ember)?|dec(ember)?)\.?\s\d{1,2}\b(,?\s\d{4})?'
+  - '\b\d{1,2}\smay\s\d{4}\b'
+  - '(?<=\bon\s)\d{1,2}\smay\b'                                                # on 6 May
+  - '\b(mon|tue|wed|thu|fri|sat|sun)[a-z]*,?\s\d{1,2}\smay\b'                 # Thursday, 6 May
+  - '\b(?-i:May)\.?\s\d{1,2}\b(,?\s\d{4})?'
+  # Highways, written so a state or country name before a number doesn't pass ("NC 3 inches"):
+  - '\bI-\d{1,3}\b'                                     # I-40, I-95
+  - '\b(Route|Hwy|Highway)\s\d{1,3}\b'                 # Route 2, Hwy 147
+  - '\b(US|NC)\s\d{1,3}-\d{1,3}\b'                    # US 15-501
+  - '\b(00|06|12|18)\s?(Z|UTC)\b'                         # 12Z, 00 UTC
+  - '\b[01]\d{3}\s?(Z|UTC)\b'                             # 0600Z
+  - '\b[ES]\d\b'                                          # event and scenario ids: E1, S2
+  - '\bNBM v\d\b'
+  - '\bWeatherNext \d\b|\bWN3\b'
+  - '\b(Fable|Opus|Sonnet|Haiku) \d(\.\d)?\b'
+  - '\bNDBC \d{5}\b'
+  - '\b(HRRR|RRFS|REFS|GFS|GEFS|AIFS|IFS|GEPS)\b'
+  - '\b(6-10|8-14)[- ]day\b'                            # CPC outlook product names (JC-87, L4)
+  - '\b\d+(st|nd|rd|th)\b'                                # ordinals: 2nd night
+  - '^\s*\d{1,2}[.)]\s'                                   # list numbering at line start
+  - '^#{1,6}\s*\d{1,2}[.)]\s'                              # the nine part headings: ## 1. Bottom line
+  - '\b[Ll]evel \d\.\d\b'                                 # build levels: level 3.4
+  - '\b\d{4}-\d{2}-\d{2}T\d{2}Z?\b'
+  - '\b\d{8}T\d{2}(\d{4})?Z\b'                            # 20261207T12Z, 20261207T213735Z
+  - '\b[ridbtha]\d{8}T\d{6}Z\b'                            # run ids: d20261207T184242Z
+  - '\b[a-z]+(-[a-z0-9]+)*-\d{8}(-\d+)?\b'                 # case ids: rdu-freeze-20261207-2
+  - '\bHTTP( Error)? [1-5]\d{2}\b'                         # HTTP 503, HTTP Error 404
+  - '\b(2|9|10|100) m\b'                                  # sensor heights: 2 m, 9 m, 10 m
+  # More labels found in eval run 2's memos (same decision): any hourly cycle or Zulu time,
+  # weekday-day and day ranges, saved-output ids, percentile names, process exit codes.
+  - '\b([01]?\d|2[0-3])\s?(Z|UTC)\b'                       # 19Z, 15Z RRFS, 23 UTC
+  - '\b\d{1,2}:\d{2}\s?Z\b'                                 # 19:27Z
+  - '\b(mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?\s\d{1,2}\b'    # Mon 7, Tuesday 8
+  - '\b\d{1,2}\s?(-|to|and)\s?\d{1,2}\s(dec(ember)?|jan(uary)?|feb(ruary)?|mar(ch)?|nov(ember)?)\b'
+  - '\b[0-9a-f]{12}\b'                                     # saved bb output ids
+  - '\bp\d{1,2}\b'                                         # p10, p90
+  - '\bexit( code| status)? \d{1,3}\b'                   # exit code 127, exit 127
+  - '\b(401|403|404|429|500|502|503|504)\b'              # HTTP status codes written bare
+  - '\bev\d{1,2}\b'                                       # memo evidence ids: ev1
+  - '\bf\d{2,3}\b'                                        # forecast hours: f08, f120
+  - '\b\d{1,2}-(minute|hour)\s(reports?|readings?|resolution|obs(ervations)?|data|trends?|changes?|tendenc(y|ies)|precip(itation)?)\b'  # product names: 5-minute reports, 3-hour trends
+  - '\b\d{1,2}-point (test|tolerance|rule|check|disagreement)\b'   # desk rule names: the 15-point test
+  - '\b\d{1,2}-hourly\b'                                              # model time steps: 3-hourly
+  - '\b(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])\b(?!\s?(°|deg|f\b|percent|%|in(ch)?|mph|kts?|knots?|points?|pts|hours?|h\b|members?))'   # month-day dates: 12-08 (two digits each, no unit after)
+
+number_words:
+  always:
+    - '\b(thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|teens)\b'
+    - '\b(twent|thirt|fort|fift|sixt|sevent|eight|ninet)(y|ies)\b'
+    - '\b(hundred|thousand|dozen|dozens)\b'
+    - '\bper\s?cent\b'
+    - '\b(zero|one|two|three|four|five|six|seven|eight|nine|ten|a)[\s-]+(chances?[\s-]+)?(in|out[\s-]+of)[\s-]+(two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|a\s+hundred|hundred|thousand|a\s+thousand)\b'
+    - '\b(one|two|three|four|five|six|seven|eight|nine|ten|even)[\s-]+(chances?|shots?)[\s-]+in\b'
+    - '\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)[\s-]+to[\s-]+(one|two|three|four|five|six|seven|eight|nine|ten)[\s-]+(odds|against|on)\b'
+    - '\b(one|two|three|four|five|six|seven|eight|nine|ten)-to-(one|two|three|four|five|six|seven|eight|nine|ten)\b(?![\s-]+ratio)'   # "ten-to-one ratio" of snow to water is a convention
+    - '\beven[\s-]+(odds|money|chances?|bet)\b'
+    - '\bcoin[\s-]?(flip|toss)\b'
+  counting: '\b(zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b'
+  vague: '\b(half|quarter|a\s+couple|a\s+few|several)\b'
+  fillers: '(\s+(a|an|of|the|or|so|more|tenths?))*'
+  # Whole words only (eval run 3: "Several HRRR hours" read as "several hr").
+  units: '\s*((inch(es)?|in|foot|feet|ft|miles?|mph|knots?|kts?|degrees?|hours?|hrs?|minutes?|mins?|points?|pts|members?|mm|cm|millimet(er|re)s?|centimet(er|re)s?|met(er|re)s?)\b|°|%)'
+
+# A diagnostic word must share its sentence with a placeholder (desk standards 3).
+diagnostic_words: [frontogenesis, EPV, "warm-nose maximum", "warm nose maximum", shear, CAPE,
+                   "inversion strength", lapse rate, omega]
+
+# Judgment numbers only in dissent lines, bust stories and S-other (desk standards 3): the line
+# holding a jdg- ref must contain one of these words.
+judgment_context: [dissent, bust, S-other, judgment]
+
+# The quick take may cite only baseline, NBM and official refs (section 10): saved records from
+# these commands, plus the run's baseline (base-).
+quick_commands: ["bb nbm", "bb official", "bb grace", "bb baseline", "bb pull --quick"]
+
+plain_words:
+  - {pattern: '\b[A-Z]{3,}(_[A-Z0-9]+)+\b', ignore_case: false, why: "mechanism or field code"}
+  - {pattern: '\bstation head\b', why: "internal WeatherNext product name"}
+  - {pattern: '\bmax[- ]hourly\b', why: "internal probability method"}
+  - {pattern: '\b(notes?|ideas?) for (the )?code\b|\bfor (the )?code\s*:', why: "a note addressed to the code, not to Owner"}
+  - {pattern: '\b(p_base|p_team|log-?odds|backstop)\b', why: "internal term"}
+  - {pattern: '\b(read|treat|take)\b[^.]{0,40}\bas a floor\b', why: "tells Owner to second-guess the number"}
+  - {pattern: '(?<!bb )\b(model |storm-scale )?soundings?\b', why: "forecaster term; say 'the temperatures at each height above us'"}
+  - {pattern: '\bmodel profiles?\b', why: "forecaster term; say 'the model's temperatures at each height'"}
+  - {pattern: '\bgraupel\b', why: "forecaster term; say 'soft hail (small ice pellets)'"}
+  - {pattern: '\bwet[- ]bulb\b', why: "forecaster term; say 'the temperature the air cools to as rain falls into it'"}
+
+# Probability words typed by hand (level 3.5 run fixes, after question 2): Product Document
+# section 17, "a word never appears without its number". The word comes only from a pctword or
+# word ref, so a hand-typed one is refused (full briefing) or its sentence removed (quick take).
+# Caught live: "has almost no chance: the team number is almost no chance (3%)" and a quick take
+# that said "looks unlikely" (20-45% on the scale) for a 3% number.
+probability_words: '\b(almost no chance|very unlikely|unlikely|roughly even odds|even odds|very likely|likely|almost certain)\b'
+
+words_only:
+  label: "no Bluebird number for this yet"
+  banner: "**No Bluebird number for this yet.** Code can't put odds on this kind of question yet, so what follows is the team's reading in words. Any figures below are quoted from the National Weather Service."

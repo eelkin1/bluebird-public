@@ -1,0 +1,22 @@
+# Rain over a window from NBM (level 4.4a segment 6; overfitting addendum Y-d; Product Document
+# section 10). NBM's qmd files carry, for each accumulation window, the probability of more than
+# 0.254 mm (0.01 in, NWS "measurable") and QPF percentiles. Nothing here is fitted, so no `valid:`.
+nbm:
+  pop_extra: "prob >0.254"        # NBM's own measurable-rain line (mm of liquid)
+  window_h: 6                     # native 6-hour buckets tile a window; 12 h and 24 h are used when one matches exactly
+  exact_h: [6, 12, 24]
+  percentiles: [10, 50, 90]
+  latency_s: 10800                # qmd lands hours after its cycle (as config/snapshot.yaml nbm)
+  fhour_max: 264
+  workers: 8
+
+# Members beside NBM (level 4.4a seg 7): GEFS control + 30, native 6-hour buckets (bb.snowens, JC-93 machinery).
+# Members give joint odds: a member is wet over a span if its total there reaches wet_m.
+members:
+  wet_m: 0.000254                 # 0.01 in, the same line as NBM's PoP
+# Dry-window finder: runs of whole native buckets inside the asked window, ranked by the share of
+# members dry through the run, then earliest. Shows the top `show`.
+dry:
+  show: 3
+thunder:                    # step 4 W1: `bb rain` adds the storm chance (bb/nbmthunder.py)
+  show_blocks_from: 0.05    # at this chance or more over the window, list it by 3-hour block

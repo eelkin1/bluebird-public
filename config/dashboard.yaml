@@ -1,0 +1,17 @@
+enabled: true             # code writes the top until the seat file and its spawn rule land (one protected PR at the
+hours: ["06:00", "23:59"]
+model: sonnet
+hold_h: 3
+headline_max: 70
+highlight_max: 140
+highlights_max: 4
+foot_max: 120
+tones: [calm, heads_up, alert]
+links: [now, briefings, kville, trips, scorecard, ops, replies]
+briefing_hours: 48        # briefings published this recently are in the brief
+plan_days: 10
+said:
+  briefing_chars: 1200    # how much of each newest briefing's first screen the brief quotes (the whole first screen is checked)
+  advice: [allow, leave, bring, pack, avoid, delay, postpone, cancel, reschedule, consider, plan for, plan on,
+           give yourself, wear, dress, take care, careful, drive, travel, set off, head out, be ready, prepare,
+           stay, keep, decide, watch for, carry, expect delays, slow down, extra time]

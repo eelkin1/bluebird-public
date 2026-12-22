@@ -1,0 +1,112 @@
+{
+ "KBOS temp_max": {
+  "a_season": {
+   "DJF": -0.8386,
+   "JJA": -0.2934,
+   "MAM": -0.1644,
+   "SON": -0.5267
+  },
+  "b": {
+   "members": 0.0942,
+   "nbm": 0.1821,
+   "wn3": 0.7306
+  },
+  "c": 0.1086,
+  "d": 1.0371,
+  "e": -0.1301,
+  "effective_offset_k": {
+   "DJF": 1.149,
+   "JJA": 1.694,
+   "MAM": 1.823,
+   "SON": 1.461
+  },
+  "kind": "temp_max",
+  "mean_input_k": 288.032,
+  "n": 486,
+  "seasons": [
+   "DJF",
+   "MAM",
+   "JJA",
+   "SON"
+  ],
+  "show_outside_valid": false,
+  "station": "KBOS",
+  "valid_season": "any"
+ },
+ "KBOS temp_min": {
+  "a_season": {
+   "DJF": 0.1999,
+   "JJA": -0.1959,
+   "MAM": 0.2205,
+   "SON": -0.0817
+  },
+  "b": {
+   "members": 0.0984,
+   "nbm": 0.1404,
+   "wn3": 0.7614
+  },
+  "c": 0.0035,
+  "d": 0.6805,
+  "e": -0.0749,
+  "effective_offset_k": {
+   "DJF": 0.256,
+   "JJA": -0.14,
+   "MAM": 0.277,
+   "SON": -0.025
+  },
+  "kind": "temp_min",
+  "mean_input_k": 281.023,
+  "n": 486,
+  "seasons": [
+   "DJF",
+   "MAM",
+   "JJA",
+   "SON"
+  ],
+  "show_outside_valid": false,
+  "station": "KBOS",
+  "valid_season": "any"
+ },
+ "KRDU temp_max": {
+  "a_season": {
+   "DJF": 0.0,
+   "JJA": 0.0299,
+   "MAM": 0.0533,
+   "SON": -0.1371
+  },
+  "b": {
+   "members": 0.1027,
+   "nbm": 0.11,
+   "wn3": 0.7942
+  },
+  "c": -0.2876,
+  "d": 1.0543,
+  "e": 0.1619,
+  "effective_offset_k": {
+   "DJF": 2.062,
+   "JJA": 2.092,
+   "MAM": 2.115,
+   "SON": 1.925
+  },
+  "kind": "temp_max",
+  "mean_input_k": 298.81,
+  "n": 347,
+  "seasons": [
+   "MAM",
+   "JJA",
+   "SON"
+  ],
+  "show_outside_valid": true,
+  "station": "KRDU",
+  "valid_season": [
+   [
+    3,
+    16
+   ],
+   [
+    11,
+    30
+   ]
+  ]
+ }
+}

@@ -1,0 +1,52 @@
+season: "2026-27"
+# The season's live nights for the K-ville rules: config/kville.yaml periods (first tenting night to the
+# end of white). General desk checks run on every verified event from `general_from`.
+general_from: "2026-12-14"
+verdict_after: "2027-02-07"            # the end of white tenting; the verdict runs after this
+holdout: {anchor_monday: "2026-12-14", every: 4, offset: 3}
+min_nights: 10                         # fewer scored nights (blocks): "too few to judge"
+smoke_alarm_nights: 20                 # the in-season check (a smoke alarm: catches only large failures)
+calibration_min_cases: 20
+boot: {n_boot: 2000, seed: 71, level: 0.90}
+comparisons:
+  - id: night_desk_harm                 # Product Document section 23 rule 1
+    challenger: kville_desk
+    incumbent: bb_baseline
+    family: kville
+    checkpoint: evening
+    worse: "Rule 1 (harm): switch the night desk's numeric moves off (desk back to shadow); Owner's call, in season too."
+    better: "The night desk's moves earned their place on these nights."
+  - id: night1_S_vs_B                   # overfitting addendum H4: night 1, S against B (six-winter B, B6)
+    challenger: kville_q_S
+    incumbent: kville_q_B
+    family: kville
+    checkpoint: afternoon
+    worse: "Night 1 ships B (six-winter) next season unless the yearly refit (rule 8) says otherwise."
+    better: "S kept; first clean live WeatherNext win for night 1."
+  - id: nights2_7_C_vs_B                # H4: nights 2-7, C against B
+    challenger: kville_q_C
+    incumbent: kville_q_B
+    family: kville
+    checkpoint: base
+    worse: "Nights 2-7 ship B next season unless the yearly refit says otherwise."
+    better: "C kept for nights 2-7."
+  - id: wn3_alone_vs_B                  # reported, never decides (rule 2: two candidates per prereg)
+    challenger: kville_q_wn3_alone
+    incumbent: kville_q_B
+    family: kville
+    checkpoint: afternoon
+    reported_only: true
+  - id: desk_team_harm                  # rule 1 for the general desk: the team's number against the baseline
+    challenger: desk_team
+    incumbent: desk_baseline
+    family: desk
+    checkpoint: start
+    worse: "The team's moves hurt the general desk's numbers: Scorekeeper proposes narrowing them (Owner approves)."
+    better: "The team's moves helped on the general desk."
+# JC-104's in-season check (ladder-lessons addendum, 5.3/5.4 rows): from 21:34 the ladder counts S18; the
+# per-refresh records log S12 beside it. After 20 scored shift nights, S18 worse than S12 is flagged and
+# revisited after the season (no switch in season).
+jc104: {slot: "2134", min_nights: 20}
+behaviour:
+  tap_share: 0.80                      # a tap on 80% or more of tenting nights
+  tap_share_with_catchup: 0.95

@@ -1,0 +1,37 @@
+# Minute-by-minute alerts (step 4 V2). Read by bb/minute (the server's package) and bb/minutebt.py (its backtest).
+# SI and minutes inside code; mph, inches and miles only in the words.
+radar:
+  half_deg: [1.9, 2.4]       # the crop round the spot, degrees of latitude and longitude: about 210 km each way
+  step_min: 2                # MRMS's own step; nothing is interpolated between scans
+wet:                         # when the spot counts as wet: the strongest pixel within near_km
+  near_km: 1.5
+  rate_mm_h: {snow: 0.1, rain: 0.25}   # liquid; about 0.04 in of snow an hour, and a drizzle you would notice
+start:                       # a start is wet in at least `wet_of` of the `of` scans from then on, after `dry_min` dry
+  wet_of: 4
+  of: 5
+  dry_min: 16
+stop: {dry_min: 20}          # a stop is the first of 20 minutes without a wet scan
+horizon_min: 120
+motion:
+  lags_min: [10, 20]         # displacement over the last 10 minutes, and the 10 before
+  window_px: 128
+  stride_px: 48
+  max_kmh: 140
+  smooth_km: 60
+  prior_weight: 0.15         # pull of the whole box's motion on each window's own
+members: 100
+hrrr:                        # sleet and freezing rain, and what comes after two hours; inside them radar alone scored best
+  near_km: 25
+  ready_min: 58              # the files for the first hours are usually there this long after the run's hour
+lightning: {watch_km: 16.1, close_km: 9.7, quiet_min: 60, chance: 0.5}   # 10 miles, 6 miles (the shelter rule)
+alerts:
+  start: {min_p60: 0.6, max_mid_min: 45, min_mid_rate_mm_h: 0.25}
+  stop: {min_p30: 0.7, wet_min: 60, only_if_told: true}
+  trial_starts: [snow]       # starts the radar flags as snow are logged, not sent, until they pass against airport sensors
+  turning_hold_min: 10       # rain to snow or ice: only once it has held this long, and once per type per spell
+  again_after_dry_min: 90    # one start alert per spell; showers with shorter gaps are the same spell
+  give_up_min: 90            # told, but nothing came: after this long the next start may be told again
+  warnings: [Tornado Warning, Severe Thunderstorm Warning]
+  night_ok: [Tornado Warning, Severe Thunderstorm Warning]
+  level_mm_h: {snow: {moderate: 1.0, heavy: 2.5}, rain: {moderate: 2.5, heavy: 7.6}}   # liquid
+  round_min: 5

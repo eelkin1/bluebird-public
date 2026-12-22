@@ -1,0 +1,44 @@
+# Dispatcher slots (Product Document section 24 "Scheduled tasks" and "Reliability"; level 2.6).
+# Each slot is claimed once a day with a marker on main (ops/runs/slots/<prefix>-<date>.json);
+# a re-run of a claimed slot exits. Local wall times, America/New_York, so DST never moves them.
+slots:
+  afternoon:
+    slot:
+      prefix: da
+      local_time: "16:22"
+      tz: America/New_York
+      early_minutes: 30
+      late_minutes: 120
+      grace_minutes: 45
+    branch: main
+    # Level 4.1 driver (bb/dispatchnext.py): tries of `bb grace` before the run fails, and how old
+    # an unfinished claim must be before a later run of the same slot takes it over (rule B4).
+    grace_tries: 2
+    takeover_minutes: 20
+  # Level 4.5: the 7:12 am morning run (bb/morningnext.py): snapshots, the Standing Watch screen, its
+  # cards and pushes. It replaces the level 1.8 heartbeat run in the dispatch-morning task.
+  morning:
+    slot:
+      prefix: dm
+      local_time: "07:12"
+      tz: America/New_York
+      early_minutes: 30
+      late_minutes: 120
+      grace_minutes: 45
+    branch: main
+    takeover_minutes: 20
+  # Level 4.5: the Sunday 7:12 pm look-ahead (ops/run-steps/lookahead.md); claimed so it runs once.
+  lookahead:
+    slot:
+      prefix: dl
+      local_time: "19:12"
+      tz: America/New_York
+      early_minutes: 30
+      late_minutes: 120
+      grace_minutes: 45
+    branch: main
+    takeover_minutes: 20
+# The footer card (now/heartbeat/pushed) is shared by every dispatcher; it turns stale at the
+# next slot of any dispatcher plus the grace. The morning slot is config/heartbeat.yaml's.
+footer_slots_local: ["07:12", "16:22"]
+footer_grace_minutes: 45

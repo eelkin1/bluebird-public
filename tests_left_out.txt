@@ -1,0 +1,44 @@
+# Tests left out of the public copy: they check the owner's own dates and places (here replaced by examples in
+# config/whereabouts.yaml), or replay recorded days whose files are not shared.
+bb/tests/test_briefing.py::test_eta_in_owners_time_zone
+bb/tests/test_case.py::test_when_gives_eastern_and_owners_own_zone
+bb/tests/test_dashboard.py::test_due_follows_his_local_hours
+bb/tests/test_deskroom.py::test_scorecard_is_written_once_a_day_and_every_card_validates
+bb/tests/test_drill.py::test_drill
+bb/tests/test_drill.py::test_smoke_files_the_drills_and_the_b10_guard
+bb/tests/test_evalrun.py
+bb/tests/test_kville_config.py
+bb/tests/test_kvpath.py::test_manifest_is_current
+bb/tests/test_lockrecord.py::test_this_repository_matches_its_record
+bb/tests/test_minute_link.py::test_a_send_becomes_one_record_that_counts_in_the_day
+bb/tests/test_morningnext.py::test_rehearsal_replays_a_recorded_week_and_leaves_the_repo_alone
+bb/tests/test_morningnext.py::test_rehearsed_week_with_a_plan_place_opens_nothing_before_arrival
+bb/tests/test_noise.py::test_report_spreads
+bb/tests/test_outsidelog.py::test_kalshi_log_writes_both_series_and_a_failure_is_a_line
+bb/tests/test_outsidelog.py::test_openmeteo_daily_for_home_places_once_after_nine
+bb/tests/test_outsidelog.py::test_wxchallenge_logs_the_station_once_per_deadline
+bb/tests/test_outsidelog.py::test_wxchallenge_outside_a_contest_period_says_so
+bb/tests/test_pack.py::test_core_has_every_section_and_stays_small
+bb/tests/test_page_v2.py::test_page_in_browser
+bb/tests/test_plans.py::test_flight_landing_far_from_the_switch_gets_a_line
+bb/tests/test_pushreplay.py::test_the_replay_keeps_the_rules_on_the_recorded_days
+bb/tests/test_pushtable.py::test_quiet_hours_follow_him_but_kville_stays_eastern
+bb/tests/test_quick_lead.py::test_quick_take_without_a_number_gets_codes_number_first
+bb/tests/test_quick_lead.py::test_where_owner_is_by_date
+bb/tests/test_rehearse_ladder.py::test_every_scenario_pushes_what_it_should_when_it_should
+bb/tests/test_rehearse_ladder.py::test_the_golden_night_is_the_real_path
+bb/tests/test_requests.py::test_every_stored_request_parses
+bb/tests/test_requests.py::test_take_then_reply_with_number_check
+bb/tests/test_run_prompts.py::test_every_prompt_that_files_records_builds_a_valid_run_id
+bb/tests/test_scoring.py::test_stats_seats_hidden_and_climatology
+bb/tests/test_skeleton.py::test_the_call_follows_his_own_levels_for_the_kind_of_plan
+bb/tests/test_sun.py::test_core_card_names_the_sun
+bb/tests/test_sun.py::test_here_home_flight_and_next_move
+bb/tests/test_whereabouts.py::test_case_helpers_read_it
+bb/tests/test_whereabouts.py::test_home_base_timeline
+bb/tests/test_assist_js.py::test_assist_module
+bb/tests/test_minute_service.py::test_the_place_follows_his_flight_and_the_count_resets_overnight
+bb/tests/test_wn3check.py::test_nights_2_7_use_c_and_ignore_unscored_nights
+bb/tests/test_evalrun.py  # reads the private evals
+bb/tests/test_kville_config.py  # reads a policy file that is not in this copy
+bb/tests/test_page_v2.py::test_built_page_is_current  # the page is built, not kept here

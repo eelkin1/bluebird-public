@@ -1,0 +1,9 @@
+# One answer per question (bb.answers; step 3 3.1). Values, not constants.
+# Plan-owned events (3.1 last part): a briefing event about a trip is framed as the trip's own question when it is
+# the same kind and line, at the trip's place, and covers most of what is left of the trip.
+snap:
+  km: 10                 # the event's place within this distance of the plan's place
+  cover: 0.8             # the event window covers at least this share of the plan window still ahead
+# The quick take quotes the trip's current answer instead of computing its own when the record is this fresh.
+quick:
+  max_age_h: 6

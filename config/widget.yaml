@@ -1,0 +1,11 @@
+# The Home Screen widget (step 4 V3; bb/widgetfeed.py writes its data, app/widget/ is the widget).
+url: https://claude.ai/artifact/EXAMPLE3a2627b40813629
+out_file: out/widget/data.json
+out_dir: ops/runs/widget    # one small record a day of what was published
+max_items: 4                # the answer on top, then what else is on watch
+near_tie: 10                # points: a heads-up this close under a likelier item still goes above it
+days: 7                     # days of odds under an answer
+plan_ahead_days: 10         # a plan starting later than this isn't on the widget yet
+max_bytes: 16000            # the widget host's limit for the data file
+link: https://claude.ai/artifact/EXAMPLE6dc347516b06657
+strip_slot_min: 6      # the 2-hour strip: one bar for each 6 minutes, at the highest chance in them (the widget draws 24 at most)

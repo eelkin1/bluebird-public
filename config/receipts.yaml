@@ -1,0 +1,4 @@
+# "How it turned out": the morning after a trip, one plain card on what Bluebird said, when, and what happened.
+# bb/receipt.py. Add a trip under `receipts` to get one.
+out_dir: reports/receipts           # <out_dir>/<plan_id>.json
+receipts: []

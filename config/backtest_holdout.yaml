@@ -1,0 +1,9 @@
+# Shoulder-season holdout frame (overfitting addendum H1; ops/prereg/holdout-shoulder.md).
+# Selected with BB_BT_FRAME=holdout: bb.config.load("backtest") then uses these nights and writes
+# raw data and features under data/holdout/ (fits, coefficients and scores stay under data/backtest/:
+# the models are frozen). Nights are named by their local start date; winter W = Dec W-1 to Mar W.
+nights:
+  first_winter: 2024
+  last_winter: 2026
+  ranges: [[[12, 1], [1, 7]], [[2, 19], [3, 15]]]
+redirect: {from: data/backtest, to: data/holdout, keys: [out_dir, nbm.out_dir, ens.out_dir, lead.out_dir]}

@@ -1,0 +1,135 @@
+purged: false                       # bb wn3 purge sets true: no run reads, fetches or fits WN3 again
+version: weathernext_3_0_0          # a different version in the path = a new issuer (section 25)
+summary:
+  bucket: weathernext3_statistics_spatial
+  prefix: weathernext_3_0_0_statistics/zarr
+  live_dir: 2026_to_present
+  # One store per init. Google's example is 20260826_00hr_01_preds; what "01" means is not
+  # documented, so S13 lists the folder and fixes this template.
+  live_store: "{ymd}_{hh}hr_01_preds/predictions.zarr"
+  archive_stores: {main: 6hr_inits.zarr, interim: interim_inits.zarr}
+  # Statistic arrays are named <variable>_<stat> (Google's BigQuery columns); S13 confirms.
+  stat_name: "{var}_{stat}"
+  archive_years: [2024, 2025]       # yearly stores (6hr_inits.zarr, interim_inits.zarr); S13 confirms
+  requester_pays: false
+  stats: [mean, p10, p25, p50, p75, p90]
+member_layer:
+  bucket: weathernext3_spatial       # Requester Pays: never read while wn3_member_layer is false
+  prefix: weathernext_3_0_0/zarr
+sources: {station: zarr, surface: bigquery}
+bigquery:
+  listing: projects/gcp-public-data-weathernext/locations/us/dataExchanges/weathernext_19397e1bcb7/listings/weathernext_3_1a067c1e929
+  project: example-models
+  dataset: weathernext3             # the linked dataset the subscription creates
+  location: US
+  tables: {station: weathernext_3_0_0_0p05deg, surface: weathernext_3_0_0_0p1deg}
+  # BigQuery checks this cap against its pre-run estimate, which for clustered tables is an upper
+  # bound (whole partition columns: S13b run 2 saw 15.3 GB for one column over 3 days of runs),
+  # so the cap must sit above the estimate; real bytes billed are measured after each query.
+  # S13b run 4: a KRDU probe estimated 277.6 GB and billed 0.01 GB (the 10 MB minimum), so the
+  # estimate cap is set high and the real guard is bytes billed, checked after every query.
+  # The project has no billing account (sandbox): no query can cost money either way.
+  max_bytes_billed: 5000000000000   # 5 TB estimate cap on any one query (upper bound, not cost)
+  probe_max_billed: 2000000000      # real queries stop if the probe billed more than 2 GB
+  query_stop_billed: 1000000000     # any query that bills more than 1 GB stops the run
+  sandbox_estimate_max: 900000000000  # S13b run 5: the sandbox refused a 2.1 TB-estimate query
+                                      # (403 quotaExceeded); keep each query's estimate under this
+  monthly_free_bytes: 1000000000000
+  quota_reserve_bytes: 50000000000  # left for other sessions (spikes, archive); the fetch never plans into it
+  near_m: 8000                      # pre-filter radius on cell CENTRES before the exact cell test. Was 4000:
+grids:
+  station: {lat: lat_0p05, lon: lon_0p05, step_deg: 0.05}
+  surface: {lat: lat_0p1, lon: lon_0p1, step_deg: 0.1}
+# Variables the launch commands read (station head for temperature and dew point; 0.1° grid for
+# the rest). Names follow Google's stores; S13 confirms each against the real schema.
+variables:
+  station: [station_head_temperature_2m, station_head_dewpoint_temperature_2m]
+  surface: [total_cloud_cover, low_cloud_cover, wind_speed_10m, wind_speed_100m,
+            total_precipitation_1hr, mean_sea_level_pressure, temperature_2m]   # temperature_2m: prereg A1 (nights 2-7)
+# Dimension names in the stores (Google's examples; S13 confirms).
+dims: {lead: lead_time, init: init_time}
+# Plausible ranges by variable kind (SI, as stored), and the int16 scale for products:
+# stored = round((value - offset) / scale); -32768 = missing.
+kinds:
+  temperature: {match: [temperature, dewpoint], range: [180.0, 340.0], offset: 260.0, scale: 0.01}
+  cloud: {match: [cloud_cover], range: [0.0, 1.0], offset: 0.0, scale: 0.0001}
+  wind: {match: [wind_speed], range: [0.0, 100.0], offset: 0.0, scale: 0.01}
+  precip: {match: [precipitation], range: [0.0, 0.3], offset: 0.0, scale: 0.00001}
+  pressure: {match: [sea_level_pressure], range: [85000.0, 110000.0], offset: 100000.0, scale: 1.0}
+# Percentiles must not cross by more than this (as stored units, temperature in K).
+percentile_tolerance: 0.001
+# Points fetched every cycle (config/places.yaml names).
+points: [krdu, kville, kville_gps, kbos, khya, kewr]
+# Cycles. Main cycles to 360 h; interim cycles (every other hour) to 48 h, surface and station
+# variables only. Target arrival on Cloud Storage (Google's dissemination page): main init + 7 h
+# 45 min, interim init + 7 h 10 min, typically within 15 minutes.
+cycles:
+  main_hours_utc: [0, 6, 12, 18]
+  main_horizon_h: 360
+  interim_horizon_h: 48
+  arrival_after_init_s: {main: 27900, interim: 25800}
+  late_after_s: 5400                # more than 90 minutes late: skip the slot, use the previous cycle, label it
+# The K-ville inputs (ops/prereg/wn3-entry.md section 2): main cycles only, so the live feature
+# matches the archive. Both issuances use the 12Z run of the issuance day; fallback the 06Z run.
+kville:
+  point: krdu                       # the truth's station
+  variable: station_head_temperature_2m
+  run_hour_utc: 12
+  fallback_run_hours_utc: [6]
+  ladder_18z: true
+                                    # when today's 18Z station product is in the cache; S12 logged beside it
+  sigma_floor_k: 0.5
+  z90: 1.2816                       # sigma = (p90 - p10) / (2 * z90)
+  weight: 1
+                                    # fitted x_wn3 coefficient in model C sets the size. Never set by an agent
+# Compact products on the wn3-cache branch (section 24): one orphan commit, replaced each run.
+cache:
+  branch: wn3-cache
+  keep_h: 48
+  arrivals_keep_days: 62            # arrivals.npz: when each run reached the files and BigQuery
+  max_bytes: 6000000
+  format: npz-int16
+status_path: wn3-cache:status.npz   # numbers-only heartbeat on the cache branch; readers render
+                                    # "WN3 cycle 18Z ✓" / "WN3 cycle 18Z late" (nothing to main)
+# bb wn3 fetch (segment 4). Station temps from Zarr for the night a run serves; surface series
+# from BigQuery for the whole run.
+fetch:
+  places: [krdu, kbos, khya, kewr]   # 4.4a seg 3 (JC-139): Boston, Cape Cod and NJ/NY join before the freeze
+  night_start: "18:00"              # local; the prereg window starts at 18:00
+  night_end: "07:00"                # local; covers every checkpoint (latest 07:00 dawn)
+  station_stats: [p10, p50, p90]
+  surface_stats: [p10, p50, p90]
+  max_lead_h: 360
+  max_station_leads: 36             # night window plus live case event windows, ~8 GB at most
+  event_near_deg: 0.06
+  backfill_h: 24                    # also fill missing K-ville cycles (12Z, 06Z) this far back
+# The live desk's WN3 line (bb.desk wn3, level 3.5): an event this close to a fetch place gets
+# that place's WN3 chance (K-ville's point is about 0.15 degrees from KRDU; the K-ville terms use KRDU too).
+desk:
+  event_near_deg: 0.3
+# Archive pull for the pre-registered test (segment 6): night 1 only, KRDU station head.
+archive:
+  dir: data/wn3/archive             # <RUN>.jsonl per pull run; the union is the archive
+  first_night: "01-08"
+  last_night: "02-18"
+  winters: [2024, 2025, 2026]
+  grid_dir: data/wn3/archive_grid   # prereg A1: nights 2-7 from BigQuery 0.1 deg temperature_2m
+  holdout_dir: data/wn3/holdout       # shoulder-season holdout (ops/prereg/holdout-shoulder.md), BB_BT_FRAME=holdout
+  holdout_grid_dir: data/wn3/holdout_grid
+  holdout_winters: [2024, 2025, 2026]
+  dir_18z: data/wn3/archive_18z     # ops/prereg/wn3-18z-ladder.md: night 1 from the 18Z run only (no fallback)
+  night_end_18z: "02:00"            # local; covers S (01:00 / 02:30 -> hour 02:00) and the 02:00 checkpoint
+  grid_max_hours: 180
+  grid_lead_days: 6
+seat:
+  window_h: 36                      # cloud and wind look this many hours past the newest run's first stored hour
+  cloud_cloudy: 0.7                 # cloud "arrives" when the fraction first reaches this
+  cloud_clear: 0.3                  # and "clears" when it first falls to this
+  calm_wind_ms: 2.5                 # 10 m wind at or below this (~6 mph) for calm_hours = decoupled
+  calm_hours: 2
+  compare_systems: [baseline, nbm, wpc, ecmwf, noaa, canada, wn3]
+  wet_m_per_h: 0.0002               # bb wn3 precip: an hour is wet at 0.2 mm or more (about 0.01 in, a measurable hour)
+  unevaluated_m_per_6h: 0.004       # beyond about 4 mm per 6 hours Google evaluated nothing (section 10)
+  runs_show: 12                     # bb wn3 runs: the newest cycles listed
+attribution: "Includes Google DeepMind WeatherNext 3 data (experimental; not official warnings)"
+terms_url: https://storage.googleapis.com/weathernext-public/terms-of-use.pdf

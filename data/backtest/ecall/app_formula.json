@@ -1,0 +1,14 @@
+{
+ "call": {
+  "a": 0.2823,
+  "b": 1.3855,
+  "nights": 31
+ },
+ "phys": {
+  "a": -0.0903,
+  "b": 1.4113,
+  "nights": 250
+ },
+ "source": "NBM app low at lead 1 (amendment 3)",
+ "x": "(32 - app low F) / 2"
+}

@@ -1,0 +1,56 @@
+hrrr:
+  bucket: https://noaa-hrrr-bdp-pds.s3.amazonaws.com
+  prs: "hrrr.{ymd}/conus/hrrr.t{hh}z.wrfprsf{fh:02d}.grib2"
+  long_cycles: ["00", "06", "12", "18"]     # cycles that run to 48 h; others stop at 18 h
+box:
+  half_cells: 25            # 51 x 51 native 3 km cells, about 150 km on a side
+levels_hpa: [1000, 975, 950, 925, 900, 875, 850, 825, 800, 775, 750, 725, 700, 675, 650, 625, 600, 575, 550,
+             525, 500, 475, 450, 425, 400, 375, 350, 325, 300, 250, 200]
+hours: 12                   # forecast hours from the newest long cycle with all of them published
+# Mixing ratios (kg/kg) are stored as one byte on a log scale between these two values; below `floor` is empty air.
+quant: {floor: 1.0e-6, top: 5.0e-3}
+channels:                   # what each scene channel adds up (HRRR GRIB short names)
+  cloud: [CLMR, CIMIXR]     # cloud water + cloud ice
+  snow: [SNMR, GRLE]        # snow + graupel
+  rain: [RWMR]
+# Relative humidity per voxel: saturated air holding snow is the cloud; snow in drier air below it is falling snow.
+# Stored over ice below 0 °C (bb.look3d.rh_over_ice), since HRRR's RH is over water.
+rh_var: RH
+temp_var: TMP
+
+wind:
+  vars: [UGRD, VGRD]        # m/s on each pressure level, stored as signed bytes (1 m/s)
+  level_step: 2             # every other level (16 of 31)
+  cell_step: 2              # every other native cell (sampled, not averaged)
+sfc:
+  file: "hrrr.{ymd}/conus/hrrr.t{hh}z.wrfsfcf{fh:02d}.grib2"
+  fields:                   # scene name: [HRRR short name, idx level]
+    freeze_m: [HGT, "0C isotherm"]        # height of the 0 °C level (m above sea level)
+    snow_depth_m: [SNOD, surface]         # snow on the ground
+    snowfall_m: [ASNOW, surface]          # snowfall since the run started
+    lightning: [LTNG, "entire atmosphere"]  # HRRR lightning (flashes per km² per 5 min)
+    refc_dbz: [REFC, "entire atmosphere"]   # HRRR composite reflectivity: checks our computed radar
+# Simulated radar from the model's own rain, snow and graupel: exponential size spectra, Rayleigh scattering,
+# Z = 720 * K * N0^-0.75 * (rho_air * q / (pi * rho_x))^1.75 (mm^6/m^3); ice uses K = 0.224 (rho_x/1000)^2.
+radar:
+  rain: {var: RWMR, n0: 8.0e+6, rho: 1000.0, ice: false}
+  snow: {var: SNMR, n0: 2.0e+7, rho: 100.0, ice: true}
+  graupel: {var: GRLE, n0: 4.0e+6, rho: 400.0, ice: true}
+# The bigger area: HRRR's native cells, every third one (9 km apart), about 600 km on a side.
+region: {name: "New England", lat: 42.4, lon: -71.6, half_cells: 99, stride: 3}
+places:
+  cities_url: https://raw.githubusercontent.com/kelvins/US-Cities-Database/main/csv/us_cities.csv
+  ne_places_url: https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_10m_populated_places_simple.geojson
+  ne_roads_url: https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_10m_roads.geojson
+  local_towns:              # names looked up in cities_url ([state, city as listed there, label])
+    - [MA, Worcester, Worcester]
+    - [MA, Lowell, Lowell]
+    - [MA, Plymouth, Plymouth]
+  peaks:                    # [label, lat, lon, height m]
+    - ["Mt. Washington", 44.2706, -71.3033, 1917]
+    - ["Mt. Greylock", 42.6376, -73.1662, 1064]
+    - ["Mt. Wachusett", 42.4887, -71.8873, 611]
+    - ["Mt. Monadnock", 42.8612, -72.1081, 965]
+  region_max_scalerank: 8   # Natural Earth cities shown on the New England view
+  local_road_levels: [Interstate, Federal]
+  region_road_levels: [Interstate]

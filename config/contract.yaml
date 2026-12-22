@@ -1,0 +1,10 @@
+# App card contract v2 (level R1 segment 17). The redesigned page (level RD) reads the cards in app/schema.md;
+# these are the ones it doesn't, and what replaces them. While v2_live is false every card is still written (the
+# current page reads them). Go-live (R1 segment 18, joint with RD) sets v2_live: true: from then on bb.cards drops
+# retired cards from every batch, and the builder deletes the old documents listed by `python -m bb.cards prune`.
+v2_live: true
+retired:                      # card id patterns (fnmatch)
+  "now/*/trip": "trips/<plan_id>/plan (plans against what he wants, segment 11)"
+prune:                        # besides retired cards: documents past their stale time by more than `days`
+  days: 14
+  keep_tabs: [briefings, desk, scorecard, replies, knows, context]   # kept forever or rewritten on use

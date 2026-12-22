@@ -1,0 +1,18 @@
+label: example-minute
+project: example-minute     # the project's ID, which Google may lengthen; never example-models, which has no billing
+type: e2-micro
+region: us-east1             # South Carolina
+zone: us-east1-b
+disk_gb: 30
+image: projects/ubuntu-os-cloud/global/images/family/ubuntu-2404-lts-amd64    # sets itself up from a cloud-init file
+free: {type: e2-micro, disk_gb: 30, regions: [us-east1, us-central1, us-west1]}
+host: 203-0-113-10.sslip.io     # filled in once it exists
+topic: bluebird
+user: owner
+contact: https://github.com/binwiederhier/ntfy
+ntfy: {version: 2.38.4, sha256: 40d05eb1bd4020a85983b209f26439e6a3b2ee1e931ada1e45b099f5c358355d}
+uv: {version: 0.11.32, sha256: aab924fd522efd06f1c5f3b93a243864fc453132c94b2dc49f1371b528a4b967}
+cert_warn_days: 14            # the web certificate renews itself about 30 days before it ends: under this, renewal is failing
+google_trial: {notice_from: 2030-03-01, ends: 2030-03-22, switched: false}
+silent_min: 20               # no radar pass or warning check for this long: the hourly run says so
+out_dir: ops/runs/minute

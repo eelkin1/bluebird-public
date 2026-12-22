@@ -1,0 +1,17 @@
+# Case files (Product Document sections 6 and 23; level 3.1).
+# One writer per case: a run holds cases/<id>/lock.json while it writes the case.
+lock_minutes: 45          # lock expiry; a lock older than this may be taken over by another run
+
+
+preflight:
+  reach_h: {temp_min: 360, temp_max: 360, snow_total: 240, precip_total: 240, ice_total: 264,
+            gust_max: 264, wind_max: 264, thunder: 120}
+  history_kinds: [temp_min, temp_max, snow_total, precip_total]
+  source_timeout_s: 10
+  sources:          # one cheap GET each; a failure is a named gap, never a stop (the pull goes PARTIAL)
+    - {name: "US ensemble (GEFS)", url: "https://noaa-gefs-pds.s3.amazonaws.com/?list-type=2&max-keys=1"}
+    - {name: "National Blend (NBM)", url: "https://noaa-nbm-grib2-pds.s3.amazonaws.com/?list-type=2&max-keys=1"}
+    - {name: "European ensemble (ECMWF)", url: "https://data.ecmwf.int/forecasts/"}
+    - {name: "Canadian ensemble (GEPS)", url: "https://ensemble-api.open-meteo.com/data/cmc_gem_geps/static/meta.json"}
+    - {name: "National Weather Service", url: "https://api.weather.gov/"}
+    - {name: "Past-years record (ACIS)", url: "https://data.rcc-acis.org/StnMeta?sids=RDU"}

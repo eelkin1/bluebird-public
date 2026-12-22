@@ -1,0 +1,29 @@
+out_dir: ledger/outside            # <out_dir>/<kalshi|openmeteo|wxchallenge>/<yyyy>/<mm>/<dd>/<run>.jsonl
+
+kalshi:
+  # Kalshi's public market data (documented as needing no key: docs.kalshi.com "Quick Start: Market Data").
+  # Read only. Boston's daily high and low markets settle on the NWS climate report for Logan (CLIBOS).
+  enabled: true
+  base: https://api.elections.kalshi.com/trade-api/v2
+  series: [KXHIGHTBOS, KXLOWTBOS]
+  every_h: 3                       # one snapshot of every open market at most this often
+
+openmeteo:
+  # Open-Meteo's default forecast ("best match"), what a typical free weather app shows, for the same places
+  # and the same once-a-day timing as the official log (config/officiallog.yaml daily).
+  enabled: true
+  url: https://api.open-meteo.com/v1/forecast
+  hourly: [temperature_2m, precipitation, snowfall, wind_speed_10m, wind_gusts_10m, precipitation_probability,
+           cloud_cover]
+  daily: [temperature_2m_max, temperature_2m_min, precipitation_sum, snowfall_sum, wind_speed_10m_max,
+          wind_gusts_10m_max]
+  forecast_days: 8
+
+wxchallenge:
+  # The collegiate forecast contest, shadowed unofficially (never entered: its rules forbid automated entries).
+  # Forecasts are due Monday to Thursday by 00 UTC and verify 06 UTC to 06 UTC the next day: high, low (°F),
+  # max sustained wind (kt) and precipitation (in). Before each deadline, log what the official forecast, the
+  # Blend and Open-Meteo say at the contest station, so Bluebird's own entry can be scored against the field.
+  enabled: true
+  schedule_url: https://www.wxchallenge.com/schedule.php
+  log_from_h: 6                    # the first watchdog run in the last this many hours before a deadline

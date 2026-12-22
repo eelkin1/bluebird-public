@@ -1,0 +1,91 @@
+tz: America/New_York
+schedule: "CRON_TZ=America/New_York 27 * * * *"
+now_refresh:
+  enabled: true
+model_check:
+  enabled: true
+# Briefings that always arrive (bb.sweep; level R1 seg 7): settle requests, re-run a missed 7 am briefing or a stuck
+# case once, then code's own answer; schedule and reliability cards. Settings: config/sweep.yaml. Off = skipped.
+sweep:
+  enabled: true
+after_minutes: 45            # "45 minutes after each slot" (section 24); a run's own due_minutes is not used
+window_hours: 6
+out_dir: ops/runs/watchdog   # one record per watchdog run: w<RUN>.json (run-unique, section 24 "State")
+card_hide_hours: 24          # a watchdog card leaves the Now tab a day after it was written
+runs:
+  brief:
+    what: "7:00 am briefing"
+    run_step: ops/run-steps/morning-brief.md               # the routine's prompt points here (doctor checks it is on main, B13)
+    push: false              # a missing briefing is plain to see; the card says why. No takeover here: since level R1
+                             # seg 7 the sweep (config/sweep.yaml) frames a missed one and starts the desk-briefing task
+  watch:
+    what: "7:12 am morning run"
+    run_step: ops/run-steps/dispatch-morning.md            # the routine's prompt points here (doctor checks it is on main, B13)
+    push: true
+    state: {glob: "ops/runs/dispatch/m*.json", slot: "dm-{date:%Y%m%d}"}
+    dispatch: morning
+    takeover: {run_step: ops/run-steps/dispatch-morning.md, until_minutes: 180}   # by 10:12 am
+    failed_push: true        # bb.morningnext never pushes its own failure (4.5 handoff)
+  afternoon:
+    what: "4:22 pm K-ville run"
+    run_step: ops/run-steps/dispatch-afternoon.md            # the routine's prompt points here (doctor checks it is on main, B13)
+    push: true
+    state: {glob: "ops/runs/dispatch/a*.json", slot: "da-{date:%Y%m%d}"}
+    dispatch: afternoon
+    takeover: {run_step: ops/run-steps/dispatch-afternoon.md, until_minutes: 150}   # by 6:52 pm
+    failed_push: false       # the afternoon run pushes its own failure (rule B2, alerts kville.failed)
+  lookahead:
+    what: "Sunday look-ahead"
+    run_step: ops/run-steps/lookahead.md            # the routine's prompt points here (doctor checks it is on main, B13)
+    push: true
+    state: {glob: "ops/runs/lookahead/l*.json", slot: "dl-{date:%Y%m%d}"}
+    dispatch: lookahead
+    claim_is_start: true     # its claim marker with no run record: it died after claiming (stuck)
+    # its run step stops on a claimed slot (no B4 takeover), so the watchdog re-runs it only when unclaimed
+    takeover: {run_step: ops/run-steps/lookahead.md, until_minutes: 120, when: [missing]}   # by 9:12 pm
+  ladder:
+    what: "{time} evening update"
+    run_step: ops/run-steps/dispatch-ladder.md            # the routine's prompt points here (doctor checks it is on main, B13)
+    push: true
+  plans:
+    what: "7:05 am plans check"
+    run_step: ops/run-steps/context.md            # the routine's prompt points here (doctor checks it is on main, B13)
+    push: false
+  smoke:
+    what: "daily smoke check"
+    run_step: ops/run-steps/smoke.md            # the routine's prompt points here (doctor checks it is on main, B13)
+    push: false
+  wn3_fetch:
+    what: "WeatherNext {cycle} download"
+    run_step: ops/run-steps/wn3-fetch.md            # the routine's prompt points here (doctor checks it is on main, B13)
+    push: false
+  watchdog:
+    what: "hourly watchdog"
+    run_step: ops/run-steps/watchdog.md            # the routine's prompt points here (doctor checks it is on main, B13)
+    push: false
+fired:
+  task: desk-briefing
+  due_minutes: 60
+  what: "briefing you asked for"
+  push: true
+health:                      # standing conditions shown once a local day as a Now card, never pushed
+  paused_title: "Bluebird is paused"
+  paused_why: "ops/PAUSE is in the repository: runs show the model's numbers only, the team doesn't meet and nothing is pushed. Delete the file to resume."
+  wn3_quota:
+    ref: origin/wn3-cache
+    path: quota.npz
+    warn_fraction: 0.8         # of the month's free terabyte (config/wn3.yaml bigquery.monthly_free_bytes)
+    title: "WeatherNext has used {pct}% of this month's free Google data"
+    why: "Past the free amount the download stops until the 1st; WeatherNext then drops out of the numbers, labelled. Nothing is charged (no billing account)."
+    unread: "The watchdog couldn't read WeatherNext's monthly data count"
+words:
+  missing: "Bluebird missed its {what}"
+  stuck: "Bluebird's {what} didn't finish"
+  failed: "Bluebird's {what} failed"
+  why: "What you see from it may be out of date."
+  rerun_ok: "The watchdog ran it late at {at}; the cards are up to date."
+  rerun_failed: "The watchdog tried it again at {at} and that failed too. What you see may be out of date."
+  rerun_skipped: "At {at} another run of it was still going, so the watchdog left it; the next hourly check looks again."
+  and_more: " (and {n} more)"
+  push_tail: "check the Now tab"
+  push_rerun: "ran it late at {at}"

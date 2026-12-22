@@ -1,0 +1,9 @@
+act_at:
+  drive: 0.25
+  flight: 0.1
+  outdoor_event: 0.5
+  train: 0.1
+  trip: 0.25
+kville:
+  home_if_called_by: "02:00"
+  swap_margin_points: 15

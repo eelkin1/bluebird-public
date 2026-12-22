@@ -1,0 +1,10 @@
+# Where the owner is, by date: the one source for time zones and the "where you are" card. EXAMPLE DATES.
+# A home base is a station or town centre, never a street address. The latest row whose date has come wins. `from` is
+# a date (midnight in the previous row's zone) or a local time in the row's own zone. A trip in the Plans Registry
+# overrides the home base for its dates. `minute` is the spot the minute-by-minute alerts watch, two decimals.
+home_bases:
+  - {from: "2026-11-01", place: Boston, tz: America/New_York, stations: [kbos],
+     minute: {place: Boston Common, lat: 42.36, lon: -71.07}}
+  - {from: "2027-01-12", place: "Durham (Duke)", tz: America/New_York, stations: [krdu, kville],
+     minute: {place: Duke Chapel, lat: 36.00, lon: -78.94}}
+trip_types: [trip]     # registry plan types that move the base for their dates (a flight or drive doesn't)

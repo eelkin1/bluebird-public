@@ -1,0 +1,100 @@
+# Pushes: decided, rationed and worded by code (Product Document section 22 "Alerts" and
+# section 19 "Evening ladder and alerts"; level 2.6). Local times are America/New_York.
+tz: America/New_York
+quiet_hours: {start: "00:00", end: "07:00"}
+daily_limit:
+  n: 4
+  options: [2, 3, 4, 6, 8]
+  reserve: {n: 1, for: [tropical, ice_hi, ice, snow_major, snow, severe]}
+# Step 4 Q2: the words of a push (bb.pushwords). A lock screen shows about four lines; extras drop first.
+push_words:
+  max_chars: 178
+state_dir: alerts            # alerts/<alert_id>.json, committed to main before the push
+state_branch: main
+briefing_ready:
+  line: "Full briefing ready. Open Bluebird's Briefings tab."
+briefing_failed:
+  line: "Your briefing didn't finish: {reason}. The quick take stands."
+  # Step 4 Q2: when the run got as far as the models' numbers, the push is their answer.
+  line_call: "The forecasters didn't finish. Models only: {call}"
+  reasons:
+    no_number: "Bluebird can't put a number on this question yet"
+    preflight: "a check before the team met found a problem"
+    pull_failed: "the model data didn't come in"
+    case_state: "the case was in a state the run couldn't use"
+    seats_failed: "the team didn't hand back usable notes"
+    assemble_failed: "the team's moves couldn't be combined"
+    lint_failed: "the draft didn't pass its checks"
+    render_failed: "the briefing couldn't be rendered"
+    card_failed: "the briefing couldn't be written to the app"
+    other: "something went wrong partway"
+    paused: "Bluebird is paused"
+    locked: "a protected file changed without your approval, so the team waits until that is fixed"
+kville:
+  daily_cap: 3               # "at most 3 K-ville pushes a day" (local date)
+  outlook:
+    slot_local: "16:22"      # the 4:22 pm dispatcher; push "about 4:30 pm ET"
+    on_time_by_local: "16:45"  # level 2.6 done-when: a push sent by this time is on time
+    # Swaps are close-in advice, "1 to 3 days ahead" (section 19): nights at leads 2-4
+    # (tomorrow to 3 days out); tonight's shift is too late to trade at 4:30 pm.
+    swap_leads: [2, 4]
+    gap_line: "tonight's number is not available (data gap). Check the K-ville tab."
+    notable_pct: 30          # nights 2-3 named in the push when at or above this, or a shift night
+  # Level 4.1 (desk reliability rule B2, JC-99): one short push when a K-ville run fails, worded
+  # here from a fixed reason code. At most one per local day, never after that slot's outlook push;
+  # quiet hours, ops/PAUSE and the app's pause apply. Family "ops": not counted in daily_cap.
+  failed:
+    line: "Bluebird's K-ville run didn't finish: {reason}. Check the K-ville tab."
+    reasons:
+      claim_failed: "it couldn't start its slot"
+      taps_failed: "your taps couldn't be read, so no outlook push"
+      grace_failed: "the model data didn't come in, so tonight's odds weren't updated"
+      refresh_failed: "the evening update couldn't get new model data; the card shows the last number"
+      cards_failed: "the cards couldn't be written to the app"
+      push_check: "the push check couldn't run"
+      records_failed: "its records couldn't be saved"
+      other: "something went wrong partway"
+  proof:
+    enabled: true
+    on_time_needed: 5
+    max_pushes: 10
+    suffix: "(Pre-season test push.)"
+    delivered: {}
+standing_watch:
+  mode: "on"
+watchdog:
+  mode: "on"
+  on_from: "2026-12-19"
+trip_daily:
+  mode: "on"
+lookahead:
+  # Section 18 "Sunday look-ahead": one push every Sunday at 7:12 pm ET, three lines at most.
+  weekday: 6                 # Sunday (Python weekday)
+  local_time: "19:12"
+  max_lines: 3
+  mode: "on"
+push_table:
+  briefing_ready:   {budget: over, family: forecast, cap: {n: 1, per: request}, quiet: standard, line: "alerts:briefing_ready.line"}
+  briefing_failed:  {budget: over, family: ops, cap: {n: 1, per: case_day}, quiet: standard, line: "alerts:briefing_failed.line"}
+  kville_outlook:   {budget: over, family: kville, cap: {n: "alerts:kville.daily_cap", per: local_day}, quiet: standard,
+                     season_only: true}
+  kville_ladder:    {budget: over, family: kville, cap: {n: "alerts:kville.daily_cap", per: night}, quiet: shift_start,
+                     season_only: true}
+  kville_failed:    {budget: over, family: ops, cap: {n: 1, per: local_day}, quiet: standard, line: "alerts:kville.failed.line"}
+  sw_heads_up:      {budget: in, family: standing_watch,          # no cap of its own: daily_limit rations it
+                     quiet: standard, mode: "alerts:standing_watch.mode"}
+  sw_changed:       {budget: in, family: changed, cap: {n: 1, per: case_day},
+                     quiet: standard, mode: "alerts:standing_watch.mode"}
+  trip_daily:       {budget: in, family: trip_daily, cap: {n: 1, per: case_day}, quiet: standard, mode: "alerts:trip_daily.mode"}
+  lookahead:        {budget: in, family: lookahead, cap: {n: 1, per: week}, quiet: standard, mode: "alerts:lookahead.mode"}
+  watchdog:         {budget: in, family: watchdog, cap: {n: 1, per: local_day}, quiet: standard, mode: "alerts:watchdog.mode",
+                     on_from: "alerts:watchdog.on_from"}
+  watchdog_kville:  {budget: over, family: watchdog_kville, cap: {n: 1, per: local_day}, quiet: standard, mode: "alerts:watchdog.mode",
+                     on_from: "alerts:watchdog.on_from"}
+  watchdog_ladder:  {budget: over, family: watchdog_kville, cap: {n: 1, per: local_day}, quiet: shift_start, mode: "alerts:watchdog.mode",
+                     on_from: "alerts:watchdog.on_from"}
+  drill:            {budget: out, family: drill, cap: {n: 1, per: local_day}, quiet: standard}   # level 5.1 live drill only
+  request_overdue:  {budget: in, family: requests, cap: {n: "requests:overdue_push_day_max", per: local_day}, quiet: standard,
+                     mode: "requests:overdue_push_mode"}
+  minute_alert:     {budget: in, family: minute, quiet: standard}
+  minute_warning:   {budget: over, family: minute, quiet: none}

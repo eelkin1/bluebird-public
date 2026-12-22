@@ -1,0 +1,226 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "model": "opus",
+  "env": {
+    "CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH": "1"
+  },
+  "permissions": {
+    "deny": [
+      "Read(data/kville/history/raw/**)",
+      "mcp__Gmail__send_message",
+      "mcp__Gmail__reply",
+      "mcp__Gmail__forward",
+      "mcp__Gmail__create_draft",
+      "mcp__Gmail__update_draft",
+      "mcp__Gmail__delete_draft",
+      "mcp__Gmail__get_draft",
+      "mcp__Gmail__list_drafts",
+      "mcp__Gmail__trash_message",
+      "mcp__Gmail__trash_thread",
+      "mcp__Gmail__untrash_message",
+      "mcp__Gmail__untrash_thread",
+      "mcp__Gmail__label_message",
+      "mcp__Gmail__label_thread",
+      "mcp__Gmail__unlabel_message",
+      "mcp__Gmail__unlabel_thread",
+      "mcp__Gmail__create_label",
+      "mcp__Gmail__update_label",
+      "mcp__Gmail__delete_label",
+      "mcp__Gmail__mark_message_spam",
+      "mcp__Gmail__mark_thread_spam",
+      "mcp__Gmail__unmark_message_spam",
+      "mcp__Gmail__unmark_thread_spam",
+      "mcp__Gmail__apply_sensitive_message_label",
+      "mcp__Gmail__apply_sensitive_thread_label",
+      "mcp__Gmail__update_message_labels",
+      "mcp__Gmail__download_gmail_attachment",
+      "mcp__Google_Sheets__append_values",
+      "mcp__Google_Sheets__batch_clear_values",
+      "mcp__Google_Sheets__copy_sheet_to_another_spreadsheet",
+      "mcp__Google_Sheets__insert_dimension",
+      "mcp__Google_Sheets__update_formulas",
+      "mcp__Google_Sheets__update_spreadsheet",
+      "mcp__Google_Sheets__update_values",
+      "mcp__Google_Calendar__create_event",
+      "mcp__Google_Calendar__update_event",
+      "mcp__Google_Calendar__delete_event",
+      "mcp__Google_Calendar__respond_to_event",
+      "mcp__Google-Sheets__append_values",
+      "mcp__Google-Sheets__batch_clear_values",
+      "mcp__Google-Sheets__copy_sheet_to_another_spreadsheet",
+      "mcp__Google-Sheets__insert_dimension",
+      "mcp__Google-Sheets__update_formulas",
+      "mcp__Google-Sheets__update_spreadsheet",
+      "mcp__Google-Sheets__update_values",
+      "mcp__Google-Calendar__create_event",
+      "mcp__Google-Calendar__update_event",
+      "mcp__Google-Calendar__delete_event",
+      "mcp__Google-Calendar__respond_to_event",
+      "mcp__claude-code-remote__create_trigger",
+      "mcp__claude-code-remote__update_trigger",
+      "mcp__claude-code-remote__delete_trigger",
+      "mcp__claude-code-remote__add_repo",
+      "mcp__Google_Drive__copy_file",
+      "mcp__Google_Drive__create_file",
+      "mcp__Google_Drive__download_file_content",
+      "mcp__Google_Drive__get_file_metadata",
+      "mcp__Google_Drive__get_file_permissions",
+      "mcp__Google_Drive__get_shared_drive_metadata",
+      "mcp__Google_Drive__list_file_revisions",
+      "mcp__Google_Drive__list_recent_files",
+      "mcp__Google_Drive__list_shared_drives",
+      "mcp__Google_Drive__read_file_content",
+      "mcp__Google_Drive__request_access",
+      "mcp__Google_Drive__search_files",
+      "mcp__Google_Drive__share_file",
+      "mcp__Google_Drive__trash_file",
+      "mcp__Google_Drive__update_file",
+      "mcp__Google_Drive__*",
+      "mcp__Google_Docs__read_doc",
+      "mcp__Google_Docs__update_doc",
+      "mcp__Google_Docs__*",
+      "mcp__Google_Slides__read_presentation",
+      "mcp__Google_Slides__read_slide_page",
+      "mcp__Google_Slides__read_slide_page_thumbnail",
+      "mcp__Google_Slides__update_presentation",
+      "mcp__Google_Slides__*",
+      "mcp__claude-in-chrome__browser_batch",
+      "mcp__claude-in-chrome__computer",
+      "mcp__claude-in-chrome__find",
+      "mcp__claude-in-chrome__form_input",
+      "mcp__claude-in-chrome__get_page_text",
+      "mcp__claude-in-chrome__gif_creator",
+      "mcp__claude-in-chrome__javascript_tool",
+      "mcp__claude-in-chrome__list_connected_browsers",
+      "mcp__claude-in-chrome__navigate",
+      "mcp__claude-in-chrome__read_console_messages",
+      "mcp__claude-in-chrome__read_network_requests",
+      "mcp__claude-in-chrome__read_page",
+      "mcp__claude-in-chrome__resize_window",
+      "mcp__claude-in-chrome__select_browser",
+      "mcp__claude-in-chrome__tabs_close_mcp",
+      "mcp__claude-in-chrome__tabs_context_mcp",
+      "mcp__claude-in-chrome__tabs_create_mcp",
+      "mcp__claude-in-chrome__upload_image",
+      "mcp__claude-in-chrome__*",
+      "mcp__remote-devices__device_bash",
+      "mcp__remote-devices__device_commit_files",
+      "mcp__remote-devices__device_list_dir",
+      "mcp__remote-devices__device_stage_files",
+      "mcp__remote-devices__device_request_folder_access",
+      "mcp__remote-devices__device_request_delete_permission",
+      "mcp__remote-devices__get_device_info",
+      "mcp__remote-devices__computer_batch",
+      "mcp__remote-devices__computer_screenshot",
+      "mcp__remote-devices__computer_type",
+      "mcp__remote-devices__computer_key",
+      "mcp__remote-devices__computer_left_click",
+      "mcp__remote-devices__create_artifact",
+      "mcp__remote-devices__update_artifact",
+      "mcp__remote-devices__list_artifacts",
+      "mcp__remote-devices__*",
+      "Bash(git push --force *)",
+      "Bash(git push --force-with-lease *)",
+      "Bash(git push -f *)",
+      "Bash(git push * --force*)",
+      "Bash(git push * -f*)",
+      "Bash(git push * +*)",
+      "Bash(git push --mirror *)",
+      "Bash(git push * --mirror*)",
+      "Bash(git push * --delete*)",
+      "Bash(git push * -d *)",
+      "Bash(git remote *)",
+      "Bash(git config *)",
+      "Bash(git -c *)",
+      "Bash(git -C *)",
+      "Bash(pip *)",
+      "Bash(pip3 *)",
+      "Bash(python -m pip *)",
+      "Bash(python3 -m pip *)",
+      "Bash(uv add *)",
+      "Bash(uv pip *)",
+      "Bash(uv tool *)",
+      "Bash(uvx *)",
+      "Bash(npm *)",
+      "Bash(npx *)",
+      "Bash(curl *)",
+      "Bash(wget *)",
+      "Bash(gh *)"
+    ]
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PROJECT_DIR}/ops/hooks/session_start.sh\"",
+            "timeout": 240
+          },
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PROJECT_DIR}/ops/hooks/session_log.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PROJECT_DIR}/ops/hooks/seat_policy.py\"",
+            "timeout": 10,
+            "onFailure": "block"
+          }
+        ]
+      },
+      {
+        "matcher": "SubagentHandback",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PROJECT_DIR}/ops/hooks/memo_capture.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PROJECT_DIR}/ops/hooks/audit_log.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PROJECT_DIR}/ops/hooks/usage_meter.py\"",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PROJECT_DIR}/ops/hooks/memo_capture.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

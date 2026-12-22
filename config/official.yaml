@@ -1,0 +1,22 @@
+# bb official (level 3.4 segment 3; Product Document section 9 table: "NWS point forecast,
+# alerts, forecast discussion; WPC, SPC and CPC products at the point").
+# SPC convective outlooks as GeoJSON layers on www.spc.noaa.gov (host covered by *.noaa.gov).
+# A probability is the chance of the event within 25 miles of a point (Mesoscale tab), so the
+# chance at the point itself is lower; bb stores SPC's number as SPC states it.
+spc:
+  base: https://www.spc.noaa.gov/products/outlook
+  layers:
+    day1: {cat: day1otlk_cat, tornado: day1otlk_torn, wind: day1otlk_wind, hail: day1otlk_hail}
+    day2: {cat: day2otlk_cat, tornado: day2otlk_torn, wind: day2otlk_wind, hail: day2otlk_hail}
+    day3: {cat: day3otlk_cat, any_severe: day3otlk_prob}
+# Shown on stdout (the record keeps every period).
+forecast_periods_shown: 6
+# CPC outlooks (level 3.5 L3, JC-87) from NOAA's ArcGIS map service (mapservices.weather.noaa.gov,
+# covered by *.noaa.gov). Week 3-4 is not on the service (shapefiles only): not built.
+cpc:
+  base: https://mapservices.weather.noaa.gov/vector/rest/services/outlooks
+  services:
+    d6_10: {temperature: cpc_6_10_day_outlk/MapServer/0, precipitation: cpc_6_10_day_outlk/MapServer/1}
+    d8_14: {temperature: cpc_8_14_day_outlk/MapServer/0, precipitation: cpc_8_14_day_outlk/MapServer/1}
+    monthly: {temperature: cpc_mthly_temp_outlk/MapServer/0, precipitation: cpc_mthly_precip_outlk/MapServer/0}
+

@@ -1,0 +1,656 @@
+"""Standing Watch pushes and the Sunday look-ahead (Product Document sections 18 and 22; level 4.5 seg 6).
+
+- **A plan's morning push and "it changed"** are bb.planpush: one a morning per plan (the briefing's own push when it
+  covers the plan), and at most one change a day. A Heads-up at a plan's place rides in the plan's push.
+
+- **Heads-up** (`sw_heads_up`): a screen card that reached Heads-up (p_base 0.30 on two consecutive
+  screens) and was never pushed. One push per case: what, when, rough odds, and the date the picture
+  sharpens.
+- **Changed** (`sw_changed`): a case already pushed whose odds have moved 15 points or more from the
+  number last pushed, on this screen AND the previous one (if it looked at the place), in the same direction (section 22: "an
+  open case moved 15 points across two runs"). Compared on the same footing (B11): the same case id
+  (place, hazard, first date) and the same wire.
+- **Sunday look-ahead** (`lookahead`): Sunday 7:12 pm ET, three lines: plans this week, one thing to
+  watch, slots the desk ran in the last 7 days ("14 of 14").
+
+Mode (config/alerts.yaml): `shadow` writes `alerts/shadow/<id>.json` (status "shadow") and prints
+`SHADOW: <line>`; `on` writes `alerts/<id>.json` (status "sending", committed before the push, as
+bb.alert) and prints `PUSH: <line>`. In shadow mode the caps count shadow records, so the shadow week
+(level 5.2) sees exactly what would have gone out.
+
+    python -m bb.watchpush decide --run RUN [--screen RUN] [--at UTC] [--no-commit]
+    python -m bb.watchpush lookahead --run RUN [--at UTC] [--no-commit]
+    python -m bb.watchpush done --run RUN --alert ID --result sent|failed [--no-commit]
+
+Exit codes: 0 a push (or shadow record) written, 10 nothing due, 3 a record could not be committed.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from bb import cards, config, planpush, pushtable, pushwords, render, watch, watchspots
+
+SENT, NOTHING, REFUSED, FAILED = 0, 10, 2, 3
+TZ = ZoneInfo("America/New_York")
+WHAT = {"snow": "Snow", "snow_major": "A major snowstorm", "ice": "Ice", "ice_hi": "Heavy ice", "wind": "Damaging wind gusts", "cold": "Hard cold",
+        "rain": "Heavy rain", "severe": "Severe storms", "heat": "Dangerous heat", "tropical": "A tropical storm",
+        "jump": "A big model shift"}
+
+
+def acfg() -> dict:
+    return config.load("alerts")
+
+
+def wpcfg() -> dict:
+    return config.load("tripwires")["watch"]["push"]
+
+
+# ---------------------------------------------------------------- history
+
+
+def history(root: Path, cfg: dict | None = None) -> list[dict]:
+    """Every push record, real and shadow. Shadow records count as sent when the mode is shadow."""
+    cfg = cfg or acfg()
+    out = []
+    for sub in ("", "shadow"):
+        d = root / cfg["state_dir"] / sub
+        for f in sorted(d.glob("*.json")) if d.is_dir() else []:
+            try:
+                out.append(json.loads(f.read_text()))
+            except ValueError:
+                continue
+    return out
+
+
+def counted(hist: list[dict], mode: str) -> list[dict]:
+    """The records the caps count: sent/sending always; shadow ones too while the mode is shadow."""
+    if mode != "shadow":
+        return hist
+    return [dict(h, status="sent", sent_utc=h.get("shadow_utc")) if h.get("status") == "shadow" else h for h in hist]
+
+
+# ---------------------------------------------------------------- wording (code templates only)
+
+
+def _day(d: str) -> str:
+    return date.fromisoformat(d).strftime("%a")
+
+
+def _when(first: str, last: str) -> str:
+    return _day(first) if first == last else f"{_day(first)}-{_day(last)}"
+
+
+def _odds(p: float | None) -> str:
+    if p is None:
+        return "flagged by the forecasters"
+    return f"about {render.pct_text(p)}"
+
+
+def sharpen(first: str, today: date) -> str:
+    """The date the picture sharpens: inside 72 hours NBM and the storm-scale runs take over."""
+    d = date.fromisoformat(first) - timedelta(days=int(wpcfg()["sharpen_days_before"]))
+    if d <= today:
+        return "firmer forecast by tomorrow morning"
+    return f"firmer forecast by {d.strftime('%a')}"
+
+
+def where(card: dict, rec: dict) -> str:
+    role = next((p["role"] for p in rec.get("places", []) if p["id"] == card["place"]), "home")
+    return "near you" if role == "home" else "at a place you watch" if role == "place" else "where you're headed"
+
+
+def place_words(card: dict, rec: dict) -> str:
+    """For app cards (not the lock screen)"""
+    p = next((p for p in rec.get("places", []) if p["id"] == card["place"]), None)
+    if p is None or not p.get("name"):
+        return where(card, rec)
+    return ("at " if p.get("plan_type") == "flight" or "(K" in p["name"] else "in ") + p["name"]
+
+
+def _cap(s: str) -> str:
+    return s[:1].upper() + s[1:]
+
+
+def _subject(card: dict, rec: dict, today: date) -> str:
+    """"""
+    p = next((p for p in rec.get("places", []) if p["id"] == card["place"]), {})
+    name = pushwords.place(p.get("name")) or where(card, rec)
+    a, b = date.fromisoformat(card["first"]), date.fromisoformat(card["last"])
+    if b <= today:
+        span = "today"
+    else:
+        span = pushwords.day(a) if a == b else f"{a:%a} {a.day} to {pushwords.day(b)}"
+    return f"{_cap(name)}, {span}"
+
+
+def _told(card: dict, rec: dict) -> tuple[str, str]:
+    """"""
+    from bb import skeleton
+    ev = planpush.card_event(card, rec)
+    p = planpush.in_plan(card, rec) or {}
+    a = skeleton.advice([(ev, card.get("p_max"))], p.get("plan_type")) if ev.get("threshold") else None
+    what = pushwords.phrase(ev) if ev.get("threshold") else WHAT.get(card["group"], card["group"]).lower()
+    return what, a["do"] if a and a["act"] else ""
+
+
+def heads_up_line(card: dict, rec: dict, today: date) -> str:
+    """"""
+    firm = f"{_cap(sharpen(card['first'], today))}."
+    if card.get("official") and card.get("p_max") is None:
+        # D1: forecasters' own product, named as issued (e.g. "Hurricane Warning", "SPC moderate risk of severe storms")
+        return pushwords.fit([f"{_subject(card, rec, today)}: {card['official']}."], [firm])
+    what, do = _told(card, rec)
+    return pushwords.fit([f"{_subject(card, rec, today)}: {pushwords.chance(what, card['p_max'])}.", do], [firm])
+
+
+def changed_line(card: dict, rec: dict, before: dict, now: datetime) -> str:
+    """`before`"""
+    what, do = _told(card, rec)
+    at = before.get("sending_utc") or before.get("sent_utc") or before.get("shadow_utc")
+    d = render.display_pct(card["p_max"])
+    return pushwords.fit([f"{_subject(card, rec, now.astimezone(TZ).date())}: {what} now {d}%, was "
+                          f"{render.pct_text(before['p'])}" + (f" {pushwords.ago(at, now)}" if at else "") + ".", do], [])
+
+
+# ---------------------------------------------------------------- deciding
+
+
+def mode_of(kind: str, cfg: dict | None = None, now: datetime | None = None) -> str:
+    """Review S2"""
+    row = pushtable.table(cfg or acfg())[kind]
+    if row.get("mode") == "on":
+        return "on"
+    on_from = row.get("on_from")
+    if on_from:
+        today = (now or datetime.now(timezone.utc)).astimezone(TZ).date()
+        if today >= date.fromisoformat(str(on_from)):
+            return "on"
+    return "shadow"
+
+
+def _last_pushed(hist: list[dict], case: str, mode: str = "shadow") -> dict | None:
+    """The case's last push. Review S3: once pushes are real, shadow records don't count as pushed."""
+    ok = ("sent", "sending", "shadow") if mode == "shadow" else ("sent", "sending")
+    mine = [h | {k: v for e in h.get("cases") or [] if e.get("case") == case for k, v in (("p", e.get("p")), ("source", e.get("source")))} for h in hist
+            if h.get("status") in ok and (h.get("case") == case and h.get("kind") in ("sw_heads_up", "sw_changed")
+                                          or any(e.get("case") == case for e in h.get("cases") or []))]
+    return max(mine, key=lambda h: h.get("sending_utc") or h.get("shadow_utc") or "") if mine else None
+
+
+def _has_odds(rec: dict | None) -> set[str]:
+    """The places a screen got numbers for."""
+    return {r["place"] for k in ("wires", "shown", "cards") for r in (rec or {}).get(k) or [] if r.get("p", r.get("p_max")) is not None}
+
+
+def _hourly_card(card: dict, now: datetime, root: Path) -> dict | None:
+    """The same case on the newest hourly record of the last 12 hours: the second look when a number's source has changed."""
+    d = root / config.load("tripwires")["watch"]["refresh"]["out_dir"]
+    lo, hi = ((now - timedelta(hours=h)).strftime("%Y%m%dT%H%M%SZ") for h in (12, 0))
+    for f in sorted(d.glob("*.json"), key=lambda f: f.stem[1:], reverse=True) if d.is_dir() else []:
+        if not lo <= f.stem[1:] <= hi:
+            continue
+        try:
+            rec = json.loads(f.read_text())
+        except (OSError, ValueError):
+            continue
+        return next((c for c in rec.get("cards", []) if c["id"] == card["id"]), None)
+    return None
+
+
+def decide(rec: dict, prev: dict | None, hist: list[dict], now: datetime, root: Path,
+           appstate: dict | None = None) -> list[dict]:
+    """Pushes due from one screen, in order (Heads-ups soonest first, then Changed), each checked
+    against the push table with the ones before it counted."""
+    cfg = acfg()
+    mode = mode_of("sw_heads_up", cfg)
+    today = now.astimezone(TZ).date()
+    prev_cards = {c["id"]: c for c in (prev or {}).get("cards", [])}
+    looked = _has_odds(prev)
+    want: list[dict] = []
+    warn: list[dict] = []
+    heads: list[dict] = []
+    own = {p["id"] for p in planpush.active_plans(rec, now)}
+    order = {g: i for i, g in enumerate(wpcfg()["priority"])}
+    for c in sorted(rec["cards"], key=lambda c: (order.get(c["group"], len(order)), c["first"])):
+        if planpush.gone_by(c, rec):
+            continue
+        names = unsent_warnings(c, hist, mode)
+        if names:
+            warn.append(_warn(c, names, rec, today))
+            continue
+        if not watchspots.buzzes(c, rec):
+            continue                       # a watched town: the app shows it, the phone stays quiet
+        last = _last_pushed(hist, c["id"], mode)
+        if c["level"] == "heads_up" and last is None:
+            heads.append(c)
+        elif c["place"] in own and c["group"] in ("snow", "snow_major"):
+            continue                       # the plan's own number: bb.planpush.changed says when it moves
+        elif last is not None and c["p_max"] is not None and last.get("p") is not None and not c.get("rest_of_day"):
+            move = c["p_max"] - last["p"]
+            pc = prev_cards.get(c["id"])
+            back = prev is not None and c["place"] not in looked
+            if back and last.get("source") != c.get("source"):
+                pc = _hourly_card(c, now, root)
+            same_src = pc is None or pc.get("source") == c.get("source")
+            held = same_src and pc is not None and pc.get("p_max") is not None and (pc["p_max"] - last["p"]) * move > 0 \
+                and abs(pc["p_max"] - last["p"]) >= wpcfg()["changed_points"] / 100.0 - 1e-9
+            held = held or (back and last.get("source") == c.get("source"))
+            if abs(move) >= wpcfg()["changed_points"] / 100.0 - 1e-9 and held:
+                want.append({"kind": "sw_changed", "case": c["id"], "p": c["p_max"], "group": c["group"], "source": c.get("source"),
+                             "line": changed_line(c, rec, last, now)})
+    heads = _one_snow(heads)
+    # Step 4 Q2: one morning push per plan. What a push already said today isn't said again, a Heads-up at a plan's
+    # place rides in the plan's push, and while the team is still at work on the plan its Heads-ups wait with it.
+    heads = [c for c in heads if not planpush.told_today(c, rec, hist, now)]
+    warned = _check(warn, rec, counted(hist, mode), now, root, cfg, mode, appstate)
+    trips = plan_morning(rec, hist + _sent(warned, now), now, root, heads, appstate)
+    rode = {e["case"] for t in trips if t["ok"] for e in t.get("cases") or []}
+    busy = {p for p in own if planpush.desk_working(p, now, root)
+            and not any(h.get("plan_id") == p for h in planpush.today_pushes(hist, now))}
+    want = [_head(c, rec, today) for c in heads if c["id"] not in rode and (c["place"] not in busy or c.get("official"))] + want
+    return warned + trips + _check(want, rec, counted(hist, mode) + _sent(warned + trips, now), now, root, cfg, mode, appstate)
+
+
+def _one_snow(heads: list[dict]) -> list[dict]:
+    """"""
+    major = [c for c in heads if c["group"] == "snow_major"]
+
+    def overlaps(a: dict, b: dict) -> bool:
+        return a["place"] == b["place"] and a["first"] <= b["last"] and b["first"] <= a["last"]
+    return [c for c in heads if not (c["group"] == "snow" and any(overlaps(c, m) for m in major))]
+
+
+def warnings(card: dict) -> list[str]:
+    """The official warnings on a card (NWS or NHC products named "..."""
+    return card.get("warnings") or ([card["official"]] if watch.is_warning(card.get("official")) else [])
+
+
+def unsent_warnings(card: dict, hist: list[dict], mode: str) -> list[str]:
+    """The card's warnings no push has named yet."""
+    ok = ("sent", "sending", "shadow") if mode == "shadow" else ("sent", "sending")
+    told = [h.get("line") or "" for h in hist if h.get("status") in ok
+            and (h.get("case") == card["id"] or any(e.get("case") == card["id"] for e in h.get("cases") or []))]
+    return [n for n in warnings(card) if not any(n in line for line in told)]
+
+
+def _warn(c: dict, names: list[str], rec: dict, today: date) -> dict:
+    """The push for a card's new warnings: it names them, even when the case also has odds."""
+    line = f"{_subject(c, rec, today)}: {' and '.join(names)}."          # in force now: no "firmer forecast by"
+    return _head(c, rec, today) | {"warning": True, "line": line}
+
+
+def _head(c: dict, rec: dict, today: date) -> dict:
+    return {"kind": "sw_heads_up", "case": c["id"], "p": c.get("p_max"), "group": c["group"], "source": c.get("source"), "line": heads_up_line(c, rec, today), "events": [planpush.event_note(planpush.card_event(c, rec), c.get("p_max"))]}
+
+
+def _sent(pushes: list[dict], now: datetime) -> list[dict]:
+    """Pushes due in this same run, as history for the next check."""
+    return [{"kind": t["kind"], "case": t["case"], "group": t.get("group"), "status": "sent",
+             "sent_utc": cards.utc_text(now)} for t in pushes if t["ok"]]
+
+
+def _check(want: list[dict], rec: dict, running: list[dict], now: datetime, root: Path, cfg: dict, mode: str,
+           appstate: dict | None) -> list[dict]:
+    """Each push against the push table, with the ones before it counted; adds the record's fields."""
+    out = []
+    for w in want:
+        ok, why = pushtable.check(w["kind"], running, now, root, cfg, key=w["case"], appstate=appstate, group=w["group"],
+                                  warning=bool(w.get("warning")))
+        w.update({"alert_id": f"{w['kind'].replace('_', '-')}-{w['case']}-{rec['run']}"[:120], "ok": ok, "why": why,
+                  "mode": mode, "screen": rec["run"], "local_date": now.astimezone(TZ).date().isoformat()})
+        out.append(w)
+        running = running + _sent([w], now)
+    return out
+
+
+def plan_morning(rec: dict, hist: list[dict], now: datetime, root: Path, heads: list[dict] = (),
+                 appstate: dict | None = None) -> list[dict]:
+    """The models' morning push for each plan no push has covered today (bb.planpush), checked and ready to record."""
+    cfg = acfg()
+    mode = mode_of("trip_daily", cfg, now)
+    today = now.astimezone(TZ).date().isoformat()
+    got = {c["id"]: c for c in heads}
+    due = planpush.morning(rec, hist, now, root, heads)
+    for w in due:
+        w["cases"] = [{"case": i, "p": got[i].get("p_max"), "source": got[i].get("source")} for i in w.pop("rode")]
+    out = _check(due, rec, counted(hist, mode), now, root, cfg, mode, appstate)
+    for w in out:
+        w["alert_id"] = f"trip-daily-{w['plan_id']}-{today}"[:120]
+    return out
+
+
+def hourly(rec: dict | None, hist: list[dict], now: datetime, root: Path, appstate: dict | None = None) -> list[dict]:
+    """What an hourly run may push, most urgent first"""
+    if rec is None:
+        return []
+    out = refresh_warnings(rec, hist, now, root, appstate) if rec.get("kind") == "now_refresh" else []
+    cfg = acfg()
+    today = now.astimezone(TZ).date()
+    hh, mm = (int(x) for x in str(wpcfg()["plan_fallback_after"]).split(":"))
+    loc = now.astimezone(TZ)
+    after = hist + _sent(out, now)
+    if (hh, mm) <= (loc.hour, loc.minute):
+        am = _morning_odds(rec, root)
+        heads = [c for c in rec.get("cards", []) if c.get("level") == "heads_up" and not planpush.gone_by(c, rec)
+                 and _last_pushed(after, c["id"], "on") is None
+                 and not planpush.told_today(c, rec, after, now, _least(c.get("p_max"), am.get(c["id"])))]
+        heads = _one_snow(heads)
+        trips = plan_morning(rec, after, now, root, heads, appstate) if loc.hour < 12 else []
+        out += trips
+        rode = {e["case"] for t in trips if t["ok"] for e in t.get("cases") or []}
+        # the plan's push has gone out, or was refused: its other Heads-ups go alone
+        told = {h.get("plan_id") for h in planpush.today_pushes(after, now)} | {t["plan_id"] for t in trips}
+        own = {p["id"] for p in planpush.active_plans(rec, now)} & told
+        mode = mode_of("sw_heads_up", cfg, now)
+        left = [_head(c, rec, today) for c in heads if c["place"] in own and c["id"] not in rode
+                and not c.get("official") and not c.get("below_line")]
+        out += _check(left, rec, counted(hist, mode) + _sent(out, now), now, root, cfg, mode, appstate)
+    moves = planpush.changed(rec, hist, now, root)
+    mode = mode_of("sw_changed", cfg, now)
+    out += _check([m for m in moves if not m.get("log_only")], rec, counted(hist, mode) + _sent(out, now), now, root, cfg,
+                  mode, appstate)
+    return out + [m | {"alert_id": f"sw-timing-{m['plan_id']}-{today}"[:120], "ok": True, "why": "logged, not sent",
+                       "mode": "shadow", "local_date": today.isoformat()} for m in moves if m.get("log_only")]
+
+
+def _least(*ps: float | None) -> float | None:
+    got = [p for p in ps if p is not None]
+    return min(got) if got else None
+
+
+def _morning_odds(rec: dict, root: Path) -> dict[str, float]:
+    """{case"""
+    try:
+        am = json.loads((watch.runs_dir(root) / f"{rec['morning']}.json").read_text())
+    except (KeyError, OSError, ValueError):
+        return {}
+    return {c["id"]: c["p_max"] for c in am.get("cards", []) if c.get("p_max") is not None}
+
+
+def refresh_warnings(rec: dict, hist: list[dict], now: datetime, root: Path, appstate: dict | None = None) -> list[dict]:
+    """"""
+    cfg = acfg()
+    mode = mode_of("sw_heads_up", cfg, now)
+    today = now.astimezone(TZ).date()
+    want = []
+    for c in rec.get("cards", []):
+        names = unsent_warnings(c, hist, mode)
+        if names:
+            want.insert(0, _warn(c, names, rec, today) | {"from_refresh": True})
+        elif c.get("level") == "heads_up" and c.get("official") and watchspots.buzzes(c, rec) and _last_pushed(hist, c["id"], mode) is None:
+            want.append(_head(c, rec, today) | {"from_refresh": True})
+    return _check(want, rec, counted(hist, mode), now, root, cfg, mode, appstate)
+
+
+
+
+def _pct(p: float | None) -> str:
+    return "no data yet" if p is None else render.pct_text(p)
+
+
+def trip_line(rows: list[dict], home: bool = False, name: str | None = None) -> str:
+    """'Snow where you're headed (chance of 1 in or more)"""
+    from bb import units
+    td = wpcfg_root()["trip_daily"]
+    hz = config.load("tripwires")["hazards"]
+    lo = units.render(min(hz["snow"]["event_m"].values()), "length", 0)
+
+    def bit(label: str, r: dict, note: str | None = None) -> str:
+        b = f"{label} {_pct(r.get('snow_lo'))}"
+        extra = [note] if note else []
+        if r.get("snow_hi") is not None and r["snow_hi"] >= float(td.get("major_from", 0.10)) - 1e-9:
+            extra.append(f"major storm {_pct(r['snow_hi'])}")
+        return b + (f" ({'; '.join(extra)})" if extra else "")
+    stay = next((r for r in rows if r["date"] == "stay"), None)
+    days = [bit(_day(r["date"]), r) for r in rows if r["date"] != "stay"]
+    n = len(days)
+    if stay:
+        stay_bit = bit(f"all {n} days" if home else "whole stay", stay, f"snow adding up over the {n} days" if n > 1 else None)
+    return ((f"Snow in {name}" if name else "Snow where you are" if home else "Snow where you're headed") + f" (chance of {lo} or more): " + (stay_bit + "; " if stay else "")
+            + ", ".join(days) + ".")
+
+
+def trip_state(rows: list[dict], rec: dict, now: datetime) -> str:
+    """What the numbers alone would mislead about: snow already down (JC-S3-26), and an old run kept because the snow
+    service refused a new one (JC-S3-25)."""
+    row = next((r for r in rows if r.get("date") == "stay"), {})
+    out = ""
+    if pushwords.inch_down(planpush.inch(row, now)):
+        out += f" {pushwords.INCH_DOWN}"
+    runs = sorted((row.get("runs") or {}).values())
+    if runs and any("; kept the" in g for g in rec.get("gaps") or []):
+        old = datetime.fromisoformat(runs[0].replace("Z", "+00:00"))
+        if (now - old).total_seconds() / 3600 > float(config.load("enskeep")["say_age_h"]):
+            out += f" New model data was refused, so this still uses a run from {old.astimezone(TZ):%a %-I %p} ET."
+    return out
+
+
+def trip_basis(rows: list[dict]) -> str:
+    """How the trip line counted (the card's footnote)."""
+    names = {"noaa": "American", "ecmwf": "European", "canada": "Canadian"}
+    ens = [r for r in rows if str(r.get("basis", "")).startswith("ensembles")]
+    if not ens:
+        return "NBM and GEFS, largest of the two."
+    fams = sorted({f for r in ens for f in r.get("families") or []}, key=list(names).index)
+    have = " and ".join(names[f] for f in fams if f in names) if len(fams) < 3 else "American, European and Canadian"
+    first = next((r["date"] for r in rows if r.get("date") != "stay"), None)
+    hr = "1 am"
+    if first:
+        from zoneinfo import ZoneInfo
+        hr = datetime.fromisoformat(first).replace(hour=6, tzinfo=timezone.utc).astimezone(
+            ZoneInfo("America/New_York")).strftime("%-I am")
+    txt = (f"Each day ({hr} to {hr}) and the whole stay average the {have} ensembles, one vote each, the way the "
+           "briefing starts its number")
+    txt += "; where the National Blend reaches a day, it counts for half." if any(
+        r.get("basis") == "ensembles+nbm" for r in rows) else "."
+    if len(fams) < 3:
+        txt += f" Only {len(fams)} of the 3 ensembles were available this run."
+    if any(r.get("basis") == "nbm_gefs_max" for r in rows):
+        txt += " Days no ensemble reaches use the larger of NBM and GEFS."
+    return txt + " A major storm over the stay means 4 in within one day."
+
+
+def wpcfg_root() -> dict:
+    return config.load("tripwires")["watch"]
+
+
+# ---------------------------------------------------------------- the Sunday look-ahead
+
+
+def slots_ran(now: datetime, root: Path) -> tuple[int, int]:
+    """(slots claimed, slots expected) over the 7 local days ending yesterday, for the daily
+    dispatchers in config (`lookahead_slots`: prefix per slot)."""
+    pre = wpcfg()["lookahead_slots"]
+    today = now.astimezone(TZ).date()
+    days = [today - timedelta(days=i) for i in range(1, 8)]
+    d = root / "ops" / "runs" / "slots"
+    got = sum(1 for p in pre for x in days if (d / f"{p}-{x:%Y%m%d}.json").exists())
+    return got, len(pre) * len(days)
+
+
+def wn3_note(rec: dict) -> str | None:
+    """The coldest full day in WeatherNext's newest run at the first place that has one (home first)."""
+    from bb import units
+    order = sorted(rec.get("places", []), key=lambda p: p.get("role") != "home")
+    for p in order:
+        w = (rec.get("wn3") or {}).get(p["id"])
+        days = [d for d in (w or {}).get("days", []) if d.get("hours", 0) >= 24 and d.get("low_k") is not None]
+        if days:
+            d = min(days, key=lambda x: x["low_k"])
+            return f"coldest night {date.fromisoformat(d['date']):%a %-d}, {units.render(d['low_k'], 'temperature', 0)}"
+    return None
+
+
+def lookahead_lines(now: datetime, root: Path, rec: dict | None) -> list[str]:
+    from bb import plans
+    today = now.astimezone(TZ).date()
+    week_end = datetime.combine(today + timedelta(days=8), datetime.min.time(), TZ)
+    try:
+        ups = [p for p in plans.upcoming(now, root) if plans._parse_utc(p["start"]) < week_end]
+    except Exception:  # noqa: BLE001 - an unreadable registry is said, not hidden
+        ups = None
+    if ups is None:
+        l1 = "Plans: the plans list couldn't be read."
+    elif not ups:
+        l1 = "Plans: nothing on the list this week."
+    else:
+        first = plans._parse_utc(ups[0]["start"]).astimezone(TZ)
+        l1 = f"Plans: {len(ups)} this week, first on {first:%a}."
+    if rec is not None and rec.get("local_date") != today.isoformat():
+        rec = None
+    top = None
+    for c in sorted((c for c in (rec or {}).get("cards", []) if watchspots.buzzes(c, rec)), key=lambda c: (c["level"] != "heads_up", c["first"])):
+        top = c
+        break
+    if top:
+        plan = next((p for p in planpush.active_plans(rec, now) if p["id"] == top["place"]), None)
+        c = planpush.plan_line(plan, rec, [], now) if plan and top["group"] in ("snow", "snow_major") else None
+        says = (c["line"] if c else heads_up_line(top, rec, today)).split(". ")[0].rstrip(".")
+        l2 = "Watch " + (says[0].lower() + says[1:] if says.startswith("Near you") else says) + "."
+    elif rec is None:
+        l2 = "Watch: no screen ran this morning."
+    else:
+        l2 = "Watch: nothing notable in the next 10 days."
+        wn = wn3_note(rec)
+        if wn:
+            l2 += f" WeatherNext (not scored): {wn}."
+    got, of = slots_ran(now, root)
+    lines = [l1, l2]
+    if of and got < of / 2:
+        lines.append("The desk missed most of its runs this week, so these odds may be out of date.")
+    return lines[: int(acfg()["lookahead"]["max_lines"])]
+
+
+def lookahead(now: datetime, root: Path, rec: dict | None, hist: list[dict],
+              appstate: dict | None = None) -> dict:
+    cfg = acfg()
+    local = now.astimezone(TZ)
+    mode = mode_of("lookahead", cfg)
+    aid = f"lookahead-{local:%Y%m%d}"
+    out = {"kind": "lookahead", "alert_id": aid, "mode": mode, "local_date": local.date().isoformat()}
+    if local.weekday() != int(cfg["lookahead"]["weekday"]):
+        return dict(out, ok=False, why="not Sunday")
+    hh, mm = (int(x) for x in cfg["lookahead"]["local_time"].split(":"))
+    if local.hour * 60 + local.minute < hh * 60 + mm - 30:
+        return dict(out, ok=False, why="too early")
+    ok, why = pushtable.check("lookahead", counted(hist, mode), now, root, cfg, appstate=appstate)
+    return dict(out, ok=ok, why=why, line=" ".join(lookahead_lines(now, root, rec)))
+
+
+# ---------------------------------------------------------------- records
+
+
+def _path(root: Path, push: dict) -> Path:
+    sub = "shadow" if push["mode"] == "shadow" else ""
+    return root / acfg()["state_dir"] / sub / f"{push['alert_id']}.json"
+
+
+def record(push: dict, run: str, now: datetime, root: Path, do_commit: bool) -> tuple[int, str]:
+    if not push.get("ok"):
+        return NOTHING, f"NO PUSH: {push.get('why')}"
+    path = _path(root, push)
+    if path.exists():
+        return NOTHING, f"NO PUSH: {push['alert_id']} already recorded"
+    rec = {k: v for k, v in push.items() if k not in ("ok", "why")}
+    rec["run_id"] = run
+    if push["mode"] == "shadow":
+        rec.update({"status": "shadow", "shadow_utc": cards.utc_text(now)})
+    else:
+        rec.update({"status": "sending", "sending_utc": cards.utc_text(now)})
+    cards.write_json(path, rec)
+    if do_commit:
+        from bb import alert
+        if not alert._commit(root, path, f"Alert {push['alert_id']} {rec['status']} ({run})", acfg(), run, run):
+            path.unlink(missing_ok=True)
+            return FAILED, f"NO PUSH: could not commit {path.relative_to(root)}"
+    return SENT, ("SHADOW: " if push["mode"] == "shadow" else "PUSH: ") + push["line"]
+
+
+def done(run: str, aid: str, result: str, now: datetime, root: Path, do_commit: bool = True) -> tuple[int, str]:
+    from bb import alert
+    return alert.done(run, aid, result, now, root, do_commit)
+
+
+def _appstate(root: Path) -> dict | None:
+    p = root / "out" / "appstate.json"
+    try:
+        return json.loads(p.read_text()) if p.exists() else None
+    except ValueError:
+        return None
+
+
+LOOKAHEAD_DIR = "ops/runs/lookahead"
+
+
+def lookahead_state(run: str, now: datetime, root: Path, code: int, msg: str, do_commit: bool) -> Path:
+    """"""
+    local = now.astimezone(TZ)
+    path = root / LOOKAHEAD_DIR / f"{run}.json"
+    cards.write_json(path, {"schema": "lookahead.v1", "run": run, "slot": f"dl-{local:%Y%m%d}", "step": "done",
+                            "status": "failed" if code == FAILED else "ok", "result": msg[:200],
+                            "finished_utc": cards.utc_text(now)})
+    if do_commit:
+        from bb import alert
+        alert._commit(root, path, f"Look-ahead {run}: {msg[:60]}", acfg(), run, run)
+    return path
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="python -m bb.watchpush", description=__doc__.splitlines()[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    for name in ("decide", "lookahead"):
+        s = sub.add_parser(name)
+        s.add_argument("--run", required=True)
+        s.add_argument("--screen")
+        s.add_argument("--at")
+        s.add_argument("--root")
+        s.add_argument("--no-commit", action="store_true")
+        if name == "lookahead":
+            s.add_argument("--taps", choices=("listed", "failed"), help="the app's taps were listed (bb.pushtaps)")
+    dn = sub.add_parser("done")
+    dn.add_argument("--run", required=True)
+    dn.add_argument("--alert", required=True)
+    dn.add_argument("--result", choices=("sent", "failed"), required=True)
+    dn.add_argument("--root")
+    dn.add_argument("--no-commit", action="store_true")
+    a = ap.parse_args(argv)
+    root = Path(a.root) if a.root else config.ROOT
+    now = datetime.fromisoformat(a.at.replace("Z", "+00:00")) if getattr(a, "at", None) else datetime.now(timezone.utc)
+    if a.cmd == "done":
+        code, msg = done(a.run, a.alert, a.result, now, root, not a.no_commit)
+        print(msg)
+        return code
+    if a.screen:
+        rec = json.loads((watch.runs_dir(root) / f"{a.screen}.json").read_text())
+    else:
+        rec = watch.latest(root)
+    hist = history(root)
+    if a.cmd == "lookahead":
+        from bb import pushtaps
+        app = pushtaps.load(a.taps, root) if a.taps else _appstate(root)
+        code, msg = record(lookahead(now, root, rec, hist, app), a.run, now, root, not a.no_commit)
+        print(msg)
+        lookahead_state(a.run, now, root, code, msg, not a.no_commit)
+        return code
+    if rec is None:
+        print("NO PUSH: no screen record")
+        return NOTHING
+    prev = watch.latest(root, before=rec["run"])
+    best = NOTHING
+    for p in decide(rec, prev, hist, now, root, _appstate(root)):
+        code, msg = record(p, a.run, now, root, not a.no_commit)
+        print(msg)
+        best = min(best, code) if code != NOTHING else best
+        if code == FAILED:
+            return FAILED
+    return best
+
+
+if __name__ == "__main__":
+    sys.exit(main())

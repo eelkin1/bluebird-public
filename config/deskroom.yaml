@@ -1,0 +1,41 @@
+# Desk room and Scorecard rows (level R1 segment 12). Read by bb.deskroom and bb.scoretab.
+# The desk room is the briefing's "conference room": every seat's answer, moves, the Red Team's verdicts, the
+# Chief's decisions and how the number got from the baseline to the team's. Code renders every number.
+seat_names:
+  observations-analyst: Observations Analyst
+  local-analyst: Local Analyst
+  ensemble-analyst: Ensemble Analyst
+  mesoscale-analyst: Mesoscale Analyst
+  wildcard: Wildcard
+  red-team: Red Team
+  scout: Scout
+dissent_points: 15            # a seat's gut call this many points or more from the team's number shows as dissent
+evidence_max: 8               # evidence lines kept per seat (the chat prompt reads them)
+backfill_days: 14             # the hourly sweep writes desk rooms for desk runs this recent that it hasn't written
+backfill_per_hour: 3          # at most this many per sweep (one batch holds 50 writes)
+guidance_names:               # the systems a scored case shows beside the team (ledger/guidance)
+  noaa: American model (NOAA)
+  ecmwf: European model
+  wn3: WeatherNext
+  nws: NWS forecast
+scorecard:
+  hour_local: 9
+  cases_max: 40               # newest scored desk events shown
+  checkpoints: [start, 6h, 24h, 72h, asked]   # the first one present is the one shown for a case
+  kville_bins: [0.0, 0.1, 0.3, 0.5, 0.7, 0.9, 1.0]
+  kville_issuance: "16:22"    # the backtest's afternoon odds (the 4:22 pm number), scored at shift start
+  kville_checkpoint: s
+  few_nights: 20              # a bin with fewer nights is flagged few_nights (read it loosely)
+  same_question_h: 3
+  same_place_km: 5            # 42.3601 and 42.36 are one place
+  from_now_h: 1               # a window that opened within this long of the asking is "from now": asked again later with the same end,
+  reason_words:
+    - {has: "ice accretion", say: "Nobody publishes a free measurement of ice build-up there, so it can't be checked."}
+    - {has: "no gust reported", say: "The nearest airport's wind reports weren't enough to tell."}
+    - {has: "no reports in the window", say: "The nearest airport didn't report it."}
+    - {has: "no listed station", say: "No weather station close enough reports it."}
+    - {has: "too close to tell", say: "The nearest airport is too far away to settle one this close."}
+    - {has: "straddles the window edge", say: "The official record can't tell which side of the time window it fell on."}
+    - {has: "missing", say: "The official record is missing for those days."}
+    - {has: "routine reports", say: "The airport's hourly reports had too many gaps."}
+    - {has: "fetch failed", say: "The weather record's server never answered."}

@@ -1,0 +1,74 @@
+{
+"2026-12-16T18:51:00Z": {
+"gust_ms": 11.832222222222223,
+"precip_since_routine_m": 0.0,
+"routine": true,
+"sky_cover": 0.1875,
+"t2m_k": 280.9277777777778,
+"td2m_k": 265.37222222222226,
+"trace": false,
+"valid_utc": "2026-12-16T18:51:00Z",
+"wind_dir_deg": 310.0,
+"wind_ms": 7.202222222222223
+},
+"2026-12-16T19:51:00Z": {
+"gust_ms": 11.832222222222223,
+"precip_since_routine_m": 0.0,
+"routine": true,
+"sky_cover": 0.1875,
+"t2m_k": 280.9277777777778,
+"td2m_k": 265.9277777777778,
+"trace": false,
+"valid_utc": "2026-12-16T19:51:00Z",
+"wind_dir_deg": 290.0,
+"wind_ms": 5.144444444444445
+},
+"2026-12-16T20:51:00Z": {
+"gust_ms": 7.202222222222223,
+"precip_since_routine_m": 0.0,
+"routine": true,
+"sky_cover": 0.1875,
+"t2m_k": 280.9277777777778,
+"td2m_k": 265.9277777777778,
+"trace": false,
+"valid_utc": "2026-12-16T20:51:00Z",
+"wind_dir_deg": 300.0,
+"wind_ms": 4.115555555555556
+},
+"2026-12-16T21:51:00Z": {
+"gust_ms": null,
+"precip_since_routine_m": 0.0,
+"routine": true,
+"sky_cover": 0.0,
+"t2m_k": 280.37222222222226,
+"td2m_k": 265.9277777777778,
+"trace": false,
+"valid_utc": "2026-12-16T21:51:00Z",
+"wind_dir_deg": 320.0,
+"wind_ms": 1.5433333333333334
+},
+"2026-12-17T02:51:00Z": {
+"gust_ms": null,
+"precip_since_routine_m": 0.0,
+"routine": true,
+"sky_cover": 0.0,
+"t2m_k": 274.2611111111111,
+"td2m_k": 270.37222222222226,
+"trace": false,
+"valid_utc": "2026-12-17T02:51:00Z",
+"wind_dir_deg": 0.0,
+"wind_ms": 0.0
+},
+"2026-12-17T03:51:00Z": {
+"gust_ms": null,
+"precip_since_routine_m": 0.0,
+"routine": true,
+"sky_cover": 0.0,
+"t2m_k": 273.15000000000003,
+"td2m_k": 268.7055555555556,
+"trace": false,
+"valid_utc": "2026-12-17T03:51:00Z",
+"wind_dir_deg": 0.0,
+"wind_ms": 0.0
+}
+}

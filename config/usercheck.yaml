@@ -1,0 +1,10 @@
+enabled: true
+quiet_until: "2026-12-28"          # a week of records before it may push
+out_dir: ops/runs/usercheck
+listing_dir: out/listing           # where the run's ArtifactData listing of `cards` lands (watchdog.md)
+must_have: [now/dashboard/top, now/weather/here]   # cards Now always shows
+fresh:
+  now/dashboard/: 1
+  now/weather/: 1
+  now/where: 3
+  trips/: 3

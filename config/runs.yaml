@@ -1,0 +1,21 @@
+# bb runs (level 3.4 segment 2; Product Document sections 6 and 9 table, section 26): which
+# model cycles have arrived. Each product names its marker file in config/models.yaml
+# `availability_files` (the key template), the forecast hour that marks the run usable, the
+# cycles it runs, and expect_h: hours after the cycle by which it should be there.
+# expect_h values are S6's measured 90th percentiles (models.yaml availability_guess_h, and
+# ens.sources.*.availability_h for the ensembles), except GEPS (not measured; see below).
+lookback_h: 30          # newest present cycle searched this far back
+catch_up_min: 60        # section 6: a missing expected cycle schedules one catch-up run this much later
+products:
+  gefs:     {marker: gefs, fhour: 240, cycles: ["00", "06", "12", "18"], expect_h: 5.3}
+  ecmwf:    {marker: ecmwf_enfo, fhour: 144, cycles: ["00", "12"], expect_h: 7.8}
+  # GEPS comes through Open-Meteo, whose metadata names the run it serves. Not measured in S6:
+  # GEPS runs 00 and 12 UTC; 9 h is a guess (CMC posts about 6-7 h after cycle, plus Open-Meteo).
+  geps:     {source: open_meteo_meta, cycles: ["00", "12"], expect_h: 9.0}
+  nbm_qmd:  {marker: nbm_qmd, fhour: 36, cycles: ["00", "06", "12", "18"], expect_h: 7.6, expect_by_cycle: {"18": 8.7}}
+  nbm_core: {marker: nbm_core, fhour: 36, cycles: ["00", "06", "12", "18"], expect_h: 1.2}
+  hrrr:     {marker: hrrr, fhour: 18, cycles: all, expect_h: 1.6, expect_by_cycle: {"23": 2.4}}
+  rrfs:     {marker: rrfs, fhour: 84, cycles: ["00", "06", "12", "18"], expect_h: 3.5, expect_by_cycle: {"06": 2.9, "18": 2.9}}
+  gfs:      {marker: gfs, fhour: 120, cycles: ["00", "06", "12", "18"], expect_h: 4.4}
+  rtma:     {marker: rtma, fhour: 0, cycles: all, expect_h: 0.9}
+  urma:     {marker: urma, fhour: 0, cycles: all, expect_h: 7.1}

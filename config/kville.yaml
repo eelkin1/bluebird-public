@@ -1,0 +1,211 @@
+season: "2026-27"
+tz: America/New_York
+arbiter: "The Weather Channel"
+threshold:
+  wording: "at or below 32°F according to The Weather Channel"
+  # Addendum 3.2: "at or below 32" -> w32 = 0.9 (H32: T < 32.5 °F; H31: T < 31.5 °F).
+  w32: 0.9
+  card_copy: "the app reading 32 or lower"
+triggers:                               # the policy's Weather list, in its order
+  cold_f_at_or_below: 32
+  snow_accumulated_in_gt: 2
+  sustained_wind_mph_gt: 35
+  lightning_radius_mi: 6
+  severe_weather_warnings: true
+  icy_conditions: true
+  school_closure: true
+  other_dangerous_weather: true         # catch-all
+night_hours:
+  sun_thu: {start: "01:00", end: "07:00"}   # nights beginning Sun..Thu
+  fri_sat: {start: "02:30", end: "07:00"}   # nights beginning Fri, Sat
+grace:
+  shift_start: {sun_thu: "01:00", fri_sat: "02:30"}
+  after_tent_check_h: 1
+  home_game_h: 2                        # before and after, men's or women's
+  away_game_h: 1
+periods:                                # start inclusive, end exclusive, local time
+  black: {start: "2027-01-10T16:00", end: "2027-01-19T07:00", day_on_duty: 2, night_on_duty: 10}
+  blue:  {start: "2027-01-19T07:00", end: "2027-01-28T07:00", day_on_duty: 1, night_on_duty: 6}
+  white: {start: "2027-01-28T07:00", end: "2027-02-07T10:00", day_on_duty: 1, night_on_duty: 2}
+first_tenting_night: "2027-01-10"
+open_facts:
+  ask_from: "2027-01-01"
+  facts:
+    first_tenting_night: {default: "2027-01-10", where: "first_tenting_night, periods",
+                          ask: "When is the first tenting night (and has the period schedule changed)?"}
+    owner_period: {default: white, where: owner_period_start,
+                    ask: "Which tenting period is your tent in (black, blue or white)?"}
+    night_shift_times: {default: "1-7 am Sun-Thu nights, 2:30-7 am Fri-Sat (policy)", where: night_hours,
+                        ask: "Are your night shifts still 1-7 am (2:30-7 am Fri and Sat)?"}
+    monitors_app_location: {default: "both (ZIP 27708 and the K-ville GPS point)", where: readings.locations,
+                            ask: "Do the monitors say where their Weather Channel app is set (Durham 27708 or K-ville itself)?"}
+    shift_sheet: {default: "the app page's shift taps", where: "app taps (kind shift)",
+                  ask: "Does your tent keep a shift Sheet? If yes, its name (Bluebird only reads it)."}
+    p_check_nights: {default: "29 or 30 Jan, not final", where: p_checks,
+                     ask: "Have the P-check nights been announced?"}
+  confirmed: {}
+owner_period_start: white   # an example
+tent_size_max: 12
+registration_opens: "2027-01-01T12:00"
+trivia_if_over_80: "2027-01-06T21:00"
+p_checks:
+  candidate_nights: ["2027-01-29", "2027-01-30"]   # Fri or Sat
+  confirmed: null
+  checks: 5
+  needed: 3
+wellness_week: false
+unc_home_game: "2027-02-13"
+# Grace paths for bb grace (K-ville addendum 3.4; level 2.4, ops/prereg/2.4-call-model.md
+# section 5; JC-20). Config values, nothing fitted. Probabilities 0-1; SI inside code.
+grace_paths:
+  ice:
+    source: "NBM core FICEAC prob > 0.254 mm (0.01 in) per 6 h, largest over 18:00 to S"
+    scale: 1.0                  # p_ice = scale x P(ice >= 0.01 in), capped
+    cap: 0.95
+  snow:
+    source: "NBM core ASNOW prob > 0.0508 m (2 in) in 6 h, largest 6-hour chance over 18:00 to S (not the night's total; review call 4)"
+    storm_warnings: [WS, IS, BZ]          # Winter Storm, Ice Storm, Blizzard Warning (VTEC, NCZ025)
+    storm_warning_floor: 0.8
+    continuation_floor: 0.8               # the night after a storm-grace night (addendum 3.4)
+    continuation_high_k: 273.15           # ... until the forecast high is back above freezing
+  nws:
+    products: [WS.W, IS.W, BZ.W, WS.A, BZ.A, WW.Y]
+    floor: 0.5
+    horizon_h: 24
+    label: "NWS winter watch, advisory or next-day warning: a rule written after two misses, not backtested"
+  other:
+    unconfirmed_weight: 0.5               # §19 "reduced weight set in config"; wind and lightning
+    label: "in the written policy; never observed"
+  ens:
+    live: true
+    label: "{nights}: ice and snow from the GEFS ensemble ({n} of {of} members, {run}, at {place}), not backtested: Durham has had too few ice and snow nights to test it."
+    members_total: 31
+    min_members: 28
+    place_name: RDU
+    snow_event_m: 0.0508        # 2 in of snow (the snow path's event)
+    ice_event_mm: 0.254
+    snow_ratio: 10              # JC-36: snow depth = 10 x liquid
+    min_overlap_h: 1            # a native step counts when it overlaps the night window this long
+    pool: false                 # GEFS alone (amendment 1); ECMWF code kept, not used live
+    workers: 32
+    gefs: {piece_h: 3, max_fhour: 240}
+    ecmwf:
+      step_h: 3
+      fine_until_h: 144
+      step_h_after: 6
+      max_fhour: 360
+      snow_ptypes: {5: 1.0, 6: 1.0, 7: 0.5}   # snow, wet snow, mixed rain and snow (half)
+      ice_ptypes: [3, 12]                      # freezing rain, freezing drizzle
+    backtest:                   # bb.kvicesnowbt (prereg section 3)
+      place: krdu
+      leads: [3, 4, 5, 6, 7]
+      every_days: 2
+      cycle_utc: 12             # the newest GEFS run the 16:22 run can use (12Z + 4.2 h)
+      out_dir: data/kville/icesnow/w3h
+      labels: data/kville/history/derived/kville_nights_labels_v2.csv
+      guard:                    # amendment 1 G1 (decided before the pull): false alarms on nights with no event
+        snow: {mean_dry_max: 0.01}
+        ice: {mean_dry_max: 0.02}
+        high_p: 0.20
+        high_share_max: 0.02
+        combined_p: 0.20
+      fresh: [2020-21, 2021-22, 2022-23, 2023-24]
+      seen: [2024-25, 2025-26]
+      winters:
+        2020-21: [2020-12-01, 2021-03-15]
+        2021-22: [2021-12-01, 2022-03-15]
+        2022-23: [2022-12-01, 2023-03-15]
+        2023-24: [2023-12-01, 2024-03-15]
+        2024-25: [2024-12-01, 2025-03-15]
+        2025-26: [2025-12-01, 2026-03-15]
+  unavailable:
+    label: "Ice and snow aren't counted for this night yet: the forecast data the model uses for them stops about 2 days out. This number is cold only."
+    short: "cold only"
+  number_b:
+    c: 0.4
+    label: "rough: 3 cases in 2 seasons, all in the first week of 2024-25, after night checks"
+# bb grace cards (level 2.4 segment 12): kville/grace/night1..night7, rewritten by each daily
+# 16:22 baseline; a card older than this turns stale on the page (one missed run).
+grace_card:
+  stale_hours: 26
+  changed_points: 15
+offset_note:
+  show: true
+  line: "Bluebird assumes the phone app reads the same as the airport. That gap isn't measured yet; if the app reads colder, these odds run a little low until the logger measures it in January."
+app_jitter_k: 0.278             # 0.5 °F (Product Document §19 prior)
+# Safety wording (Product Document §19, Rules; level 2.4 bb/safety.py). Code blocks these.
+safety:
+  push_prefix: "FORECAST:"
+  banned_patterns:                      # case-insensitive regular expressions
+    - "grace(\\s+(is|was|has\\s+been)|'s)\\s+(now\\s+)?called"
+    - "\\bgo\\s+home\\b"
+    - "\\bhead\\s+home\\b"
+    - "\\byou\\s+can\\s+leave\\b"
+    - "\\bleave\\s+the\\s+tent\\b"
+
+# Hand readings of the app (R9 dry run, Product Document section 19 "Logging protocol").
+# The page writes each reading as a `reading` tap; bb.readings turns it into a record.
+readings:
+  # Eastern-time prompts; a reading within tolerance_min of one is "prompted", else "spontaneous".
+  prompts_local: ["21:30", "23:30"]
+  card_reminders: false
+  tolerance_min: 30
+  # Readings count toward the offset only between these local times (section 19 "Window").
+  window_local: ["21:00", "02:00"]
+  # The app's location setting. The dry run uses the Durham ZIP 27708 (rigor addendum R9).
+  locations: ["27708", "kville_gps", "durham", "other"]
+  # Plausible displayed values (°F, as typed); anything outside is rejected as a typo.
+  app_f_range: [-30, 100]
+  # Context looked up for each reading (level 4.2, bb.readctx; prereg 4.2-offset section 1).
+  # Each source's value is its nearest native time within the tolerance; never interpolated.
+  context:
+    krdu_station: RDU
+    iem_asos_url: https://mesonet.agron.iastate.edu/cgi-bin/request/asos.py
+    iem_1min_url: https://mesonet.agron.iastate.edu/cgi-bin/request/asos1min.py
+    krdu_tol_min: 10            # prereg: nearest KRDU report within 10 minutes
+    rtma_tol_min: 30
+    rtma_ru_tol_min: 8
+    rtma_points: [zip27708, kville_gps]
+    synoptic_place: kville_gps
+    synoptic_tol_min: 10
+    wn3_place: krdu              # WN3 is fetched only at KRDU (config wn3 fetch.places)
+    wn3_station_var: station_head_temperature_2m_p50
+    wn3_tol_min: 30
+    wait_min: 20                # RTMA-RU and the archives post a few minutes late
+    final_after_h: 72           # IEM's 1-minute archive posts a day or more late
+
+# Page controls (Product Document section 19 "Two controls", section 22). The page's constants
+# must match (bb/tests/test_appstate.py).
+controls:
+  pause_hours: 24          # "Pause pushes 24 h"
+  strip_days: 7            # shift strip: today plus 6 days, Eastern dates
+  strip_start_hour: 6      # before 06:00 ET the strip still starts with yesterday (last night)
+  tenting_default: true    # before any "I'm tenting this season" tap
+
+# Trust ramp (Product Document section 19): until this many nights have hand readings in the
+# window, cards say "Learning the arbiter" and no word stronger than "likely" or "unlikely".
+trust:
+  learning_nights: 7
+
+# Morning catch-up (section 19 "Outcomes"): in season, if last night has no grace tap by this
+# time, the Now tab's top card asks "Last night: grace / no grace / don't know". The page's
+# constants must match (bb/tests/test_nowtab.py); season nights come from `periods`.
+catchup:
+  from_local: "07:12"
+  until_local: "18:00"
+
+night_desk:
+  mode: shadow
+  on_from: first_tenting_night
+  window_start_h: 19
+  show_both_points: 10      # the ladder card shows the desk's number beside the model's when 10+ points apart
+
+# The night-desk gate (Product Document section 19 "The night desk"; level 3.2, JC-48): the desk
+# convenes only if tonight's grace odds are inside the band, or any of the next nights inside the
+# look-ahead is, or tonight's night type is one of these. Odds are the card's Number A.
+night_desk_gate:
+  band: [0.15, 0.85]
+  lookahead_nights: 3          # tonight plus the next two (read as JC-31 reads "the next 3 nights")
+  night_types: [cloudy_damp, precip_into_dry_air, clouds_arriving]
+  night_type_band: [0.05, 0.95]
+  shift_nights_only: true

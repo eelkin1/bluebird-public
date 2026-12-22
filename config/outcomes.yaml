@@ -1,0 +1,40 @@
+# What actually happened, for every framed event (level 5.3 segment 1, JC-180; Product Document
+# section 23 "Each outcome comes from"; Agent Manual tab 15 step 1). Code records outcomes; the
+# Scorekeeper never guesses one. SI throughout.
+
+# A window must be this long closed before its source is read (ASOS posts within the hour; ACIS
+# daily values settle the next day).
+settle_h:
+  asos: 2
+  acis: 30
+# Missing or ambiguous sources are retried until this many days after the window ends; then the
+# event is recorded once as "unverified" with the reason.
+final_after_days: 4
+fetch_final_after_days: 21
+
+# Hourly and special METARs can miss the true extreme between reports, and IEM gives whole °F.
+# A "no" within this margin of the line is recorded as verified but marked `near: true`, so the
+# Scorecard can show how many outcomes sat on the line.
+near_margin_k: 0.6
+
+# Precipitation from routine METARs: the share of the window's hours that must have a routine
+# report before a "no" is trusted. A "yes" needs only the reports it has.
+precip_min_routine_share: 0.9
+
+# A point event verifies at the nearest listed place with the source, within this distance.
+max_km: 25
+max_height_m: 305
+borrowed_temp: {km: 10, k: 1.667}
+
+snow_stations:
+  - {id: EXAMPLE1, name: "Example town (CoCoRaHS)", lat: 40.0, lon: -83.0, day_ends_h: 7}
+
+iem_asos_url: https://mesonet.agron.iastate.edu/cgi-bin/request/asos.py
+acis_url: https://data.rcc-acis.org/StnData
+
+scoring:
+  asked_max_h: 12
+
+gust_factor: 1.4
+
+corrections: []

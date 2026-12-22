@@ -1,0 +1,73 @@
+bins:
+  missing: mechanics
+  failed: mechanics
+  unfinished: mechanics
+  partial: mechanics
+  retry: mechanics
+  step_failed: mechanics
+  problems: mechanics
+  records_failed: mechanics
+  cards_failed: broken
+  push_failed: broken
+  push_unconfirmed: broken
+  odd_jump: his
+  wn3_missing: mechanics
+  shadow_missing: mechanics
+  context_gap: mechanics
+  note: mechanics
+  takeover: mechanics
+  slow: mechanics
+  late_claim: outside         # the scheduler started late
+  tool_unlisted: mechanics
+  plan_cancelled: broken
+  quality: broken
+visible_runs: [morning, afternoon, ladder, alert, desk, brief, kville_night]
+roots:
+  - {id: briefing-late, match: "rule: B-8\\]|^(morning|desk|brief):(failed|unfinished|slow|missing)"}
+  - {id: numbers-disagree, match: "rule: G-7\\]"}
+  - {id: build-words-on-screen, match: "rule: G-5\\]|rule: A-5\\]"}
+labels:
+  missing: fix_alone          # a run left no record: find why (if it is the routine itself, the thread asks)
+  failed: fix_alone
+  unfinished: fix_alone
+  partial: fix_alone
+  retry: fix_alone
+  step_failed: fix_alone
+  problems: fix_alone
+  records_failed: fix_alone
+  cards_failed: ask_owner
+  push_failed: ask_owner
+  push_unconfirmed: ask_owner
+  odd_jump: ask_owner
+  wn3_missing: fix_alone
+  shadow_missing: fix_alone
+  context_gap: fix_alone
+  note: fix_alone
+  takeover: fix_alone
+  slow: fix_alone
+  late_claim: outside         # the scheduler started late
+  quality: ask_owner
+# A finding whose detail matches one of these is a source or service problem, whatever its kind.
+outside_patterns:
+  - "HTTP Error 5\\d\\d"
+  - "HTTPError: HTTP Error 5"
+  - "\\b(429|502|503|504)[ :]+(Too Many|Bad Gateway|Service Unavailable|Gateway Time)"
+  - "ConnectionResetError"
+  - "TimeoutError|timed out|Read timed out"
+  - "Temporary failure in name resolution"
+  - "SlowDown"
+escalate_days: 2
+notice_repeats: 3             # a notice is acted on only once it has been seen this many times
+freeze:
+  number_path_runs: [afternoon, ladder]
+  number_path_kinds: [failed, partial, odd_jump, wn3_missing, shadow_missing]
+# W4: how a fix thread reproduces a finding, by run (offline rehearsals and record reads).
+reproduce:
+  smoke: "uv run --frozen python -m bb rehearse (desk rehearsal); the smoke summary itself: git show <where>"
+  afternoon: "uv run --frozen python -m bb.dispatch rehearse"
+  ladder: "uv run --frozen python -m bb.ladder rehearse"
+  morning: "read origin/claude/heartbeat (git log, ops/runs/slots/hb-*.json)"
+  wn3_fetch: "git log origin/wn3-cache (status.npz, arrivals.npz); uv run --frozen python -m bb wn3 point krdu"
+  alert: "git show <where>; the run named in the record (run_id) and its state file"
+  readings: "uv run --frozen python -m bb.readings context --run <RUN> --now <UTC> on a scratch root"
+  review: "read the reviewer's evidence quote against the card or push it names"

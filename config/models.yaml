@@ -1,0 +1,214 @@
+# Model sources. Paths are templates on NOAA's public AWS buckets (no key, no cost).
+nbm:
+  bucket: https://noaa-nbm-grib2-pds.s3.amazonaws.com
+  # Percentile (qmd) files: one GRIB2 file per forecast hour, CONUS domain "co".
+  qmd_path: "blend.{ymd}/{hh}/qmd/blend.t{hh}z.qmd.f{fff}.co.grib2"
+  # 2 m temperature percentile levels the desk keeps (NBM publishes 0-100 by 5).
+  temperature_percentiles: [5, 10, 25, 50, 75, 90, 95]
+  # Each cycle's files land a little over an hour after the nominal time; S6 measures this.
+  latency_guess_s: 4800
+  # The night bb nbm shows: local hours, inclusive (the archive's 18:00 to 08:00 window).
+  night_local: {start: 18, end: 8}
+  # With a framed case, bb nbm shows the case window's hourly percentiles up to this forecast hour
+  # (the hourly steps night_fhours already relies on; level 3.5 segment 1).
+  window_max_fhour: 60
+  latest_back_h: 18
+rtma:
+  bucket: https://noaa-rtma-pds.s3.amazonaws.com
+  anl_path: "rtma2p5.{ymd}/rtma2p5.t{hh}z.2dvaranl_ndfd.grb2_wexp"
+rtma_ru:
+  bucket: https://noaa-rtma-pds.s3.amazonaws.com
+  anl_path: "rtma2p5_ru.{ymd}/rtma2p5_ru.t{hhmm}z.2dvaranl_ndfd.grb2"
+urma:
+  bucket: https://noaa-urma-pds.s3.amazonaws.com
+  anl_path: "urma2p5.{ymd}/urma2p5.t{hh}z.2dvaranl_ndfd.grb2_wexp"
+bufkit:
+  # Iowa State (IEM) BUFKIT archive: model soundings for named stations, every cycle.
+  base: https://mtarchive.geol.iastate.edu
+  path: "{yyyy}/{mm}/{dd}/bufkit/{hh}/{model}/{file}"
+  station: krdu                # default; file names below are this station's
+  stations: [krdu, kbos, khya, kewr]
+  files: {hrrr: hrrr_krdu.buf, rap: rap_krdu.buf, rrfs: rrfs_krdu.buf, gfs: gfs3_krdu.buf}
+# Where to read each model's forecast-hour list (S5b native steps). {ymd}/{hh} = cycle.
+native_step_sources:
+  nbm_core: {bucket: https://noaa-nbm-grib2-pds.s3.amazonaws.com, prefix: "blend.{ymd}/{hh}/core/blend.t{hh}z.core.f", pattern: '\.f(\d{3})\.co\.grib2$', cycles: ["00", "12"]}
+  nbm_qmd: {bucket: https://noaa-nbm-grib2-pds.s3.amazonaws.com, prefix: "blend.{ymd}/{hh}/qmd/blend.t{hh}z.qmd.f", pattern: '\.f(\d{3})\.co\.grib2$', cycles: ["00", "12"]}
+  hrrr: {bucket: https://noaa-hrrr-bdp-pds.s3.amazonaws.com, prefix: "hrrr.{ymd}/conus/hrrr.t{hh}z.wrfsfcf", pattern: 'wrfsfcf(\d{2})\.grib2$', cycles: ["00", "03", "06", "18"]}
+  rrfs: {bucket: https://noaa-rrfs-ops-pds.s3.amazonaws.com, prefix: "rrfs.{ymd}/{hh}/rrfs.t{hh}z.2dfld.3km.f", pattern: '2dfld\.3km\.f(\d{3})\.conus\.grib2$', cycles: ["00", "03", "06", "18"]}
+  gfs: {bucket: https://noaa-gfs-bdp-pds.s3.amazonaws.com, prefix: "gfs.{ymd}/{hh}/atmos/gfs.t{hh}z.pgrb2.0p25.f", pattern: 'pgrb2\.0p25\.f(\d{3})$', cycles: ["00", "12"]}
+  gefs: {bucket: https://noaa-gefs-pds.s3.amazonaws.com, prefix: "gefs.{ymd}/{hh}/atmos/pgrb2sp25/gec00.t{hh}z.pgrb2s.0p25.f", pattern: 'pgrb2s\.0p25\.f(\d{3})$', cycles: ["00", "12"]}
+native_steps:
+  nbm_core: {all: [{step_h: 1, from_h: 1, to_h: 48}, {step_h: 3, from_h: 48, to_h: 192}, {step_h: 6, from_h: 192, to_h: 264}]}
+  nbm_qmd: {"00/06/12/18": [{step_h: 1, from_h: 1, to_h: 276}]}
+  hrrr: {"00/06/12/18": [{step_h: 1, from_h: 0, to_h: 48}], other: [{step_h: 1, from_h: 0, to_h: 18}]}
+  rrfs: {"00/06/12/18": [{step_h: 1, from_h: 0, to_h: 84}], other: [{step_h: 1, from_h: 0, to_h: 18}]}
+  gfs: {all: [{step_h: 1, from_h: 0, to_h: 120}, {step_h: 3, from_h: 120, to_h: 384}]}
+  gefs: {"pgrb2sp25 (0.25 deg)": [{step_h: 3, from_h: 0, to_h: 240}]}
+availability_guess_h:
+  nbm_qmd: {default: 7.6, "18": 8.7}
+  nbm_core: 1.2
+  hrrr_synoptic: 1.9   # f48
+  hrrr_hourly: 1.6     # f18; the 23Z run is slower (p90 2.4 h)
+  rrfs: {default: 3.5, "06": 2.9, "18": 2.9}   # f84
+  gfs: 4.4             # f120
+  gefs: 5.3            # gec00 f240
+  rtma: 0.9
+  urma: 7.1
+hrrr:
+  bucket: https://noaa-hrrr-bdp-pds.s3.amazonaws.com
+  sfc_path: "hrrr.{ymd}/conus/hrrr.t{hh}z.wrfsfcf{ff}.grib2"
+nbm_core_path: "blend.{ymd}/{hh}/core/blend.t{hh}z.core.f{fff}.co.grib2"
+kville_issuances_local: ["16:22", "21:34"]
+# S6: which file marks "this run is usable" for each product. Delay = S3 LastModified of that
+# key minus cycle time. {ymd} {hh} {f} {f2} {f3} are filled per cycle and forecast hour.
+availability_files:
+  nbm_qmd:  {bucket: https://noaa-nbm-grib2-pds.s3.amazonaws.com, key: "blend.{ymd}/{hh}/qmd/blend.t{hh}z.qmd.f{f3}.co.grib2", cycles: ["00", "06", "12", "18"], fhours: [1, 36]}
+  nbm_core: {bucket: https://noaa-nbm-grib2-pds.s3.amazonaws.com, key: "blend.{ymd}/{hh}/core/blend.t{hh}z.core.f{f3}.co.grib2", cycles: ["00", "06", "12", "18", "21"], fhours: [1, 36]}
+  hrrr:     {bucket: https://noaa-hrrr-bdp-pds.s3.amazonaws.com, key: "hrrr.{ymd}/conus/hrrr.t{hh}z.wrfsfcf{f2}.grib2", cycles: ["00", "06", "12", "18"], fhours: [18, 48]}
+  hrrr_hourly: {bucket: https://noaa-hrrr-bdp-pds.s3.amazonaws.com, key: "hrrr.{ymd}/conus/hrrr.t{hh}z.wrfsfcf{f2}.grib2", cycles: ["01", "21", "23"], fhours: [18]}
+  rrfs:     {bucket: https://noaa-rrfs-ops-pds.s3.amazonaws.com, key: "rrfs.{ymd}/{hh}/rrfs.t{hh}z.2dfld.3km.f{f3}.conus.grib2", cycles: ["00", "06", "12", "18"], fhours: [18, 84]}
+  gfs:      {bucket: https://noaa-gfs-bdp-pds.s3.amazonaws.com, key: "gfs.{ymd}/{hh}/atmos/gfs.t{hh}z.pgrb2.0p25.f{f3}", cycles: ["00", "06", "12", "18"], fhours: [48, 120]}
+  gefs:     {bucket: https://noaa-gefs-pds.s3.amazonaws.com, key: "gefs.{ymd}/{hh}/atmos/pgrb2sp25/gec00.t{hh}z.pgrb2s.0p25.f{f3}", cycles: ["00", "12"], fhours: [48, 240]}
+  gefs_members: {bucket: https://noaa-gefs-pds.s3.amazonaws.com, key: "gefs.{ymd}/{hh}/atmos/pgrb2sp25/gep30.t{hh}z.pgrb2s.0p25.f{f3}", cycles: ["00", "06", "12", "18"], fhours: [24, 48]}
+  ecmwf_enfo: {bucket: https://ecmwf-forecasts.s3.eu-central-1.amazonaws.com, key: "{ymd}/{hh}z/ifs/0p25/enfo/{ymd}{hh}0000-{f}h-enfo-ef.grib2", cycles: ["00", "12"], fhours: [24, 48], mirrors: [https://data.ecmwf.int/forecasts]}
+  rtma:     {bucket: https://noaa-rtma-pds.s3.amazonaws.com, key: "rtma2p5.{ymd}/rtma2p5.t{hh}z.2dvaranl_ndfd.grb2_wexp", cycles: ["00", "06", "12", "18", "23"], fhours: [0]}
+  urma:     {bucket: https://noaa-urma-pds.s3.amazonaws.com, key: "urma2p5.{ymd}/urma2p5.t{hh}z.2dvaranl_ndfd.grb2_wexp", cycles: ["00", "06", "12", "18", "23"], fhours: [0]}
+spikes:
+  s6:
+    days: 14
+    workers: 16
+  archive:
+    nights_csv: data/kville/history/derived/kville_nights_labels_v2.csv
+    night_local_hours: [18, 8]
+    workers: 16
+  s5_nbm:
+    place: kville
+    # Local evening-to-morning hours the K-ville night needs (start, end inclusive).
+    night_local_hours: [18, 8]
+    time_budget_s: 60
+    workers: 8
+# Observations and warnings (level 2.1).
+iem_asos:
+  url: https://mesonet.agron.iastate.edu/cgi-bin/request/asos.py
+  fields: [tmpf, dwpf, sknt, drct, gust, p01i, skyc1, skyc2, skyc3]
+  backup_default: false
+vtec:
+  backup_default: true
+  zone: NCZ025     # Durham forecast zone (winter, cold, wind products)
+  county: NCC063   # Durham County (severe thunderstorm, tornado)
+  # How far past the asked end date events may start (watches go out up to about 5 days ahead; K-ville shows 7 nights).
+  ahead_days: 10
+  live_retry_waits_s: [20, 40, 60]
+point:
+  max_bytes: 900000000
+  workers: 8
+  fields:                      # name -> [idx var, idx level prefix, kind]
+    t2m_k: [TMP, "2 m above ground", instant]
+    td2m_k: [DPT, "2 m above ground", instant]
+    u10_ms: [UGRD, "10 m above ground", instant]
+    v10_ms: [VGRD, "10 m above ground", instant]
+    gust_ms: [GUST, "surface", instant]
+    tcdc_pct: [TCDC, "entire atmosphere", instant]
+    lcdc_pct: [LCDC, "low cloud layer", instant]
+    apcp_kgm2: [APCP, "surface", hour_acc]
+    csnow: [CSNOW, "surface", instant]
+    cfrzr: [CFRZR, "surface", instant]
+    cicep: [CICEP, "surface", instant]
+    crain: [CRAIN, "surface", instant]
+  field_sets:
+    full: [t2m_k, td2m_k, u10_ms, v10_ms, gust_ms, tcdc_pct, lcdc_pct, apcp_kgm2, csnow, cfrzr, cicep, crain]
+    temp: [t2m_k, td2m_k]
+  sources:
+    hrrr:
+      bucket: https://noaa-hrrr-bdp-pds.s3.amazonaws.com
+      path: "hrrr.{ymd}/conus/hrrr.t{hh}z.wrfsfcf{f2}.grib2"
+      max_fhour: {synoptic: 48, other: 18}
+      availability_h: 1.6
+    rrfs:
+      bucket: https://noaa-rrfs-ops-pds.s3.amazonaws.com
+      path: "rrfs.{ymd}/{hh}/rrfs.t{hh}z.2dfld.3km.f{f3}.conus.grib2"
+      max_fhour: {synoptic: 84, other: 18}
+      availability_h: 3.5
+    refs:
+      # RRFS ensemble members m001-m005 (the operational REFS members on AWS); the RRFS run
+      # above is the control. 00/06/12/18Z only, hourly to f060.
+      bucket: https://noaa-rrfs-ops-pds.s3.amazonaws.com
+      path: "rrfsens.{ymd}/{hh}/m{mem:03d}/rrfs.t{hh}z.m{mem:03d}.2dfldnomads.3km.f{f3}.conus.grib2"
+      members: [1, 2, 3, 4, 5]
+      cycles: ["00", "06", "12", "18"]
+      max_fhour: {synoptic: 60, other: 0}
+      availability_h: 3.5
+  # What `bb point` pulls by default: (source, field set, how many cycles).
+  plan:
+    - {source: hrrr, fields: full, cycles: 1}
+    - {source: hrrr, fields: temp, cycles: 2, skip_newest: 1}   # the lagged pair
+    - {source: rrfs, fields: full, cycles: 1}
+    - {source: refs, fields: temp, cycles: 1}
+ens:
+  percentiles: [10, 25, 50, 75, 90]
+  thresholds_f: [31, 32]       # raw member fractions for the overnight minimum (uncalibrated)
+  workers: 8
+  max_bytes: 700000000
+  sources:
+    gefs:
+      bucket: https://noaa-gefs-pds.s3.amazonaws.com
+      path: "gefs.{ymd}/{hh}/atmos/pgrb2sp25/{mem}.t{hh}z.pgrb2s.0p25.f{f3}"
+      members: [gec00, gep01, gep02, gep03, gep04, gep05, gep06, gep07, gep08, gep09, gep10,
+                gep11, gep12, gep13, gep14, gep15, gep16, gep17, gep18, gep19, gep20, gep21,
+                gep22, gep23, gep24, gep25, gep26, gep27, gep28, gep29, gep30]
+      cycles: ["00", "06", "12", "18"]
+      step_h: 3
+      max_fhour: 240
+      availability_h: 4.2
+      instant: {var: TMP, level: "2 m above ground"}
+      period_min: {var: TMIN, level: "2 m above ground"}   # 6-hour windows ending at 6, 12, ...
+      period_max: {var: TMAX, level: "2 m above ground"}
+    ecmwf:
+      # ECMWF open data; one file per step holding all 50 perturbed members; JSON-lines .index
+      # with byte offsets. `bucket` is the AWS mirror (full history; the backtest reads it).
+      bucket: https://ecmwf-forecasts.s3.eu-central-1.amazonaws.com
+      mirrors:
+        - {base: "https://data.ecmwf.int/forecasts", keep_h: 84}
+        - {base: "https://storage.googleapis.com/ecmwf-open-data", build_only: true}
+        - {base: "https://ecmwf-forecasts.s3.eu-central-1.amazonaws.com"}
+      path: "{ymd}/{hh}z/ifs/0p25/enfo/{ymd}{hh}0000-{f}h-enfo-ef.grib2"
+      path_before: {before_utc: "2024-02-28T12:00:00Z", path: "{ymd}/{hh}z/0p25/enfo/{ymd}{hh}0000-{f}h-enfo-ef.grib2"}
+      cycles: ["00", "12"]
+      step_h: 3
+      max_fhour: 144
+      availability_h: 7.8   # the AWS mirror posts every step at once, 7.7 h after cycle
+      instant: {param: "2t"}
+      period_min: {param: "mn2t3"}   # 3-hour minimum ending at the step
+      period_max: {param: "mx2t3"}
+    geps:
+      # Canadian ensemble through Open-Meteo (control + 20 members). Open-Meteo serves it
+      # hourly; bb keeps only the native 3-hour valid times (00, 03, ... UTC).
+      url: https://ensemble-api.open-meteo.com/v1/ensemble
+      model: gem_global_ensemble
+      meta_url: https://ensemble-api.open-meteo.com/data/cmc_gem_geps/static/meta.json
+      meta_tries: 2
+      backtest: false   # Open-Meteo keeps no past GEPS runs: live input only, not in the 2021-26 backtest
+      step_h: 3
+      weight: 3
+      # Days requested: enough to reach the window's end (level 3.5 fix; it was fixed at 3, so
+      # windows on day 4+ came back empty). Open-Meteo serves GEPS to 16 days (its ensemble API docs).
+      forecast_days_min: 3
+      forecast_days_max: 16
+# Local stations near Cameron (level 2.1, `bb obs --stations`).
+stations:
+  synoptic:
+    url: https://api.synopticdata.com/v2/stations/timeseries
+    radius_mi: 3.1           # 5 km around the K-ville point
+    recent_min: 180
+    max_stations: 25
+    vars: [air_temp, dew_point_temperature, wind_speed, wind_gust]
+  econet:
+    url: https://api.climate.ncsu.edu/data.php
+    station: DURH            # North Durham Water Reclamation Facility, active since 2008
+    tz: America/New_York     # the API's start/end and returned datetimes are station-local
+    lat: 36.02896
+    lon: -78.85851
+    vars: [airtemp2m, airtemp9m]
+    obtype: O                # minute observations (every 5 min)
+    interval: "5 minute"      # API wants a singular unit (MINUTE, HOUR, ...): "5 minutes" was refused
+    recent_min: 180          # 2 vars x 36 times = 72 data points a call

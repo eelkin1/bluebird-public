@@ -1,0 +1,10 @@
+{
+ "_about": "Seat spawns from the main session (ops/hooks/seat_policy.py check_spawn, level 3.1). A spawn prompt names the seat's brief path and little else, so the Chief can't pass its own view to a seat (Agent Manual, Chief step 7). Protected path: a run cannot write it.",
+ "version": 1,
+ "prompt_max_chars": 400,
+ "inline_seats": [
+  "scout"
+ ],
+ "inline_max_chars": 6000,
+ "_inline": "Seats with no file tools (the Scout, level 4.4b) are spawned with their brief's exact text; the hook checks it byte for byte against the brief bb brief wrote."
+}

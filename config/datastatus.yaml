@@ -1,0 +1,25 @@
+card_stale_h: 2
+models:
+  - {id: nbm_core, label: "National Blend (NBM)", group: hourly}
+  - {id: nbm_qmd, label: "National Blend probabilities", group: hourly}
+  - {id: gefs, label: "GEFS (American ensemble)", group: hourly}
+  - {id: wn3, label: "WeatherNext 3 (Google)", group: hourly}
+  - {id: ecmwf, label: "ECMWF ensemble (European)", group: models}
+  - {id: geps, label: "GEPS (Canadian ensemble)", group: models}
+  - {id: gfs, label: "GFS", group: models}
+  - {id: hrrr, label: "HRRR", group: models}
+  - {id: rrfs, label: "RRFS", group: models}
+  - {id: rtma, label: "RTMA (analysis)", group: models}
+  - {id: urma, label: "URMA (analysis)", group: models}
+# What the hourly refresh actually uses (bb.tripnbm.refresh_cycles): NBM core every hour; NBM qmd only its 00Z and
+# 12Z runs (06Z and 18Z lack some windows). These cycles replace config/runs.yaml's for the status.
+cycles_override:
+  nbm_core: all
+  nbm_qmd: ["00", "12"]
+# WeatherNext isn't in config/runs.yaml (it comes from the wn3-cache branch): main cycles, arriving ~7 h 45 min
+# after init and fetched at the next :05 (config/expected_runs.yaml wn3_fetch), so 9 h.
+extra_products:
+  wn3: {cycles: ["00", "06", "12", "18"], expect_h: 9.0}
+groups:
+  hourly: "Refreshed every hour"
+  models: "Checked every hour, pulled when a new run is out"

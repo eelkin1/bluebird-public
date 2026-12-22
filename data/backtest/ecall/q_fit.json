@@ -1,0 +1,412 @@
+{
+ "fits": {
+  "06": {
+   "coefficients": {
+    "a": -0.59425,
+    "b": 1.278984,
+    "base_nights": 244,
+    "nights": 124,
+    "wn3_mean": -0.230366,
+    "wn3_nights": 124,
+    "wn3_sd": 3.87481
+   },
+   "fallback_nights": [
+    "2026-02-19",
+    "2026-02-21",
+    "2026-02-22",
+    "2026-02-23",
+    "2026-02-24",
+    "2026-02-26",
+    "2026-02-27"
+   ],
+   "lowo_unspread": {
+    "cal_large": -0.004,
+    "mean_p": 0.426,
+    "mean_y": 0.431,
+    "nights": 124
+   },
+   "spec": "06:00",
+   "variant": "S",
+   "variants": {
+    "A": {
+     "coefficients": {
+      "beta": {
+       "core": 2.123353,
+       "gefs": -0.106608,
+       "intercept": -1.047819,
+       "qmd": 1.77441
+      },
+      "inputs": [
+       "core",
+       "qmd",
+       "gefs"
+      ],
+      "mean": [
+       -0.734856,
+       -0.217927,
+       -1.689758
+      ],
+      "nights": 250,
+      "sd": [
+       3.493917,
+       3.611896,
+       3.866078
+      ]
+     },
+     "lowo_unspread": {
+      "cal_large": -0.0,
+      "mean_p": 0.423,
+      "mean_y": 0.423,
+      "nights": 250
+     },
+     "spec": "06:00"
+    },
+    "B": {
+     "coefficients": {
+      "beta": {
+       "core": 2.021215,
+       "ecmwf": 0.776897,
+       "gefs": -0.352545,
+       "intercept": -0.800277,
+       "qmd": 1.344563
+      },
+      "inputs": [
+       "core",
+       "qmd",
+       "gefs",
+       "ecmwf"
+      ],
+      "mean": [
+       -0.778461,
+       -0.272228,
+       -1.695394,
+       -1.591067
+      ],
+      "nights": 244,
+      "sd": [
+       3.503538,
+       3.621439,
+       3.865874,
+       3.818441
+      ]
+     },
+     "lowo_unspread": {
+      "cal_large": -0.001,
+      "mean_p": 0.42,
+      "mean_y": 0.421,
+      "nights": 244
+     },
+     "spec": "06:00"
+    }
+   }
+  },
+  "s": {
+   "coefficients": {
+    "a": -1.247239,
+    "b": 1.10711,
+    "base_nights": 244,
+    "nights": 124,
+    "wn3_mean": -1.212136,
+    "wn3_nights": 124,
+    "wn3_sd": 3.729984
+   },
+   "fallback_nights": [
+    "2026-02-19",
+    "2026-02-21",
+    "2026-02-22",
+    "2026-02-23",
+    "2026-02-24",
+    "2026-02-26",
+    "2026-02-27"
+   ],
+   "lowo_unspread": {
+    "cal_large": -0.0,
+    "mean_p": 0.288,
+    "mean_y": 0.288,
+    "nights": 124
+   },
+   "spec": "shift_start",
+   "variant": "S",
+   "variants": {
+    "A": {
+     "coefficients": {
+      "beta": {
+       "core": 2.486752,
+       "gefs": 0.370494,
+       "intercept": -1.917383,
+       "qmd": 0.284172
+      },
+      "inputs": [
+       "core",
+       "qmd",
+       "gefs"
+      ],
+      "mean": [
+       -1.80221,
+       -0.217927,
+       -2.23018
+      ],
+      "nights": 250,
+      "sd": [
+       3.292645,
+       3.611896,
+       3.635303
+      ]
+     },
+     "lowo_unspread": {
+      "cal_large": 0.001,
+      "mean_p": 0.282,
+      "mean_y": 0.28,
+      "nights": 250
+     },
+     "spec": "shift_start"
+    },
+    "B": {
+     "coefficients": {
+      "beta": {
+       "core": 1.832329,
+       "ecmwf": 1.265274,
+       "gefs": 0.184234,
+       "intercept": -1.941849,
+       "qmd": -0.302438
+      },
+      "inputs": [
+       "core",
+       "qmd",
+       "gefs",
+       "ecmwf"
+      ],
+      "mean": [
+       -1.823711,
+       -0.272228,
+       -2.246687,
+       -1.591067
+      ],
+      "nights": 244,
+      "sd": [
+       3.275321,
+       3.621439,
+       3.630793,
+       3.818441
+      ]
+     },
+     "lowo_unspread": {
+      "cal_large": 0.003,
+      "mean_p": 0.278,
+      "mean_y": 0.275,
+      "nights": 244
+     },
+     "spec": "shift_start"
+    }
+   }
+  },
+  "s2": {
+   "coefficients": {
+    "a": -1.468184,
+    "b": 1.144811,
+    "base_nights": 244,
+    "nights": 124,
+    "wn3_mean": -0.822003,
+    "wn3_nights": 124,
+    "wn3_sd": 3.784206
+   },
+   "fallback_nights": [
+    "2026-02-19",
+    "2026-02-21",
+    "2026-02-22",
+    "2026-02-23",
+    "2026-02-24",
+    "2026-02-26",
+    "2026-02-27"
+   ],
+   "lowo_unspread": {
+    "cal_large": -0.002,
+    "mean_p": 0.323,
+    "mean_y": 0.325,
+    "nights": 124
+   },
+   "spec": "shift_start+2h",
+   "variant": "S",
+   "variants": {
+    "A": {
+     "coefficients": {
+      "beta": {
+       "core": 2.246552,
+       "gefs": 0.447315,
+       "intercept": -1.527623,
+       "qmd": 0.800979
+      },
+      "inputs": [
+       "core",
+       "qmd",
+       "gefs"
+      ],
+      "mean": [
+       -1.278416,
+       -0.217927,
+       -2.06973
+      ],
+      "nights": 250,
+      "sd": [
+       3.366141,
+       3.611896,
+       3.697878
+      ]
+     },
+     "lowo_unspread": {
+      "cal_large": -0.001,
+      "mean_p": 0.341,
+      "mean_y": 0.342,
+      "nights": 250
+     },
+     "spec": "shift_start+2h"
+    },
+    "B": {
+     "coefficients": {
+      "beta": {
+       "core": 1.831298,
+       "ecmwf": 0.872736,
+       "gefs": 0.295539,
+       "intercept": -1.369904,
+       "qmd": 0.375638
+      },
+      "inputs": [
+       "core",
+       "qmd",
+       "gefs",
+       "ecmwf"
+      ],
+      "mean": [
+       -1.308604,
+       -0.272228,
+       -2.082292,
+       -1.591067
+      ],
+      "nights": 244,
+      "sd": [
+       3.365532,
+       3.621439,
+       3.695619,
+       3.818441
+      ]
+     },
+     "lowo_unspread": {
+      "cal_large": -0.0,
+      "mean_p": 0.338,
+      "mean_y": 0.338,
+      "nights": 244
+     },
+     "spec": "shift_start+2h"
+    }
+   }
+  },
+  "s4": {
+   "coefficients": {
+    "a": -0.571751,
+    "b": 1.327058,
+    "base_nights": 244,
+    "nights": 124,
+    "wn3_mean": -0.430521,
+    "wn3_nights": 124,
+    "wn3_sd": 3.869048
+   },
+   "fallback_nights": [
+    "2026-02-19",
+    "2026-02-21",
+    "2026-02-22",
+    "2026-02-23",
+    "2026-02-24",
+    "2026-02-26",
+    "2026-02-27"
+   ],
+   "lowo_unspread": {
+    "cal_large": -0.003,
+    "mean_p": 0.419,
+    "mean_y": 0.422,
+    "nights": 124
+   },
+   "spec": "shift_start+4h",
+   "variant": "S",
+   "variants": {
+    "A": {
+     "coefficients": {
+      "beta": {
+       "core": 2.32872,
+       "gefs": -0.070621,
+       "intercept": -1.088752,
+       "qmd": 1.52546
+      },
+      "inputs": [
+       "core",
+       "qmd",
+       "gefs"
+      ],
+      "mean": [
+       -0.859857,
+       -0.217927,
+       -1.689758
+      ],
+      "nights": 250,
+      "sd": [
+       3.454058,
+       3.611896,
+       3.866078
+      ]
+     },
+     "lowo_unspread": {
+      "cal_large": 0.0,
+      "mean_p": 0.414,
+      "mean_y": 0.414,
+      "nights": 250
+     },
+     "spec": "shift_start+4h"
+    },
+    "B": {
+     "coefficients": {
+      "beta": {
+       "core": 2.092102,
+       "ecmwf": 0.824119,
+       "gefs": -0.279314,
+       "intercept": -0.829329,
+       "qmd": 1.140479
+      },
+      "inputs": [
+       "core",
+       "qmd",
+       "gefs",
+       "ecmwf"
+      ],
+      "mean": [
+       -0.900899,
+       -0.272228,
+       -1.695394,
+       -1.591067
+      ],
+      "nights": 244,
+      "sd": [
+       3.464191,
+       3.621439,
+       3.865874,
+       3.818441
+      ]
+     },
+     "lowo_unspread": {
+      "cal_large": 0.0,
+      "mean_p": 0.412,
+      "mean_y": 0.412,
+      "nights": 244
+     },
+     "spec": "shift_start+4h"
+    }
+   }
+  }
+ },
+ "issuance": "16:22",
+ "missing": {
+  "06": [],
+  "s": [],
+  "s2": [],
+  "s4": []
+ },
+ "spread_sd_k": 1.1443
+}

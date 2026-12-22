@@ -1,0 +1,26 @@
+commands:            # seconds, by the first word after `bb`, or "wn3 <sub>" for WeatherNext's seat tools
+  ens: 300
+  nbm: 120
+  point: 120
+  obs: 120
+  official: 120
+  sounding: 120
+  runs: 120
+  initcheck: 120
+  climo: 120
+  trend: 120
+  rain: 120
+  # Only the seats' WeatherNext tools: `bb wn3 fetch` and `purge` belong to their routines and
+  # keep running as long as they need.
+  wn3 point: 120
+  wn3 trend: 120
+  wn3 cloud: 120
+  wn3 wind: 120
+  wn3 compare: 120
+  wn3 precip: 120
+  wn3 runs: 120
+  wn3 cross: 120
+  wn3 analysis: 120
+# bb ens pulls its three centres side by side; each centre stops fetching members at this many
+# seconds and keeps only whole members (nothing is interpolated or filled), naming the shortfall.
+ens_source_s: 240

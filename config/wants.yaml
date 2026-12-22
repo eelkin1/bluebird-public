@@ -1,0 +1,21 @@
+cold_months: [11, 12, 1, 2, 3, 4]
+defaults:
+  trip:
+    cold: {what: "snow", prefer: "yes", groups: [snow, snow_major]}
+    warm: null                # no desired state: status only
+  flight:                     # weather at the plan's airport (its `place`) only (not airline delays; real delay odds come later)
+    cold: {what: "weather trouble at the airport", prefer: "no", groups: [snow, snow_major, ice_hi, wind]}
+    warm: {what: "weather trouble at the airport", prefer: "no", groups: [wind, rain]}
+words:                        # by the best chance against the wire's own push line (watch lines, config/tripwires.yaml)
+  wanted:                     # prefer "yes"
+    - [0.50, "{What} looks likely"]
+    - [0.20, "A real chance of {what}"]
+    - [0.05, "Only a small chance of {what} so far"]
+    - [0.00, "No {what} in sight yet"]
+  fallen: {whole: 0.5, left: 0.1, text: "The {what} has probably fallen already. Little more is likely"}
+  meter:                      # flights: the largest share of its line any group reaches
+    - [1.00, "high", "Weather could cause trouble at the airport"]
+    - [0.50, "watch", "Some weather to watch at the airport"]
+    - [0.00, "low", "Weather looks fine for flying"]
+series_days: 7
+outcome_days: 14              # ended plans keep a card this long, with what happened

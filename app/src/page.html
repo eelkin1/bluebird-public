@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en" data-sky="day">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Bluebird</title>
+<meta name="claude:search" content="A personal weather desk app with five tabs: a dashboard of the desk's read and what it is watching, briefings with a desk room of bird-illustrated forecasters, tonight's odds, plans and a scorecard. You read the cards, tap a few buttons and type anything into one bar. Bright paper by day and dark navy after sunset, with a small geometric bluebird.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@200;300;400;500;600;700&display=swap">
+<style>
+/*@CSS@*/
+</style>
+</head>
+<body>
+<a class="skip" href="#view" onclick="event.preventDefault();document.getElementById('view').focus();">Skip to the screen</a>
+<div id="app">
+  <aside id="rail" aria-label="Bluebird">
+    <a class="brand" href="#dashboard" aria-label="Bluebird, home"><span class="logo" data-bird="logo"></span><span class="word">Bluebird</span></a>
+    <nav id="tabs" aria-label="Tabs">
+      <a href="#dashboard" data-tab="dashboard"><span class="ic" data-icon="dashboard"></span><span class="lb">Dashboard</span><span class="bar"></span></a>
+      <a href="#briefings" data-tab="briefings"><span class="ic" data-icon="briefings"></span><span class="lb">Briefings</span><span class="bar"></span></a>
+      <a href="#kville" data-tab="kville"><span class="ic" data-icon="kville"></span><span class="lb">K-ville</span><span class="bar"></span></a>
+      <a href="#plans" data-tab="plans"><span class="ic" data-icon="plans"></span><span class="lb">Plans</span><span class="bar"></span></a>
+      <a href="#scorecard" data-tab="scorecard"><span class="ic" data-icon="scorecard"></span><span class="lb">Scorecard</span><span class="bar"></span></a>
+    </nav>
+    <div id="rail-sub"></div>
+    <a class="knows-link" href="#knows"><span class="logo" data-bird="bluebird"></span>What Bluebird knows</a>
+    <section id="rail-desk" aria-label="Desk status"></section>
+  </aside>
+  <header id="top">
+    <form id="ask" class="ask" role="search" autocomplete="off">
+      <label class="sr" for="ask-input">Type anything to Bluebird</label>
+      <input id="ask-input" type="text" enterkeyhint="send" placeholder="Type anything…" autocomplete="off" spellcheck="true">
+      <kbd class="kbd" aria-hidden="true">⌘K</kbd>
+      <button id="ask-mic" class="mic" type="button" aria-label="Speak" hidden><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+      <button id="ask-send" class="go" type="submit" aria-label="Send"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+    </form>
+    <span id="top-place" class="muted"></span>
+    <span id="top-clock" class="clock"></span>
+    <button id="top-pill" class="pill" type="button" aria-haspopup="dialog"><span class="dot"></span><span class="t">Desk</span></button>
+  </header>
+  <main id="view" tabindex="-1"><p class="loading">Loading the desk…</p></main>
+</div>
+<div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" hidden><div class="scrim" data-close></div><div class="panel" tabindex="-1"></div></div>
+<div id="toast" role="status" aria-live="polite" hidden></div>
+<!-- K-ville controls (level 2.5 markup kept: same ids, same tap documents as the v1 page; app/tests/taps.test.js) -->
+<template id="tpl-grace">
+  <section class="reading card" id="grace-box" aria-labelledby="grace-h">
+    <div class="grace-head">
+      <div><h2 id="grace-h">Was grace called tonight?</h2><span class="small">One tap. It teaches the model.</span></div>
+      <div class="choices">
+        <button class="choice" id="grace-yes" type="button" aria-pressed="false" aria-expanded="false" aria-controls="grace-details">Yes</button>
+        <button class="choice" id="grace-no" type="button">No</button>
+        <button class="choice" id="grace-notyet" type="button">Not yet</button>
+      </div>
+    </div>
+    <span class="grace-now" id="grace-now"></span>
+    <div id="grace-details" hidden>
+      <div class="row-f">
+        <label>Posted at<input id="grace-called" type="time"></label>
+        <label>Until (if said)<input id="grace-until" type="time"></label>
+      </div>
+      <div class="row-f">
+        <label>Nights covered<select id="grace-nights">
+          <option value="1">Tonight only</option>
+          <option value="2">Tonight + 1 more</option>
+          <option value="3">Tonight + 2 more</option>
+          <option value="4">Tonight + 3 more</option>
+          <option value="5">Tonight + 4 more</option>
+          <option value="6">Tonight + 5 more</option>
+          <option value="7">Tonight + 6 more</option>
+        </select></label>
+        <label>Why<select id="grace-reason">
+          <option value="weather">Weather</option>
+          <option value="p_checks">P-Checks</option>
+          <option value="event">Event or game</option>
+          <option value="">Not stated</option>
+        </select></label>
+      </div>
+      <button class="btn primary" id="grace-save" type="button">Save grace</button>
+    </div>
+    <span class="meta small" id="grace-status" data-msg></span>
+  </section>
+</template>
+<template id="tpl-controls">
+  <div class="stack controls">
+    <section class="reading card" id="controls-box" aria-labelledby="strip-h">
+      <h3 id="strip-h">My shifts</h3>
+      <span class="small">Tap a day to cycle Off, Day, Night. Night means the night that starts that evening.</span>
+      <div class="strip" id="strip"></div>
+      <span class="small" id="controls-status" data-msg></span>
+    </section>
+    <section class="choices" id="season-box" hidden></section>
+    <section class="reading card" id="reading-box" aria-labelledby="reading-h">
+      <h3 id="reading-h">App reading</h3>
+      <span class="small">The temperature The Weather Channel app shows now. Only if you want to: Bluebird no longer asks for these.</span>
+      <div class="row-f">
+        <label>°F shown<input id="reading-f" type="text" inputmode="numeric" pattern="-?[0-9]*" maxlength="4" autocomplete="off" placeholder="34"></label>
+        <label>Time you looked<input id="reading-time" type="time"></label>
+        <label>App location<select id="reading-location">
+          <option value="27708">27708 (Durham ZIP)</option>
+          <option value="kville_gps">K-ville GPS</option>
+          <option value="durham">"Durham" saved</option>
+          <option value="other">Other</option>
+        </select></label>
+      </div>
+      <button class="btn primary" id="reading-save" type="button">Save reading</button>
+      <span class="small" id="reading-status" data-msg></span>
+      <ul class="small" id="reading-list"></ul>
+    </section>
+    <section class="reading card" id="test">
+      <h3>Build check</h3>
+      <span class="small">Sends a harmless test tap; the next run says it saw it.</span>
+      <button class="btn" id="tap-test" type="button">Send test tap</button>
+      <span class="small" id="tap-status" data-msg></span>
+    </section>
+  </div>
+</template>
+<!--@GUARD@-->
+<!--@ASSIST@-->
+<!--@COLUMN@-->
+<!--@PAGE@-->
+</body>
+</html>

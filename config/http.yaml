@@ -1,0 +1,119 @@
+# Rate governor (Product Document section 10, "Rate governor"). One token bucket per host.
+# rate_per_s: steady requests a second; burst: bucket size; max_concurrent: requests in flight
+# at once; weight_cap_per_run: weighted calls one run may spend (Open-Meteo counts its call
+# weights; the daily 4,000 total across runs is enforced by `bb budget` from run records).
+# bb refuses any host not listed here. Every host must also be on the bluebird-run allowlist
+# (ops/env/bluebird-run/allowlist.txt); a test checks.
+defaults:
+  timeout_s: 30
+  retries: 3              # network errors and 5xx, jittered exponential backoff
+  backoff_base_s: 0.5
+  backoff_max_s: 8
+  retry_after_max_s: 30   # never wait longer than this on a Retry-After header
+  throttle_after_429: 2   # after this many 429s from a host, stop calling it this run: gaps
+user_agent: "Bluebird/0.1 (personal weather desk; non-commercial)"
+cache_dir: out/http-cache   # per run: out/http-cache/<run_id>/
+hosts:
+  noaa-s3:
+    match: ["noaa-nbm-grib2-pds.s3.amazonaws.com", "noaa-rtma-pds.s3.amazonaws.com",
+            "noaa-urma-pds.s3.amazonaws.com", "noaa-hrrr-bdp-pds.s3.amazonaws.com",
+            "noaa-rrfs-ops-pds.s3.amazonaws.com", "noaa-rrfs-pds.s3.amazonaws.com",
+            "noaa-gfs-bdp-pds.s3.amazonaws.com", "noaa-gefs-pds.s3.amazonaws.com"]
+    rate_per_s: 40
+    burst: 16
+    max_concurrent: 16
+  ecmwf-s3:
+    match: ["ecmwf-forecasts.s3.eu-central-1.amazonaws.com"]
+    rate_per_s: 2
+    burst: 4
+    max_concurrent: 4
+  weatherbench2:
+    # Google Cloud Storage over HTTPS; bb reads only gs://weatherbench2 (ECMWF ENS archive for
+    # the 2021-24 backtest winters, level 2.3; JC-2). Chunks are ~96 MB each.
+    match: ["storage.googleapis.com"]
+    # Build container only: a broad user-content host never goes on the bluebird-run allowlist
+    # (section 24; test_envcheck bans it), and bb refuses it inside a run (run ids start "r").
+    build_only: true
+    # Except in the example-models environment (BLUEBIRD_ROLE=wn3), whose one fixed task reads the
+    # WeatherNext 3 summary bucket (Product Document section 24); bb/wn3.py also refuses any
+    # other bucket there.
+    allow_roles: [wn3]
+    rate_per_s: 30
+    burst: 30
+    max_concurrent: 16
+  google-bigquery:
+    # WeatherNext 3 summary tables (BigQuery sandbox, free tier) and the Analytics Hub listing
+    # subscription. Only the example-models environment, whose network secret adds the token.
+    match: ["bigquery.googleapis.com", "analyticshub.googleapis.com"]
+    build_only: true
+    allow_roles: [wn3]
+    rate_per_s: 2
+    burst: 4
+    max_concurrent: 2
+  ecmwf-open-data:
+    match: ["data.ecmwf.int"]
+    rate_per_s: 2
+    burst: 4
+    max_concurrent: 4     # ECMWF asks open-data users to keep parallel downloads low
+  iem:
+    match: ["mesonet.agron.iastate.edu", "mtarchive.geol.iastate.edu"]
+    rate_per_s: 2
+    burst: 2
+    max_concurrent: 2
+    down_for_s: 600
+  kalshi:
+    # Kalshi's public market data, read only (bb/outsidelog.py; step 1 F6). Documented as needing no key.
+    match: ["api.elections.kalshi.com"]
+    rate_per_s: 1
+    burst: 2
+    max_concurrent: 1
+  wxchallenge:
+    # The contest's city schedule page (bb/outsidelog.py; step 1 F6). One small page per deadline.
+    match: ["www.wxchallenge.com"]
+    rate_per_s: 0.5
+    burst: 1
+    max_concurrent: 1
+  open-meteo:
+    match: ["*.open-meteo.com"]
+    rate_per_s: 5
+    burst: 5
+    max_concurrent: 2
+    weight_cap_per_run: 400
+  wpc:
+    # WPC's file server (snow and ice odds, bb/wpc.py). Listed before nws so it gets its own
+    # bucket: these are small static files, not the forecast API.
+    match: ["ftp-wpc.ncep.noaa.gov"]
+    rate_per_s: 4
+    burst: 8
+    max_concurrent: 2
+  nws:
+    match: ["api.weather.gov", "*.weather.gov", "*.noaa.gov"]
+    rate_per_s: 2
+    burst: 4
+    max_concurrent: 2
+  aviationweather:
+    match: ["aviationweather.gov"]
+    rate_per_s: 1.5       # their limit is 100 a minute
+    burst: 3
+    max_concurrent: 2
+  acis:
+    match: ["data.rcc-acis.org"]
+    rate_per_s: 1
+    burst: 2
+    max_concurrent: 1
+  synoptic:
+    match: ["api.synopticdata.com"]
+    rate_per_s: 1
+    burst: 1
+    max_concurrent: 1     # Open Access: one request at a time
+  econet:
+    match: ["api.climate.ncsu.edu", "econet.climate.ncsu.edu"]
+    rate_per_s: 0.5
+    burst: 1
+    max_concurrent: 1
+    weight_cap_per_run: 5
+  faa:
+    match: ["nasstatus.faa.gov"]
+    rate_per_s: 1
+    burst: 2
+    max_concurrent: 1

@@ -1,0 +1,72 @@
+1:0:d=2021011520:APTMP:2 m above ground:3 hour fcst:
+2:1557848:d=2021011520:CAPE:surface:3 hour fcst:
+3:2779217:d=2021011520:CAPE:surface:3 hour fcst:ens std dev
+4:5515777:d=2021011520:CEIL:cloud ceiling:3 hour fcst:
+5:7013858:d=2021011520:CEIL:cloud ceiling:3 hour fcst:prob <304.8:probability forecast
+6:10290904:d=2021011520:CEIL:cloud ceiling:3 hour fcst:prob <152.4:probability forecast
+7:13567950:d=2021011520:CEIL:cloud ceiling:3 hour fcst:prob <914.5:probability forecast
+8:16844996:d=2021011520:CEIL:cloud base:3 hour fcst:
+9:19992242:d=2021011520:var discipline=0 center=7 local_table=1 parmcat=19 parm=239:surface:3 hour fcst:unknown derived fcst
+10:21323857:d=2021011520:var discipline=0 center=7 local_table=1 parmcat=19 parm=239:surface:3 hour fcst:5% level
+11:22223094:d=2021011520:var discipline=0 center=7 local_table=1 parmcat=19 parm=239:surface:3 hour fcst:10% level
+12:23115104:d=2021011520:var discipline=0 center=7 local_table=1 parmcat=19 parm=239:surface:3 hour fcst:25% level
+13:23998451:d=2021011520:var discipline=0 center=7 local_table=1 parmcat=19 parm=239:surface:3 hour fcst:50% level
+14:24876760:d=2021011520:var discipline=0 center=7 local_table=1 parmcat=19 parm=239:surface:3 hour fcst:75% level
+15:25771103:d=2021011520:var discipline=0 center=7 local_table=1 parmcat=19 parm=239:surface:3 hour fcst:90% level
+16:26683527:d=2021011520:var discipline=0 center=7 local_table=1 parmcat=19 parm=239:surface:3 hour fcst:95% level
+17:27612934:d=2021011520:var discipline=0 center=7 local_table=1 parmcat=19 parm=239:surface:3 hour fcst:prob >50
+18:28119858:d=2021011520:var discipline=0 center=7 local_table=1 parmcat=19 parm=239:surface:3 hour fcst:prob >65
+19:28606612:d=2021011520:var discipline=0 center=7 local_table=1 parmcat=19 parm=239:surface:3 hour fcst:prob >70
+20:29085465:d=2021011520:var discipline=0 center=7 local_table=1 parmcat=19 parm=239:surface:3 hour fcst:prob >75
+21:29560092:d=2021011520:var discipline=0 center=7 local_table=1 parmcat=19 parm=239:surface:3 hour fcst:prob >85
+22:30029575:d=2021011520:DPT:2 m above ground:3 hour fcst:
+23:31444457:d=2021011520:DPT:2 m above ground:3 hour fcst:ens std dev
+24:33118386:d=2021011520:DSWRF:surface:3 hour fcst:
+25:34624974:d=2021011520:RETOP:cloud top:3 hour fcst:
+26:36557073:d=2021011520:var discipline=0 center=7 local_table=1 parmcat=19 parm=238:400-300 mb:3 hour fcst:
+27:37596513:d=2021011520:var discipline=0 center=7 local_table=1 parmcat=1 parm=228:surface:2-3 hour acc fcst:
+28:38108471:d=2021011520:TURB:surface - 1372 m above ground:3 hour fcst:
+29:38728335:d=2021011520:WDIR:surface - 610 m above ground:3 hour fcst:
+30:39257980:d=2021011520:DIST:surface - 610 m above ground:3 hour fcst:
+31:39795767:d=2021011520:WIND:surface - 610 m above ground:3 hour fcst:
+32:40348709:d=2021011520:MAXREF:1000 m above ground:2-3 hour max fcst:
+33:41818769:d=2021011520:MIXHT:entire atmosphere (considered as a single layer):3 hour fcst:
+34:43808724:d=2021011520:WETBT:610 m above ground - 400 mb:3 hour fcst:spatial none:
+35:45112565:d=2021011520:var discipline=0 center=7 local_table=1 parmcat=7 parm=201:surface - 0C isotherm:3 hour fcst:
+36:45623410:d=2021011520:APCP:surface:2-3 hour acc fcst:prob >0.254
+37:46399995:d=2021011520:var discipline=0 center=7 local_table=1 parmcat=7 parm=202:610 m above ground - 400 mb:3 hour fcst:
+38:47719898:d=2021011520:PWTHER:surface - reserved:3 hour fcst:
+39:48310816:d=2021011520:PTYPE:surface:3 hour fcst:prob >=3 <4
+40:49351431:d=2021011520:var discipline=0 center=7 local_table=1 parmcat=1 parm=232:entire atmosphere:3 hour fcst:prob >0
+41:51181683:d=2021011520:PTYPE:entire atmosphere:3 hour fcst:prob >=8 <9
+42:51650038:d=2021011520:PTYPE:surface:3 hour fcst:prob >=1 <2
+43:52980494:d=2021011520:PTYPE:surface:3 hour fcst:prob >=8 <9
+44:53452944:d=2021011520:PTYPE:surface:3 hour fcst:prob >=5 <7
+45:54990730:d=2021011520:TSTM:surface:2-3 hour acc fcst:probability forecast
+46:55507236:d=2021011520:APCP:surface:2-3 hour acc fcst:
+47:56444190:d=2021011520:RH:2 m above ground:3 hour fcst:
+48:57891661:d=2021011520:TCDC:surface:3 hour fcst:
+49:59537626:d=2021011520:TCDC:surface:3 hour fcst:ens std dev
+50:61171535:d=2021011520:var discipline=0 center=7 local_table=1 parmcat=1 parm=233:surface:3 hour fcst:
+51:62779369:d=2021011520:ASNOW:surface:2-3 hour acc fcst:
+52:63319355:d=2021011520:var discipline=0 center=7 local_table=1 parmcat=19 parm=236:0 m above mean sea level:3 hour fcst:
+53:64391811:d=2021011520:TMP:surface:3 hour fcst:
+54:64802511:d=2021011520:TMP:2 m above ground:3 hour fcst:
+55:66220171:d=2021011520:TMP:2 m above ground:3 hour fcst:ens std dev
+56:67907909:d=2021011520:var discipline=0 center=7 local_table=1 parmcat=2 parm=226:entire atmosphere (considered as a single layer):3 hour fcst:
+57:69212771:d=2021011520:var discipline=0 center=7 local_table=1 parmcat=2 parm=225:entire atmosphere (considered as a single layer):3 hour fcst:
+58:70715132:d=2021011520:VIL:entire atmosphere:3 hour fcst:
+59:73432067:d=2021011520:VIS:surface:3 hour fcst:
+60:74282731:d=2021011520:VIS:surface:3 hour fcst:prob <1609.34:probability forecast
+61:77559777:d=2021011520:VIS:surface:3 hour fcst:prob <4828.03:probability forecast
+62:80836823:d=2021011520:VIS:surface:3 hour fcst:prob <8046.73:probability forecast
+63:84113869:d=2021011520:VRATE:entire atmosphere (considered as a single layer):3 hour fcst:
+64:87352749:d=2021011520:WDIR:10 m above ground:3 hour fcst:
+65:88578599:d=2021011520:WDIR:30 m above ground:3 hour fcst:
+66:89804449:d=2021011520:WDIR:80 m above ground:3 hour fcst:
+67:91030299:d=2021011520:GUST:10 m above ground:3 hour fcst:
+68:92291501:d=2021011520:GUST:10 m above ground:3 hour fcst:ens std dev
+69:94345384:d=2021011520:WIND:10 m above ground:3 hour fcst:
+70:95725382:d=2021011520:WIND:30 m above ground:3 hour fcst:
+71:97137551:d=2021011520:WIND:80 m above ground:3 hour fcst:
+72:98546555:d=2021011520:WIND:10 m above ground:3 hour fcst:ens std dev

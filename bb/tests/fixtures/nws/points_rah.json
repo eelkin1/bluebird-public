@@ -1,0 +1,112 @@
+{
+    "@context": [
+        "https://geojson.org/geojson-ld/geojson-context.jsonld",
+        {
+            "@version": "1.1",
+            "wx": "https://api.weather.gov/ontology#",
+            "s": "https://schema.org/",
+            "geo": "http://www.opengis.net/ont/geosparql#",
+            "unit": "http://codes.wmo.int/common/unit/",
+            "@vocab": "https://api.weather.gov/ontology#",
+            "geometry": {
+                "@id": "s:GeoCoordinates",
+                "@type": "geo:wktLiteral"
+            },
+            "city": "s:addressLocality",
+            "state": "s:addressRegion",
+            "distance": {
+                "@id": "s:Distance",
+                "@type": "s:QuantitativeValue"
+            },
+            "bearing": {
+                "@type": "s:QuantitativeValue"
+            },
+            "value": {
+                "@id": "s:value"
+            },
+            "unitCode": {
+                "@id": "s:unitCode",
+                "@type": "@id"
+            },
+            "forecastOffice": {
+                "@type": "@id"
+            },
+            "forecastGridData": {
+                "@type": "@id"
+            },
+            "publicZone": {
+                "@type": "@id"
+            },
+            "county": {
+                "@type": "@id"
+            }
+        }
+    ],
+    "id": "https://api.weather.gov/points/35.8776,-78.7875",
+    "type": "Feature",
+    "geometry": {
+        "type": "Point",
+        "coordinates": [
+            -78.7875,
+            35.8776
+        ]
+    },
+    "properties": {
+        "@id": "https://api.weather.gov/points/35.8776,-78.7875",
+        "@type": "wx:Point",
+        "cwa": "RAH",
+        "type": "land",
+        "forecastOffice": "https://api.weather.gov/offices/RAH",
+        "gridId": "RAH",
+        "gridX": 69,
+        "gridY": 61,
+        "forecast": "https://api.weather.gov/gridpoints/RAH/69,61/forecast",
+        "forecastHourly": "https://api.weather.gov/gridpoints/RAH/69,61/forecast/hourly",
+        "forecastGridData": "https://api.weather.gov/gridpoints/RAH/69,61",
+        "observationStations": "https://api.weather.gov/gridpoints/RAH/69,61/stations",
+        "relativeLocation": {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    -78.8234436,
+                    35.781302
+                ]
+            },
+            "properties": {
+                "city": "Cary",
+                "state": "NC",
+                "distance": {
+                    "unitCode": "wmoUnit:m",
+                    "value": 1424.1950824704
+                },
+                "bearing": {
+                    "unitCode": "wmoUnit:degree_(angle)",
+                    "value": 16
+                }
+            }
+        },
+        "forecastZone": "https://api.weather.gov/zones/forecast/NCZ041",
+        "county": "https://api.weather.gov/zones/county/NCC183",
+        "fireWeatherZone": "https://api.weather.gov/zones/fire/NCZ041",
+        "timeZone": "America/New_York",
+        "radarStation": "KRAX",
+        "astronomicalData": {
+            "sunrise": "2026-12-06T07:11:23-05:00",
+            "sunset": "2026-12-06T17:01:07-05:00",
+            "transit": "2026-12-06T12:06:15-05:00",
+            "civilTwilightBegin": "2026-12-06T06:43:13-05:00",
+            "civilTwilightEnd": "2026-12-06T17:29:17-05:00",
+            "nauticalTwilightBegin": "2026-12-06T06:11:24-05:00",
+            "nauticalTwilightEnd": "2026-12-06T18:01:06-05:00",
+            "astronomicalTwilightBegin": "2026-12-06T05:40:23-05:00",
+            "astronomicalTwilightEnd": "2026-12-06T18:32:07-05:00"
+        },
+        "nwr": {
+            "transmitter": "WNG706",
+            "sameCode": "037183",
+            "areaBroadcast": "https://api.weather.gov/radio/WNG706/broadcast",
+            "pointBroadcast": "https://api.weather.gov/points/35.8776,-78.7875/radio"
+        }
+    }
+}

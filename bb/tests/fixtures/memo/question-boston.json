@@ -1,0 +1,36 @@
+{
+  "schema": "question.v1",
+  "case": "2026-12-18-boston-noreaster",
+  "asked_utc": "2026-12-15T13:40Z",
+  "question": "Saw something about a storm this weekend. What's the deal?",
+  "plan_id": null,
+  "playbook": "winter_storm",
+  "tier": "full",
+  "events": [
+    {"id": "E1", "wording": "6 inches or more of snow at Boston Logan",
+     "place": {"kind": "station", "name": "Boston Logan", "station": "KBOS"},
+     "window": {"start_utc": "2026-12-19T00:00Z", "end_utc": "2026-12-20T00:00Z", "tz": "America/New_York"},
+     "variable": "snow_depth_new", "statistic": "total",
+     "threshold": {"op": ">=", "value": 0.1524, "units": "m"},
+     "verifying_source": "NWS snowfall report for Boston Logan"},
+    {"id": "E2", "wording": "snow or ice on the Saturday drive to New Jersey at any waypoint when passed",
+     "place": {"kind": "route", "name": "Boston to New Jersey",
+               "waypoints": [{"name": "Boston", "lat": 42.36, "lon": -71.06},
+                             {"name": "Hartford", "lat": 41.76, "lon": -72.68},
+                             {"name": "Newark", "lat": 40.74, "lon": -74.17}]},
+     "window": {"start_utc": "2026-12-19T14:00Z", "end_utc": "2026-12-19T22:00Z", "tz": "America/New_York"},
+     "variable": "precip_type", "statistic": "any",
+     "threshold": {"op": "==", "value": 1, "units": "1"},
+     "verifying_source": "State road condition reports"},
+    {"id": "E3", "wording": "coastal gusts over 45 mph",
+     "place": {"kind": "station", "name": "Boston Logan", "station": "KBOS"},
+     "window": {"start_utc": "2026-12-19T00:00Z", "end_utc": "2026-12-20T00:00Z", "tz": "America/New_York"},
+     "variable": "wind_gust", "statistic": "max",
+     "threshold": {"op": ">", "value": 20.1168, "units": "m s-1"},
+     "verifying_source": "KBOS METAR peak gust"}
+  ],
+  "seat_questions": {
+    "ensemble-analyst": "How do the ensemble clusters split on track, and what does each mean for E1 and E3?",
+    "local-analyst": "Does the coastal setup hold Logan above freezing longer than the members show?"
+  }
+}

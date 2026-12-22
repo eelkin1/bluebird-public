@@ -1,0 +1,33 @@
+out_dir: ledger/officials          # <out_dir>/<calls|daily>/<yyyy>/<mm>/<dd>/<run>.jsonl (run-unique, union merge)
+
+nws:
+  # The official forecast grid at the point (api.weather.gov /gridpoints): the numbers behind the point
+  # forecast. Stored per native interval [start_utc, hours, value], SI. Never cut or spread across an interval.
+  grid_vars:
+    minTemperature: min_temperature_k
+    maxTemperature: max_temperature_k
+    snowfallAmount: snowfall_m
+    quantitativePrecipitation: precip_m
+    iceAccumulation: ice_m
+    windGust: wind_gust_ms
+    probabilityOfPrecipitation: pop
+  periods: true                    # also the 7-day point forecast's periods (what a person reads)
+
+nbm:
+  # The Blend's station text bulletins on NOAA's AWS bucket (no key, no cost). nbp = the probabilistic
+  # bulletin (10/25/50/75/90 percentiles: max/min temperature, wind, gust, 24 h precipitation; every 6 h);
+  # nbs = short range, 3-hourly to ~72 h; nbe = extended, 12-hourly to ~8 days (snow S06/S12/S24 live here).
+  bucket: https://noaa-nbm-grib2-pds.s3.amazonaws.com
+  products: {nbp: blend_nbptx, nbs: blend_nbstx, nbe: blend_nbetx}
+  max_back_h: 12                   # newest cycle with the file, looking back this far
+  station_max_km: 60               # nearest NWS station that has a Blend bulletin, within this distance
+
+calls:
+  enabled: true                    # beside every desk call (bb.desknext, right after the guidance record)
+
+daily:
+  enabled: true                    # once a day inside the hourly watchdog (no new routine)
+  tz: America/New_York
+  after_local: "09:00"             # the first watchdog run at or after this local time (the 13Z Blend is out)
+  places: [krdu, kbos]             # config/places.yaml keys: home places
+  trips: true                      # plus every live plan place (bb.plans.watch_places, forecast horizon only)

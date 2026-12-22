@@ -1,0 +1,15 @@
+say_instead:
+  "the desk / seats": "the forecasters"
+  "baseline": "computer models"
+  "Desk OK": "All good"
+  "the desk's read": "Today"
+  "code's answer": "Automatic answer (the forecasters didn't finish)"
+  "quick run": "Check fresh numbers (about 3 minutes)"
+  "full re-check": "Update this briefing (about 40 minutes)"
+  "quick debate · real seats": "Have them argue it out (about 5 minutes)"
+  "gut / no move / says adjust": "own estimate / agrees with the models / wants a change"
+  "said about 79 h before": "Forecast made 3 days ahead"
+  "KRDU": "Raleigh-Durham airport"
+# Never on a screen outside a Details fold (whole words, any case). Rule 11 plus the machinery of rule 1.
+banned_on_screen: [desk, seat, seats, baseline, "code's", dry run, filed, fired, trigger, calibrated, gut, no move,
+                   quick run, re-check, KRDU, KBOS]

@@ -1,0 +1,187 @@
+{
+ "@context": [
+  "https://geojson.org/geojson-ld/geojson-context.jsonld",
+  {
+   "@version": "1.1",
+   "wx": "https://api.weather.gov/ontology#",
+   "@vocab": "https://api.weather.gov/ontology#"
+  }
+ ],
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.74714a764df7762c662917d29ab1f946d8225925.003.1",
+   "type": "Feature",
+   "geometry": null,
+   "properties": {
+    "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.74714a764df7762c662917d29ab1f946d8225925.003.1",
+    "@type": "wx:Alert",
+    "id": "urn:oid:2.49.0.1.840.0.74714a764df7762c662917d29ab1f946d8225925.003.1",
+    "areaDesc": "Thompson Pass",
+    "geocode": {
+     "SAME": [
+      "002063"
+     ],
+     "UGC": [
+      "AKZ732"
+     ]
+    },
+    "affectedZones": [
+     "https://api.weather.gov/zones/forecast/AKZ732"
+    ],
+    "references": [
+     {
+      "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.9cbe0aa45ab70d870081b319094a90a9cbd7ed20.003.1",
+      "identifier": "urn:oid:2.49.0.1.840.0.9cbe0aa45ab70d870081b319094a90a9cbd7ed20.003.1",
+      "sender": "w-nws.webmaster@noaa.gov",
+      "sent": "2026-12-06T21:06:00-09:00"
+     },
+     {
+      "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.f37daa0a76ee6c64374ac88c6f3634842a2bfb1a.002.1",
+      "identifier": "urn:oid:2.49.0.1.840.0.f37daa0a76ee6c64374ac88c6f3634842a2bfb1a.002.1",
+      "sender": "w-nws.webmaster@noaa.gov",
+      "sent": "2026-12-06T13:46:00-09:00"
+     }
+    ],
+    "sent": "2026-12-07T03:50:00-09:00",
+    "effective": "2026-12-07T03:50:00-09:00",
+    "onset": "2026-12-07T03:50:00-09:00",
+    "expires": "2026-12-07T15:00:00-09:00",
+    "ends": "2026-12-07T15:00:00-09:00",
+    "status": "Actual",
+    "messageType": "Update",
+    "category": "Met",
+    "severity": "Moderate",
+    "certainty": "Likely",
+    "urgency": "Expected",
+    "event": "Winter Weather Advisory",
+    "sender": "w-nws.webmaster@noaa.gov",
+    "senderName": "NWS Anchorage AK",
+    "headline": "Winter Weather Advisory issued December 7 at 3:50AM AKST until December 7 at 3:00PM AKST by NWS Anchorage AK",
+    "description": "* WHAT...Snow and blowing snow expected. Snow accumulations between 4\nand 6 inches. Winds gusting as high as 35 mph. Blowing snow may\nreduce visibility to one-half mile at times.\n\n* WHERE...Thompson Pass.\n\n* WHEN...Until 3 PM AKST this afternoon.\n\n* IMPACTS...Travel could be difficult and may affect the Monday\nmorning and evening commutes. Roads, and especially bridges and\noverpasses, may be slick and hazardous.\n\n* ADDITIONAL DETAILS...By noon today, winds are expected to begin to\ncalm, with snowfall persisting through the evening. Snow will\ncontinue into Tuesday with 12 to 20 inches of total snow\naccumulation possible.",
+    "instruction": "Slow down and use caution while traveling. For the latest road\nconditions call 5 1 1 or visit 511.alaska.gov.\n\nBe prepared for slippery roads. Slow down and use caution while\ndriving. If you are going outside, watch your first few steps taken\non stairs, sidewalks, and driveways. These surfaces could be icy and\nslippery, increasing your risk of a fall and injury.",
+    "response": "Execute",
+    "note": null,
+    "parameters": {
+     "AWIPSidentifier": [
+      "WSWAER"
+     ],
+     "WMOidentifier": [
+      "WWAK41 PAFC 071250"
+     ],
+     "NWSheadline": [
+      "WINTER WEATHER ADVISORY REMAINS IN EFFECT UNTIL 3 PM AKST THIS AFTERNOON"
+     ],
+     "BLOCKCHANNEL": [
+      "EAS",
+      "NWEM",
+      "CMAS"
+     ],
+     "VTEC": [
+      "/O.CON.PAFC.WW.Y.0068.000000T0000Z-261208T0000Z/"
+     ],
+     "eventEndingTime": [
+      "2026-12-07T15:00:00-09:00"
+     ]
+    },
+    "scope": "Public",
+    "code": "IPAWSv1.0",
+    "language": "en-US",
+    "web": "http://www.weather.gov",
+    "eventCode": {
+     "SAME": [
+      "NWS"
+     ],
+     "NationalWeatherService": [
+      "WWY"
+     ]
+    }
+   }
+  },
+  {
+   "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.74714a764df7762c662917d29ab1f946d8225925.001.1",
+   "type": "Feature",
+   "geometry": null,
+   "properties": {
+    "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.74714a764df7762c662917d29ab1f946d8225925.001.1",
+    "@type": "wx:Alert",
+    "id": "urn:oid:2.49.0.1.840.0.74714a764df7762c662917d29ab1f946d8225925.001.1",
+    "areaDesc": "SW Kenai Peninsula",
+    "geocode": {
+     "SAME": [
+      "002122"
+     ],
+     "UGC": [
+      "AKZ722"
+     ]
+    },
+    "affectedZones": [
+     "https://api.weather.gov/zones/forecast/AKZ722"
+    ],
+    "references": [
+     {
+      "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.9cbe0aa45ab70d870081b319094a90a9cbd7ed20.001.1",
+      "identifier": "urn:oid:2.49.0.1.840.0.9cbe0aa45ab70d870081b319094a90a9cbd7ed20.001.1",
+      "sender": "w-nws.webmaster@noaa.gov",
+      "sent": "2026-12-06T21:06:00-09:00"
+     }
+    ],
+    "sent": "2026-12-07T03:50:00-09:00",
+    "effective": "2026-12-07T03:50:00-09:00",
+    "onset": "2026-12-07T03:50:00-09:00",
+    "expires": "2026-12-07T17:00:00-09:00",
+    "ends": "2026-12-07T18:00:00-09:00",
+    "status": "Actual",
+    "messageType": "Update",
+    "category": "Met",
+    "severity": "Moderate",
+    "certainty": "Likely",
+    "urgency": "Expected",
+    "event": "Winter Weather Advisory",
+    "sender": "w-nws.webmaster@noaa.gov",
+    "senderName": "NWS Anchorage AK",
+    "headline": "Winter Weather Advisory issued December 7 at 3:50AM AKST until December 7 at 6:00PM AKST by NWS Anchorage AK",
+    "description": "* WHAT...Mixed precipitation expected. Total snow accumulations up to\n3 inches and ice accumulations of a light glaze.\n\n* WHERE...SW Kenai Peninsula, including Homer, Anchor Point, and\nNinilchik.\n\n* WHEN...Until 6 PM AKST this evening.\n\n* IMPACTS...Travel could be difficult and may affect the Monday\nmorning and evening commutes. Roads, and especially bridges and\noverpasses, may be slick and hazardous.\n\n* ADDITIONAL DETAILS...With temperatures across SW Kenai Peninsula\nforecast to remain around 32 degrees or colder through this\nmorning, any falling precipitation will likely be a mix of snow and\nfreezing rain. Warming temperatures could lead to improving\nconditions and a changeover to plain rain this afternoon, but a 20\nto 30 percent chance of freezing rain will likely return this\nevening and night.",
+    "instruction": "Slow down and use caution while traveling. For the latest road\nconditions call 5 1 1 or visit 511.alaska.gov.\n\nBe prepared for slippery roads. Slow down and use caution while\ndriving. If you are going outside, watch your first few steps taken\non stairs, sidewalks, and driveways. These surfaces could be icy and\nslippery, increasing your risk of a fall and injury.",
+    "response": "Execute",
+    "note": null,
+    "parameters": {
+     "AWIPSidentifier": [
+      "WSWAER"
+     ],
+     "WMOidentifier": [
+      "WWAK41 PAFC 071250"
+     ],
+     "NWSheadline": [
+      "WINTER WEATHER ADVISORY REMAINS IN EFFECT UNTIL 6 PM AKST THIS EVENING"
+     ],
+     "BLOCKCHANNEL": [
+      "EAS",
+      "NWEM",
+      "CMAS"
+     ],
+     "VTEC": [
+      "/O.CON.PAFC.WW.Y.0068.000000T0000Z-261208T0300Z/"
+     ],
+     "eventEndingTime": [
+      "2026-12-07T18:00:00-09:00"
+     ]
+    },
+    "scope": "Public",
+    "code": "IPAWSv1.0",
+    "language": "en-US",
+    "web": "http://www.weather.gov",
+    "eventCode": {
+     "SAME": [
+      "NWS"
+     ],
+     "NationalWeatherService": [
+      "WWY"
+     ]
+    }
+   }
+  }
+ ],
+ "title": "Current watches, warnings, and advisories for Alaska",
+ "updated": "2026-12-07T13:37:23+00:00"
+}

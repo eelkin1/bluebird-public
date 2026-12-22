@@ -1,0 +1,58 @@
+# Snapshots for Ask the Desk (level 3.3; Product Document section 17 "Snapshots", Chief charter
+# step 3). The 7:12 am and 4:22 pm runs write one per home base and registered plan, so a quick
+# take reads numbers that already exist instead of fetching everything.
+#
+# Home bases come from config/tripwires.yaml (replay.home_bases: two example
+# bases). Plans come from the Plans Registry once the Registrar ships (level 4.3); until then
+# the file is absent and only home bases are written.
+# Plans come from the Plans Registry (bb.plans; config/plans.yaml registry_file), level 4.3.
+max_plans: 6                     # beyond this, the nearest-dated plans only
+out_dir: data/snapshots          # data/snapshots/<run>/<place>.json, one folder per run
+stale_after_s: 64800             # 18 h: older than this, bb pull --quick refetches everything
+
+# WPC snow and ice odds (bb/wpc.py; section 12 step 5). Three back-to-back 24-hour periods from
+# the newest 00/12 UTC cycle; thresholds are the file names' inch labels (stored in metres).
+# Snow: Durham's trip line is 1 inch, Boston/Cape/NJ-NY 4 inches (section 18), plus 2 and 6.
+# Ice: Durham's 0.01 inch line and the 0.10 / 0.25 inch damage levels.
+wpc:
+  latency_s: 7200
+  fhours: [24, 48, 72]
+  thresholds_in:
+    snow: ["1", "2", "4", "6"]
+    ice: [".01", ".10", ".25"]
+
+# NBM window statistics (bb/nbmwin.py): overnight minimum, daytime maximum and 24-hour peak gust
+# percentiles from the newest 00/06/12/18 UTC qmd cycle whose files reach fhour_max.
+nbm:
+  latency_s: 10800               # don't probe a cycle younger than this (qmd lands hours late)
+  fhour_step: 6                  # window statistics end on 6-hourly forecast hours
+  fhour_max: 72                  # days 1-3, like WPC
+  percentiles: [5, 10, 25, 50, 75, 90, 95]
+
+# The snapshot's baseline odds: one row per NBM window of the event's kind (section 17 "baseline
+# odds"). Odds read off the NBM percentile curve (bb.baseline.cdf_from_percentiles); no member
+# vote in a snapshot, so every row is basis "nbm", labelled uncalibrated. Thresholds in SI.
+# Snow and ice odds are WPC's own rows (wpc above). Gust line: section 18 wind trip, 45 mph.
+baseline_events:
+  - {id: low_freezing,    kind: temp_min, op: "<=", threshold: 273.15}    # 32 °F
+  - {id: low_hard_freeze, kind: temp_min, op: "<=", threshold: 266.483}   # 20 °F
+  - {id: gust_trip,       kind: gust_max, op: ">=", threshold: 20.1168}   # 45 mph
+
+# bb pull --quick (bb/quickpull.py; section 17: "precomputed snapshot cards plus at most 5
+# point-API calls, within 90 seconds of compute"; the Stage 3 plan's 20-second budget).
+quick:
+  match_km: 25                   # an event uses the nearest snapshot place within this distance
+  max_calls: 5                   # fresh api.weather.gov calls in one quick pull
+  budget_s: 20                   # wall clock; past it the snapshot's copies stand
+
+full:
+  ecmwf_budget_s: null
+  sources_in_parallel: true
+  deadline_s: 1500
+  reserve_s: 120
+  # python -m bb.waitlog (level 3.4 seg 1): how the desk run waits on the background pull.
+  # wait_s stays under the Bash tool's 10-minute ceiling; the run repeats it until done.
+  wait_s: 540
+  wait_max_s: 570
+  wait_poll_s: 10
+  wait_start_s: 20              # no log file by now: the command never started, so stop waiting (JC-S4-1)

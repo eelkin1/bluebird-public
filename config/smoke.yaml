@@ -1,0 +1,33 @@
+full_every_days: 7
+# Risky = files whose breakage only a real run shows (hooks, forecaster files, the run environment, the desk's
+# sequence and hand-backs). Everything else is covered by the offline tests. A path ending in / covers all under it.
+# Not ops/policy/approved.txt: it changes with every K-ville merge.
+risky:
+  - .claude/agents/
+  - .claude/settings.json
+  - CLAUDE.md
+  - ops/hooks/
+  - ops/policy/main_tools.json
+  - ops/policy/seats.json
+  - ops/policy/spawn.json
+  - ops/policy/triggers.json
+  - ops/env/bluebird-run/
+  - ops/run-steps/desk-briefing.md
+  - ops/run-steps/smoke.md
+  - knowledge/chief.md
+  - knowledge/seat-guide.md
+  - config/staffing.yaml
+  - uv.lock
+  - bb/brief.py
+  - bb/case.py
+  - bb/commit.py
+  - bb/desk.py
+  - bb/desknext.py
+  - bb/handback.py
+  - bb/lint.py
+  - bb/lockstate.py
+  - bb/memo.py
+  - bb/seatwait.py
+  - bb/skeleton.py
+  - bb/smoke.py
+  - bb/staff.py

@@ -1,0 +1,21 @@
+models: [hrrr, rap, rrfs, gfs]
+cycle_back_h: 12          # newest cycle whose file exists, searched this far back
+every_h: 3                # Mesoscale tab: soundings every 3 hours through the event
+top_m: 6000               # diagnostics read the profile up to this height above ground
+saturated_rh: 0.90        # a level counts as saturated (cloud) at this relative humidity or more
+profile_top_m: 12000      # ice-aloft search reaches this high (cloud tops), above top_m
+surface_based_max_m: 50   # a refreeze layer starting this close to the ground counts as surface-based
+meaningful_cold_m: 250    # partial melt gives sleet only over a cold layer at least this deep (JC-65)
+hours: 36                 # default look-ahead for the command
+# Storm ingredients (step 4 W1; bb/storm.py; Product Document section 14).
+storm:
+  need_top_pa: 25000        # a profile must reach this high to hold an updraft's whole path
+  mixed_layer_pa: 10000     # the lowest 100 hPa, mixed: the afternoon's parcel
+  richest_layer_pa: 30000   # the lowest 300 hPa, searched for the richest air (fuel above a cool surface)
+  show_raised_min: 100      # J/kg more than the other two fuels before "raised fuel" is shown
+  show_cape_min: 1          # the storm table is printed when any time has this much mixed-layer CAPE (J/kg) ...
+  high_shear_low_cape:      # ... or meets section 14's cool-season Carolinas check
+    sbcape_min: 1           # J/kg; with none at all there is no storm to check
+    sbcape_max: 500
+    shear_min_ms: 18.0      # 35 kt over 0-6 km
+    sherbs3: {shear_ms: 26.0, lapse_0_3km: 5.2, lapse_700_500: 5.6}   # Sherburn and Parker (2014) normalisers

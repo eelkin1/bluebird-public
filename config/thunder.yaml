@@ -1,0 +1,31 @@
+# The chance of a thunderstorm at a point, from the National Blend (step 4 W1; bb/nbmthunder.py, bb/thunderbt.py).
+# NBM core files carry TSTM, the chance of a thunderstorm in 1, 3, 6 and 12-hour windows. Nothing is interpolated:
+# a question is answered from NBM's own windows, joined by the rule tested in reports/thunder.md.
+reach_days: 5                # from now to the window's end; every lead tested (1, 2, 3 and 5 days) beat the season's usual rate
+join: independent            # 1 minus the product of the misses
+correction:
+  enabled: true
+  a: -0.1202
+  b: 1.7193
+  valid: {places: [krdu, kbos], near_deg: 0.3, kinds: any, season: [[4, 1], [10, 31]], leads_h: any, tz: America/New_York}
+tested:
+  starts_utc: [18, 0]
+  valid: {places: [krdu], near_deg: 0.3, kinds: any, season: [[4, 1], [10, 31]], leads_h: any, tz: America/New_York}
+nbm:
+  var: TSTM
+  extra: "probability forecast"
+  latency_s: 7200            # core files land a little over an hour after the cycle (S6); one hour's margin
+  hourly_to_h: 48            # native steps of the core files (config/models.yaml native_steps.nbm_core)
+  three_hourly_to_h: 192
+  widths_h: [6, 3, 1]        # window lengths used, longest first (NBM also has 12; the test covered 6)
+  workers: 8
+study:                       # ops/prereg/w1-thunder.md
+  cycle_h: 12
+  from: [4, 1]
+  to: [10, 31]
+  ends_h: [12, 18, 36, 42, 60, 108]
+  years: {fit: 2025, score: 2026}
+  stations: {KRDU: {ghcnh: USW00013722, lat: 35.8776, lon: -78.7875}, KBOS: {ghcnh: USW00014739, lat: 42.3606, lon: -71.0097}}
+  ghcnh_url: "https://www.ncei.noaa.gov/oa/global-historical-climatology-network/hourly/access/by-year/{year}/psv/GHCNh_{id}_{year}.psv"
+  min_report_hours: 4
+  boot: 2000

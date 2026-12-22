@@ -1,0 +1,151 @@
+# Standing Watch trip wires (Product Document section 18 "Trip wires (defaults, in config)") and
+# the level 2.6 screen replay. SI inside code: lengths in metres, temperatures in kelvin, speeds
+# in m/s. The replay tunes these against the budgets below; changes go through ops/decisions.md.
+replay:
+  winters:                         # Dec to Mar, local dates, inclusive
+    "2024-25": ["2024-12-01", "2025-03-31"]
+    "2025-26": ["2025-12-01", "2026-03-31"]
+  # Level 4.5 (ops/prereg/4.5-yearround-wires.md, slice W): the warm season, replayed with the same
+  # construction. Kept apart from `winters` so the 2.6 winter scores never change.
+  warm:
+    "2025-warm": ["2025-04-01", "2025-11-30"]
+  heat_vtec: ["HT.Y", "EH.A", "EH.W", "XH.A", "XH.W"]          # heat advisory, (extreme/excessive) heat watch/warning
+  flood_vtec: ["FA.A", "FF.A"]                                 # D2: flood watch, flash flood watch (warm-season rain wire)
+  trop_vtec: ["TR.A", "TR.W", "HU.A", "HU.W", "SS.A", "SS.W"]  # tropical storm, hurricane, storm surge
+  places: [krdu, kbos, khya, kewr]
+  home_bases: [krdu, kbos]
+  out_dir: data/tripwire
+  budgets:
+    trips_per_week: 2              # "trips stay at 2 a week or fewer"
+    headsups_per_week: 1           # "Heads-ups at 1 a week or fewer"
+    catch_rate: 0.80               # "catching 80% or more of the days that met plan thresholds"
+  severe_radius_m: 40000           # a storm report within this distance counts for the place
+  lsr_types: ["TSTM WND DMG", "TSTM WND GST", "HAIL", "TORNADO"]
+# Y-a (JC-140): the lines were tuned on Dec-Mar 2024-26 days at these places, days 1-7. Outside
+# that season `bb.tripwires.trip_p(..., start=...)` gives no line until 4.5's year-round replay.
+# Level 4.5 rule A (ops/prereg/4.5-yearround-wires.md, JC-170): the replay of Apr-Nov 2025 kept every winter
+# line (budgets held at all four places), so the same lines gain a second season row: "replay Apr-Nov 2025, rule A".
+valid: {places: [krdu, kbos, khya, kewr], near_deg: 0.3, kinds: [snow, snow_major, ice, ice_hi, wind, cold, rain],
+        season: [[[12, 1], [3, 31]], [[4, 1], [11, 30]]], leads_h: [0, 168], tz: America/New_York}
+# Event thresholds ("meets plan thresholds") and the odds that trip the wire.
+# The trip lines (trip_p, place_trip_p) were tuned on the replay's odds: NBM 6-hour block maxima
+# for snow and ice (a lower bound on the day's odds), qmd daily-max gust P(> 47 mph), the larger
+# 12-hour rain block, qmd overnight-minimum cold, GEFS member shares (JC-34, JC-36). A live screen
+# that builds its odds another way (e.g. true daily odds from WPC) must re-derive the lines.
+hazards:
+  snow:
+    event_m: {krdu: 0.0254, kbos: 0.0254, khya: 0.0254, kewr: 0.0254}   # 1 in everywhere
+    trip_p: 0.20
+    place_trip_p: {krdu: 0.15}
+  snow_major:
+    event_m: {krdu: 0.1016, kbos: 0.1016, khya: 0.1016, kewr: 0.1016}   # 4 in: a major snowstorm
+    trip_p: 0.20                   # the line the 2.6 replay tuned for 4 in outside Durham
+  ice:
+    event: "any freezing rain or drizzle in the hourly observations (proxy for 0.01 in of ice)"
+    trip_p: 0.15               # Durham, 0.01 in
+  ice_hi:
+    trip_p: 0.10               # all locations, FRAM 0.10 in (JC-37); same truth proxy
+  wind:
+    event_gust_ms: 20.1168         # gusts over 45 mph
+    trip_p: 0.20
+    place_trip_p: {krdu: 0.05}     # NBM rarely gives Durham real gust odds (JC-38)
+  cold:
+    event_min_k: 263.706           # low at or below 15 °F
+    trip_p: 0.30
+    place_trip_p: {krdu: 0.10}
+  rain:
+    event_24h_m: 0.0508            # 2 in in 24 h (calendar day, official daily total)
+    trip_p: 0.20
+  severe:
+    event: "a severe storm report (wind damage, gust, hail, tornado) within severe_radius_m"
+  model_jump:
+    points: 25
+  # Level 4.5 rule B (ops/prereg/4.5-yearround-wires.md): official, never fitted. The wire trips on
+  # an NWS heat product for the place (replay.heat_vtec) or a forecast heat index at the office's
+  # Heat Advisory criterion. Kelvin; the offices state them in °F (in brackets).
+  heat:
+    official: true
+    criteria:
+      krdu: {office: RAH, advisory_k: 313.706, source: "https://www.weather.gov/rah/weathercriteria (read 13 Dec 2026): heat index 105-109 F for 2 h or more"}   # 105 F
+      kbos: &box {office: BOX, advisory_k: 310.928, two_day_k: 308.150, source: "NWS PNS 17-18 (27 Apr 2017), Taunton and Upton: 95-99 F on 2+ consecutive days, or any duration at 100-104 F"}   # 100 F; 95 F x 2 days
+      khya: *box
+      kewr: {office: OKX, advisory_k: 310.928, two_day_k: 308.150, source: "NWS PNS 17-18 (27 Apr 2017), Taunton and Upton: 95-99 F on 2+ consecutive days, or any duration at 100-104 F"}
+  tropical:
+    official: true
+    rule: "an NHC tropical storm, hurricane or storm surge watch or warning in effect at the place (replay.trop_vtec), or the place inside NHC's forecast cone (live only)"
+heads_up:
+  p_base: 0.30                     # on two consecutive runs, for an impact event
+  runs: 2
+# Replay forecasts, days 1-3: NBM at the 7:12 am ET screen (section 18 "NBM and WPC inside 72
+# hours"). The newest runs usable at 7:12 ET (S6 table, config/models.yaml: core 1.2 h, qmd
+# 7.6 h after the cycle): core 06Z, qmd 00Z; if a file is missing, each falls back 6 h.
+nbm:
+  cycle_utc: {core: 6, qmd: 0}
+  fallback_back_h: 6
+  core_prob_max_f: 54      # NBM core 6-hour snow and ice probabilities end here
+  day_start_utc: 6         # each local day = 06Z to 06Z (local midnight is 05Z EST / 04Z EDT)
+  days: [1, 2, 3]
+  ext_days: [4, 5, 6, 7, 8, 9, 10]   # gust, rain and cold (snow/ice: GEFS sample, JC-36)
+  fields:
+    snow_lo: {product: core, var: ASNOW, extra: "prob >0.0254", window_h: 6}    # 1 in per 6 h
+    snow_hi: {product: core, var: ASNOW, extra: "prob >0.1016", window_h: 6}    # 4 in per 6 h
+    ice: {product: core, var: FICEAC, extra: "prob >0.254", window_h: 6}        # 0.01 in per 6 h
+    ice_hi: {product: core, var: FICEAC, extra: "prob >2.54", window_h: 6}      # 0.10 in per 6 h (FRAM, all places)
+    gust: {product: qmd, var: GUST, extra: "prob >21", window_h: 0}             # 21 m/s = 47 mph, daily max
+    rain: {product: qmd, var: APCP, extra: "prob >50.8", window_h: 24}          # 2 in per 24 h
+  workers: 8
+
+gefs:
+  weekday: 0                # Monday (Python weekday)
+  cycle_utc: 0
+  days: [3, 4, 5, 6, 7]
+  members: 30               # gep01..gep30 plus the control gec00
+  bucket_h: 6
+  snow_ratio: 10
+  hazards: {snow_lo: 0.0254, snow_hi: 0.1016}   # 1 in and 4 in, metres of snow
+  # Level 4.5 (slice W deviation, JC-165): in the warm season the snow sample runs only in April and
+  # November; May-October has no measurable snow at these four stations in their records.
+  months: {"2025-warm": [4, 11]}
+  workers: 32
+
+# Level 4.5: the live screen (bb.watch). Fitted wires use the replay's construction (bb.tripnbm,
+# bb.tripgefs) and the lines above; official wires per rule B.
+watch:
+  days: 10                       # "scans the next 10 days" (section 18)
+  out_dir: watch/runs            # one record per run: watch/runs/<run>.json
+  box: {lat: [24.0, 50.0], lon: [-125.0, -66.0]}   # NBM CONUS: places outside are a note, never a fetch
+  gefs_snow_months: [11, 12, 1, 2, 3, 4]           # the GEFS snow sample days 3-7 (JC-36 recipe), daily
+  refresh:
+    out_dir: watch/refresh
+    keepalive_h: 6
+    morning_busy_minutes: 30     # a 7:12 am run claimed this recently and not done: skip (it writes the cards)
+  blend_score:
+    places: [krdu, kbos, khya, kewr]
+    days: 7
+  trip_daily:
+    types: [trip]
+    hazards: [snow_lo, snow_hi]
+    lead_days: 5
+    major_from: 0.10
+  warning_groups: {Winter Storm Warning: snow, Blizzard Warning: snow_major, Ice Storm Warning: ice, High Wind Warning: wind,
+                   Flash Flood Warning: rain}
+  flood_months: [4, 5, 6, 7, 8, 9, 10, 11]   # D2: NWS Flood / Flash Flood Watch as the warm-season rain wire
+  heat_months: [5, 6, 7, 8, 9]                     # NWS gridpoint heat index checked these months
+  spc_day48: "https://www.spc.noaa.gov/products/exper/day4-8/day{n}prob.lyr.geojson"
+  push:
+    changed_points: 15            # section 22 "Changed": moved 15 points across two runs
+    changed_family_points: 5
+    changed_timing: log
+    plan_fallback_after: "08:20"  # a plan's push stops waiting for the team; the 8:27 am hourly run sends it
+    fallen_min_p: 0.6
+    changed_hours: 6              # or the likely start moved this much (addendum change 7), for a plan's snow
+    changed_timing_min_p: 0.35    # a start time is only news when the snow has a fair chance, before and after
+    sharpen_days_before: 2        # a Heads-up names the day the picture sharpens: 2 days before the event
+    lookahead_slots: [dm, da]
+    # When more Heads-ups are due than the day's limit allows (config/alerts.yaml daily_limit), the most dangerous go first
+    # (JC-169; the 4.5 rehearsal showed hard-cold Heads-ups using up Boston's week before a snowstorm).
+    priority: [tropical, ice_hi, ice, snow_major, snow, severe, wind, heat, rain, cold, jump]
+  nhc:
+    months: [6, 7, 8, 9, 10, 11]                   # Atlantic hurricane season
+    base: https://mapservices.weather.noaa.gov/tropical/rest/services/tropical/NHC_tropical_weather/MapServer
+    cone_layers: [8, 34, 60, 86, 112]

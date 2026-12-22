@@ -1,0 +1,171 @@
+desk_version: 3
+
+# Rules that hold on every event (section 7).
+rules:
+  backstop_logodds: 0.4          # total change from p_base, all moves together, novel ones included
+  backstop_logodds_uncalibrated: 1.2
+  novel_prefix: "NEW_"
+  novel_cap_logodds: 0.2         # a NEW_* move, about 5 points at 50%
+  reweight_lr_per_mechanism: 2.0 # scenario reweighting: likelihood ratio per mechanism
+  reweight_lr_total: 3.0         # and in total, all reweighting moves together
+  coherence_points: 0.03         # |sum P(S) P(E|S) - team| above this rescales scenario shares
+  s_other_share: 0.05            # "something else", fixed until verified against history
+  moves_per_memo: 3
+  # Forms the documents name a mechanism for but give no cap in that form (JC-41). An hours move
+  # on a registered mechanism is capped at 3 hours (WN3_TIMING keeps its own 2); a spread change scales
+  # member deviations from the median by a factor inside these bounds. Every form still answers
+  # to the mechanism's temperature cap (cap_k) on temperature events and to the backstop.
+  # 3 hours: the Agent Manual's own worked example accepts a 3-hour CAD_EROSION_LATE move, and
+  # section 13 calls 1-3 hour cloud-timing errors common (JC-41, amended in segment 4).
+  default_hours_cap_s: 10800     # 3 hours
+  hours_moves_enabled: true
+  # Feature-anchored hours moves (bb/timing.py, segments 10-11). A feature is a native step where
+  # the member's temperature trend changes by at least this much per hour, and "h hours later"
+  # becomes a signed change built from the slopes of the native steps either side of it.
+  timing_min_slope_change_k_per_s: 0.00006944   # 0.25 K (0.45 °F) per hour
+  spread_factor_min: 0.6667      # narrow by up to a third
+  spread_factor_max: 1.5         # widen by up to a half
+
+# Forms (the memo schema's names): degF_shift (a °F shift on member temperatures, capped by
+# cap_k), hours_shift (shift the timing of a feature on member time series), scenario_reweight
+# (scenario likelihood ratio), spread_change (scale member deviations from the median). status: literature (±3 °F from day one), provisional (±1.5 °F until
+# proven, then ±3 °F), code_only (code applies it; never proposed by a seat), hypothesis (WN3,
+# registered in Stage 4; inactive until then), evidence_only (not a move at all).
+mechanisms:
+  CAD_COLD_BIAS:
+    status: literature
+    forms: [degF_shift]
+    cap_k: 1.666667              # 3 °F
+    proven: true
+    night_types: [cloudy_damp]
+    about: "Models run too warm in a cold-air damming wedge (section 12 traps; Ellis et al. 2022)."
+  RADIATIONAL_DECOUPLING:
+    status: literature
+    forms: [degF_shift, hours_shift]
+    cap_k: 1.666667              # 3 °F
+    proven: true
+    night_types: [clear_calm, post_frontal_decoupling]
+    about: "Models under-do surface decoupling on clear, calm nights (section 13)."
+  CAD_EROSION_LATE:
+    status: provisional
+    forms: [hours_shift, degF_shift]
+    cap_k: 0.833333              # 1.5 °F
+    proven: false
+    night_types: [cloudy_damp]
+    timing: {feature: rise_starts, later: colder}   # hours moves (bb/timing.py)
+    about: "Models erode the shallow cold layer too early (section 12, NWS Raleigh and NC State)."
+  WARM_NOSE_UNDERDONE:
+    status: provisional
+    forms: [degF_shift]
+    cap_k: 0.833333              # 1.5 °F
+    proven: false
+    night_types: []
+    about: "The warm layer aloft is warmer or deeper than modelled (section 12 traps)."
+  EVAP_COOLING_ONSET:
+    status: provisional
+    forms: [degF_shift, hours_shift]
+    cap_k: 0.833333              # 1.5 °F
+    proven: false
+    night_types: [precip_into_dry_air]
+    timing: {feature: fall_starts, later: warmer}   # hours moves (bb/timing.py)
+    about: "Temperature falls toward the onset wet-bulb within 1 to 2 hours of steady precipitation."
+  CLOUD_ARRIVAL_TIMING:
+    status: provisional
+    forms: [hours_shift, degF_shift]
+    cap_k: 0.833333              # 1.5 °F
+    proven: false
+    night_types: [clouds_arriving]
+    timing: {feature: fall_ends, later: colder}   # hours moves (bb/timing.py)
+    about: "Cloud arrival 1 to 3 hours off the models' timing stops or starts the fall (section 13)."
+  TRACK_CLUSTER_WEIGHT:
+    status: provisional
+    forms: [scenario_reweight]
+    cap_k: 0.833333              # 1.5 °F on temperature events
+    proven: false
+    night_types: []
+    about: "Reweight ensemble track clusters on a physical argument, never on a trend (section 7)."
+  BANDING_SPREAD:
+    status: provisional
+    forms: [spread_change]
+    cap_k: 0.833333              # 1.5 °F on temperature events
+    proven: false
+    night_types: []
+    about: "Banding widens the snowfall distribution around the same median (section 7)."
+  # Warm season (step 4 W1, JC-S4-13). The first four reweight a storm, rain or gust event on S-over (likelier) or
+  # S-under (less likely); the last two shift the afternoon high. All provisional until live cases score them.
+  CAP_HOLDS:
+    status: provisional
+    forms: [scenario_reweight]
+    cap_k: 0.833333              # unused by a reweight; every row carries one (JC-41)
+    proven: false
+    night_types: []
+    about: "A warm layer aloft keeps air near the ground from rising, so storms fail to form (or it breaks after all)."
+  MORNING_CLOUD_STABILISES:
+    status: provisional
+    forms: [scenario_reweight]
+    cap_k: 0.833333
+    proven: false
+    night_types: []
+    about: "Cloud and rain left from the night keep the ground cool, so the afternoon has less fuel (or clear early)."
+  BOUNDARY_TRIGGER:
+    status: provisional
+    forms: [scenario_reweight]
+    cap_k: 0.833333
+    proven: false
+    night_types: []
+    about: "An outflow edge, sea breeze or front starts storms at the place, or stays away from it."
+  STORM_TIMING:
+    status: provisional
+    forms: [scenario_reweight]
+    cap_k: 0.833333
+    proven: false
+    night_types: []
+    about: "Storms come earlier or later than the models show, which moves them into or out of the window asked."
+  DRY_MIXING_HEAT:
+    status: provisional
+    forms: [degF_shift]
+    cap_k: 0.833333              # 1.5 °F
+    proven: false
+    night_types: []
+    about: "Dry ground and deep mixing make the afternoon hotter than modelled (or damp ground keeps it cooler). Afternoon highs only."
+  STORM_OUTFLOW_COOLS:
+    status: provisional
+    forms: [degF_shift]
+    cap_k: 0.833333
+    proven: false
+    night_types: []
+    about: "Storms or their cool outflow arrive before the day's peak and cut the high. Afternoon highs only."
+  INIT_ERROR_PERSIST:
+    status: code_only
+    forms: [degF_shift]
+    cap_k: 0.833333              # 1.5 °F; the documents give no cap (JC-41)
+    proven: false
+    night_types: []
+    about: "Applied by code from bb initcheck (model off from analysis and station by > 2 °F)."
+  WN3_TIMING:
+    status: hypothesis
+    active: false                # registered in Stage 4, after WeatherNext 3 access and S13
+    forms: [hours_shift]
+    hours_cap_s: 7200            # ±2 hours until proven
+    cap_k: 0.833333
+    proven: false
+    night_types: [clouds_arriving, precip_into_dry_air]
+    about: "Cloud-arrival or precipitation-onset shift backed by WeatherNext 3 timing (section 23)."
+  WN3_SURFACE_COLD:
+    status: evidence_only
+    active: false
+    forms: []
+    evidence_for: [CAD_COLD_BIAS, EVAP_COOLING_ONSET]
+    night_types: []
+    about: "WN3 surface temperatures under precipitation >= 2 °F colder than physics members: evidence, not a move."
+
+# Which registered moves a night type makes eligible (Local Analyst tab, "Classify the night").
+# Derived from night_types above; kept here so a reader sees the table in one place. cold_front
+# usually takes no move. mixed is not listed: a mixed night puts no night-type limit on moves.
+night_type_moves:
+  clear_calm: [RADIATIONAL_DECOUPLING]
+  post_frontal_decoupling: [RADIATIONAL_DECOUPLING]
+  clouds_arriving: [CLOUD_ARRIVAL_TIMING]
+  cold_front: []
+  cloudy_damp: [CAD_COLD_BIAS, CAD_EROSION_LATE]
+  precip_into_dry_air: [EVAP_COOLING_ONSET]

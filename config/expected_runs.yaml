@@ -1,0 +1,83 @@
+tz: America/New_York
+lookback_days: 3              # how far back the check looks each time
+start_date: "2026-12-10"      # nothing before this is judged (records before it used older layouts)
+runs:
+  smoke:                      # routine bluebird-smoke, starts daily 11:07 ET (ops/run-steps/smoke.md); a day with
+                              # nothing due leaves a "skipped" record (config/smoke.yaml)
+    kind: daily
+    local_time: "11:07"
+    due_minutes: 90
+    ref: origin/main
+    pattern: "ops/smoke/d{date:%Y%m%d}T*.json"
+  morning:
+    kind: daily               # the task at ops/run-steps/dispatch-morning.md (level 4.5), then the screen run below
+    local_time: "07:12"
+    due_minutes: 120
+    until_date: "2026-12-12"
+    ref: origin/claude/heartbeat
+    pattern: "ops/runs/slots/hb-{date:%Y%m%d}.json"
+  watch:                      # level 4.5: the same task running the Standing Watch morning run (bb.morningnext)
+    kind: daily
+    local_time: "07:12"
+    due_minutes: 120
+    from_date: "2026-12-13"
+    ref: origin/main
+    pattern: "watch/runs/m{date:%Y%m%d}T*.json"
+  lookahead:                  # level 4.5: routine bluebird-lookahead, Sundays 7:12 pm ET (slot claim marker)
+    kind: weekly
+    weekday: 6
+    local_time: "19:12"
+    due_minutes: 120
+    from_date: "2026-12-13"
+    ref: origin/main
+    pattern: "ops/runs/slots/dl-{date:%Y%m%d}.json"
+  afternoon:                  # routine dispatch-afternoon, daily 4:22 pm ET (slot claim marker)
+    kind: daily
+    local_time: "16:22"
+    due_minutes: 150
+    ref: origin/main
+    pattern: "ops/runs/slots/da-{date:%Y%m%d}.json"
+  plans:                      # routine bluebird-context (the Registrar), daily 7:05 ET (level 4.3; run step
+    kind: daily               # ops/run-steps/context.md); its run report always exists, even on a failed read
+    local_time: "07:05"
+    due_minutes: 90
+    from_date: "2026-12-13"
+    ref: origin/main
+    pattern: "plans/runs/c{date:%Y%m%d}T*.json"
+  ladder:                     # routine dispatch-ladder, :34 slots (config/ladder.yaml), only on nights
+    kind: ladder              # it runs: dry-run evenings and shift nights the afternoon run recorded
+    due_minutes: 50
+    ref: origin/main
+    pattern: "ops/runs/ladder/{night}/{slot}.json"
+  brief:
+    kind: daily               # the morning's full desk briefing. No case on a day with no US place to brief (no
+    local_time: "06:15"       # US plan in 10 days): a false "missing" then, said in the run's own closing line
+    due_minutes: 90
+    from_date: "2026-12-16"
+    ref: origin/main
+    pattern: "cases/morning-{date:%Y%m%d}/question.json"
+  watchdog:
+    kind: daily               # first run of each local day always leaves a record, even when all is well
+    local_time: "00:27"
+    due_minutes: 90
+    from_date: "2026-12-14"
+    ref: origin/main
+    pattern: "ops/runs/watchdog/w{date:%Y%m%d}T*.json"
+  wn3_fetch:                  # routine wn3-fetch, hourly :05; one wn3-cache folder per main cycle
+    kind: cycles
+    hours_utc: [0, 6, 12, 18]
+    due_after_init_h: 10      # arrival ~7 h 45 min after init, fetched at the next :05, plus slack
+    max_age_h: 46             # wn3-cache prunes runs older than 48 h (config/wn3.yaml cache.keep_h); the
+    ref: origin/wn3-cache
+    pattern: "{init:%Y%m%dT%HZ}/*"
+# W2 flaw finders (bb.triage flaws): what counts as a flaw in a record that does exist.
+flaws:
+  slow_minutes: {smoke: 25, afternoon: 15, ladder: 10}   # run start (run id) to its last record
+  late_claim_minutes: 30        # a slot claimed this long after its scheduled time
+  push_unconfirmed_minutes: 30  # an alert still "sending" this long after it began
+  odd_jump_pts: 25              # tonight's shown odds moved this much between two ladder refreshes
+  context_after_h: 24           # a reading still missing KRDU or RTMA this long after it was logged
+  wn3_18z_from: "21:34"         # ladder refreshes from this slot should name a WeatherNext run
+  now_refresh:
+    from_utc: "2026-12-15T15:27:00Z"   # first live refresh w20261215T152732Z; null = not judged
+    gap_h: 8                    # NBM core changes the numbers most hours; WeatherNext at least every 6 h

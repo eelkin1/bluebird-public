@@ -1,0 +1,107 @@
+# K-ville backtest and calibration (level 2.3; Product Document section 19 and 28, addendum 6 "2.3").
+# Nights are named by the local date they begin on (night = 18:00 to 07:00, config/climo.yaml).
+nights:
+  first_winter: 2021        # RTMA's AWS archive starts 2021 (level 2.2)
+  last_winter: 2026
+  first_mmdd: "01-08"
+  last_mmdd: "02-18"
+# The physical event E_phys (addendum 3.1): the app reading at or below the threshold at any
+# time from 18:00 to each checkpoint. "s" is the shift start by the weekday the night begins on
+# (config/kville.yaml grace.shift_start); 02:00 and 06:00 are fixed checkpoints.
+checkpoints: {s: shift_start, by_2am: "02:00", by_6am: "06:00"}
+window_start: "18:00"
+# Truth. The app = KRDU + offset; the baseline offset is zero (config/climo.yaml
+# proxy.baseline_offset), so the primary label crosses on KRDU's own reports. The label is the
+# threshold mixture: w32 x [crossed H32] + (1 - w32) x [crossed H31] (addendum 3.2), w32 from
+# config/kville.yaml. RTMA at the arbiter point is a second label for sensitivity only.
+truth:
+  primary: krdu
+  secondary: rtma_zip27708
+out_dir: data/backtest
+nbm:
+  issuances: ["16:22", "21:34"]
+  points: [krdu, zip27708]         # KRDU is the truth's station; 27708 the arbiter's point
+  core_hours_local: [18, 6]        # valid local hours, inclusive, after the cycle time
+  qmd_every_h: 6
+  qmd_window: "12-30 hour min fcst"   # the 12Z cycle's overnight window (00Z-18Z); see qmd_window_for
+  qmd_prob_k: 273                  # the qmd's nearest probability threshold to the grace line
+  qmd_prob_k_v5: 273.15            # NBM v5's label for the same threshold; moved to 273 K along the percentile CDF (JC-22)
+  fallback_runs: 2                 # if a run is missing on AWS, try up to 2 earlier runs
+  workers: 16
+  out_dir: data/backtest/nbm
+# Issuance-time global ensemble members (level 2.3 segment 4): GEFS and ECMWF ENS at KRDU (the
+# truth's station), at their native 3-hour step, the same files and cycle rule as `bb ens` live.
+# Night window 18:00-06:00 local; period minima count only when the whole window is inside.
+ens:
+  # 16:22 only: a night's GEFS pull is ~160 MB per issuance. At 21:34 the backtest reuses the
+  # 16:22 members (a run that existed then, just older); live 21:34 may use a newer run.
+  issuances: ["16:22"]
+  point: krdu
+  sources: [gefs, ecmwf]   # ECMWF: WeatherBench 2 (2021-24) + AWS (2025-26), JC-2; see `ecmwf` below
+  window_local: [18, 6]
+  fallback_runs: 1
+  nights_in_parallel: 4
+  out_dir: data/backtest/ens
+ecmwf:
+  wb2_url: https://storage.googleapis.com/weatherbench2/datasets/ifs_ens/2016-2024-1440x721.zarr
+  wb2_var: 2m_temperature
+  wb2_epoch: "2016-01-01T00:00:00Z"
+  wb2_init_every_h: 12
+  wb2_lead_step_h: 6
+  wb2_winters: [2021, 2022, 2023, 2024]
+  aws_winters: [2025, 2026]
+  xcheck_nights: {first: "2024-02-01", last: "2024-02-18"}
+  xcheck_out: data/backtest/ecmwf_xcheck.json
+  valid_every_h: 6
+  fallback_runs: 2
+# Calibration fit (level 2.3 segment 7; ops/prereg/2.3-calibration.md sections 3-5).
+fit:
+  logit_clip: [0.01, 0.99]
+  prior_sd: {intercept: 1.5, slope: 1.0}
+  max_iter: 50
+  tol: 1.0e-9
+  obs_until_local: "21:34"      # x_obs: KRDU lowest report from 18:00 to the 21:34 issuance
+  out_dir: data/backtest/fit
+  shipped: S
+  fallback: [B, A]
+  # Nights 2-7 (JC-90 verdict, amendment A1): the pooled lead model plus x_wn3 from the issuance
+  # day's 0.1 deg grid temperature; a run without it uses the plain pooled model (B).
+  lead_shipped: C
+  lead_fallback: B
+# Scoring (level 2.3 segment 8; ops/prereg/2.3-calibration.md sections 6-8, addendum R7/R13).
+score:
+  cal_large_max: 0.12           # |mean forecast - mean label| on the gate cell
+  target_bss: 0.10              # reported; the bar is the interval excluding 0
+  n_boot: 2000                  # week-block bootstrap (blocks = 7-night weeks within a winter)
+  seed: 23
+  level: 0.90
+  gh_points: 5                  # Gauss-Hermite nodes for the offset spread (climo proxy.baseline_offset)
+  r7_offsets_f: [-2.3, -1.1, 1.5]
+  r8_offsets_f: [-2.4, -3.1, -4.6]  # R8 cross-check (ecall.json, rounded): without storm/ice, as registered, its 90% low end. Review F1; the card checks they match.
+  tib_lines_f: [28, 29, 30, 31, 32, 33, 34, 35, 36]
+  ecmwf_min_winters: 4          # JC-2: B has the lower Brier in at least 4 of 6 winters
+  out_dir: data/backtest/score
+# Nights 2-7 inputs (level 2.3 segment 9; ops/prereg/2.3-calibration.md section 11).
+lead:
+  leads: [2, 7]                 # lead 1 is tonight (night 1, scored above)
+  issuance: "16:22"
+  point: krdu
+  core_hours_utc: [0, 3, 6]     # NBM core native 3-hourly instants of the night (past 48 h)
+  gefs_tmin_utc: [0, 6]         # the 6-hour GEFS TMIN window 00-06Z
+  out_dir: data/backtest/lead
+  trend_prior_sd: 0.5           # lead-trend terms b_k1, standardised scale (prereg section 11)
+  fit_dir: data/backtest/lead/fit
+# E_call replay, ranking skill, offset cross-check (level 2.3 segment 11; prereg section 12).
+ecall:
+  labels: data/kville/history/derived/kville_nights_labels_v2.csv
+  extra_nights: {first: "2026-02-19", last: "2026-02-27"}   # labelled nights past the backtest window
+  week_first_mmdd: "01-08"
+  min_week_nights: 3
+  top_k: 2
+  offset_grid_k: [-5.556, 5.556, 0.0278]   # -10 to +10 °F by 0.05 °F; sigma = proxy.baseline_offset sd
+  allowances_k: [0.0, 0.556, 1.111]        # anticipation allowance 0, 1, 2 °F
+  lr_drop_90: 1.353
+  # JC-14 condition 1: re-run R8 without graces given for something other than temperature.
+  offset_review_drop: ["2026-01-23", "2026-02-04"]   # storm
+  non_temperature_patterns: ["storm", "tents? down", "\\bsnow\\b", "above the line", "\\bgame\\b"]
+  out_dir: data/backtest/ecall

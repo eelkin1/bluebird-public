@@ -1,0 +1,26 @@
+{
+ "@context": {
+  "@version": "1.1",
+  "@vocab": "https://api.weather.gov/ontology#"
+ },
+ "@graph": [
+  {
+   "@id": "https://api.weather.gov/products/ea6bbe97-9563-495a-8ea5-6bd10cd85ed6",
+   "id": "ea6bbe97-9563-495a-8ea5-6bd10cd85ed6",
+   "wmoCollectiveId": "FXUS62",
+   "issuingOffice": "KRAH",
+   "issuanceTime": "2026-12-07T11:59:00+00:00",
+   "productCode": "AFD",
+   "productName": "Area Forecast Discussion"
+  },
+  {
+   "@id": "https://api.weather.gov/products/f69ebbe9-f44b-4a03-8bc9-b084f9a34ace",
+   "id": "f69ebbe9-f44b-4a03-8bc9-b084f9a34ace",
+   "wmoCollectiveId": "FXUS62",
+   "issuingOffice": "KRAH",
+   "issuanceTime": "2026-12-07T08:25:00+00:00",
+   "productCode": "AFD",
+   "productName": "Area Forecast Discussion"
+  }
+ ]
+}

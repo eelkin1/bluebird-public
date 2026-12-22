@@ -1,0 +1,38 @@
+{
+ "skill": "00a7b874.ba390039",
+ "harness": "1.1",
+ "name": "Bluebird",
+ "prompt": "The Claude app's Home Screen widget for my weather desk: my current answer, hourly, with a strip of the next 2 hours.",
+ "look": {
+  "level": 3,
+  "style": "Plain answer",
+  "idea": "The one weather question that matters now, answered",
+  "hero": "The chance, under where it is",
+  "archetype": "number",
+  "palette": "white card, ink, one blue; dark twin",
+  "type": "default"
+ },
+ "hosts": [],
+ "location": false,
+ "settings": [],
+ "connector": null,
+ "feed": true,
+ "updates": [
+  {
+   "kind": "routine",
+   "origin": "asked",
+   "words": "hourly",
+   "cron": "CRON_TZ=America/New_York 27 * * * *",
+   "when": "every hour",
+   "reads": [],
+   "most": {
+    "items": 4
+   }
+  },
+  {
+   "kind": "clock",
+   "origin": "inferred",
+   "every": 15
+  }
+ ]
+}

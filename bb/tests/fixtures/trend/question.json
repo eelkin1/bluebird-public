@@ -1,0 +1,40 @@
+{
+ "asked_utc": "2026-12-07T18:41:05Z",
+ "case": "rdu-freeze-20261207-2",
+ "events": [
+  {
+   "id": "E1",
+   "place": {
+    "kind": "station",
+    "lat": 35.8776,
+    "lon": -78.7875,
+    "name": "Raleigh-Durham airport (KRDU)",
+    "station": "KRDU"
+   },
+   "statistic": "min",
+   "threshold": {
+    "op": "<",
+    "units": "K",
+    "value": 273.15
+   },
+   "variable": "air_temperature",
+   "verifying_source": "KRDU ASOS observations (IEM), minimum over the window",
+   "window": {
+    "end_utc": "2026-12-08T18:00:00Z",
+    "start_utc": "2026-12-08T00:00:00Z",
+    "tz": "America/New_York"
+   },
+   "wording": "KRDU's lowest temperature tonight (7 pm Mon to 1 pm Tue ET) is below freezing (31\u00b0F or lower)."
+  }
+ ],
+ "plan_id": null,
+ "playbook": "overnight_low",
+ "question": "Will it drop below freezing at RDU tonight?",
+ "schema": "question.v1",
+ "seat_questions": {
+  "local-analyst": "Does KRDU's local setting (radiational cooling site, cold-air drainage, any wedge or cloud behaviour typical of the RAH area) favour a low colder or warmer than model guidance tonight?",
+  "mesoscale-analyst": "Tonight at KRDU, will clouds, wind and boundary-layer mixing allow radiational cooling to take the temperature below freezing, and around what time would the low occur?",
+  "observations-analyst": "What do this afternoon's KRDU and upstream observations (temperature, dewpoint, cloud, wind) say about how far the temperature can fall tonight compared with the guidance?"
+ },
+ "tier": "full"
+}

@@ -1,0 +1,55 @@
+out_dir: watch/models          # watch/models/<model>/<YYYYMMDD>.jsonl, one line per new run (union-merge)
+time_budget_s: 300             # the whole check; a model not reached in time waits for the next hour
+summary_days: 7                # local days summarised (each model stops at its own reach)
+# Events counted per day (SI): the same thresholds the 7 am briefing frames with (config/morningbrief.yaml).
+thresholds: {rain_m: 0.000254, snow_m: 0.0254, gust_ms: 20.1168}
+models:
+  hrrr:
+    cycles: all
+    expect_h: 2.0
+    via: open_meteo
+    om_model: ncep_hrrr_conus
+    meta_url: https://api.open-meteo.com/data/ncep_hrrr_conus/static/meta.json
+    url: https://api.open-meteo.com/v1/forecast
+    native: [[1, 48]]          # [step_h, to_h]: hourly to 48 h (18 h on off-synoptic runs; Open-Meteo stops there)
+  gfs:
+    cycles: ["00", "06", "12", "18"]
+    expect_h: 6.5
+    via: open_meteo
+    om_model: gfs_global
+    meta_url: https://api.open-meteo.com/data/ncep_gfs025/static/meta.json
+    url: https://api.open-meteo.com/v1/forecast
+    native: [[1, 120]]         # hourly to 120 h (3-hourly after that: not summarised)
+  ecmwf:
+    cycles: ["00", "06", "12", "18"]
+    expect_h: 9.0
+    via: open_meteo_ens
+    om_model: ecmwf_ifs025
+    meta_url: https://ensemble-api.open-meteo.com/data/ecmwf_ifs025/static/meta.json
+    url: https://ensemble-api.open-meteo.com/v1/ensemble
+    native: [[3, 144]]         # 3-hourly to 144 h (6-hourly after: not summarised)
+  geps:
+    cycles: ["00", "12"]
+    expect_h: 7.5
+    via: open_meteo_ens
+    om_model: gem_global_ensemble
+    meta_url: https://ensemble-api.open-meteo.com/data/cmc_gem_geps/static/meta.json
+    url: https://ensemble-api.open-meteo.com/v1/ensemble
+    native: [[3, 192]]
+  rrfs:
+    cycles: ["00", "06", "12", "18"]
+    expect_h: 5.5
+    via: bufkit                # IEM BUFKIT station files (bb.sounding): stations only, hourly to 84 h
+    model: rrfs
+  rtma:
+    cycles: all
+    expect_h: 1.5
+    via: analysis              # bb.analysis: the newest analysis hour at each place
+    kind: rtma
+    back_h: 4
+  urma:
+    cycles: all
+    expect_h: 8.0
+    via: analysis
+    kind: urma
+    back_h: 10

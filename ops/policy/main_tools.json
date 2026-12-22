@@ -1,0 +1,15 @@
+{
+  "_about": "Run role only (BLUEBIRD_ROLE=run or unset): the tools the main session may call. Everything else is denied by ops/hooks/seat_policy.py. Protected path: a run cannot write it.",
+  "version": 1,
+  "allowed": [
+    "Bash", "Read", "Write", "Edit", "Glob", "Grep",
+    "Agent", "Task",
+    "WebFetch", "WebSearch",
+    "ToolSearch", "Skill",
+    "TaskCreate", "TaskGet", "TaskList", "TaskUpdate", "TaskStop", "TodoWrite",
+    "SendMessage", "PushNotification", "ReadNotifications",
+    "ExitPlanMode", "AskUserQuestion",
+    "ArtifactData", "Artifact",
+    "mcp__claude-code-remote__fire_trigger"
+  ]
+}

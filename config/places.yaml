@@ -1,0 +1,49 @@
+places:
+  kville:
+    name: K-ville (Duke Chapel)
+    lat: 36.0019
+    lon: -78.9403
+    tz: America/New_York
+  krdu:
+    name: Raleigh-Durham airport (KRDU)
+    lat: 35.8776
+    lon: -78.7875
+    tz: America/New_York
+    asos: RDU            # IEM ASOS station id
+    acis: RDU            # ACIS id (official daily snow, precipitation, minimum)
+    wfo: RAH
+    routine_minute: 51   # KRDU's routine hourly METAR; other minutes are specials
+  zip27708:
+    name: ZIP 27708 (TWC arbiter point; Duke Chapel for now)
+    lat: 36.0019
+    lon: -78.9403
+    tz: America/New_York
+  kville_gps:
+    name: K-ville tents (Cameron Indoor Stadium, approximate)
+    lat: 35.9977
+    lon: -78.9423
+    tz: America/New_York
+  kbos:
+    name: Boston Logan (KBOS)
+    lat: 42.3606
+    lon: -71.0097
+    tz: America/New_York
+    asos: BOS
+    acis: BOS
+    wfo: BOX
+  khya:
+    name: Hyannis, Cape Cod (KHYA)
+    lat: 41.6719
+    lon: -70.2697
+    tz: America/New_York
+    asos: HYA
+    acis: HYA
+    wfo: BOX
+  kewr:
+    name: Newark (KEWR)
+    lat: 40.6828
+    lon: -74.1693
+    tz: America/New_York
+    asos: EWR
+    acis: EWR
+    wfo: OKX

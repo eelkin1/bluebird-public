@@ -1,0 +1,19 @@
+tz: America/New_York
+refresh_local: ["19:34", "20:34", "21:34", "22:34", "23:34"]   # 21:34 is the desk slot (9:45 pm check)
+# One more refresh about 40 minutes before the shift start S (addendum 3.5), on the next local date.
+pre_shift_local: {sun_thu: "00:34", fri_sat: "01:34"}
+# A run belongs to the slot whose start is within early_minutes before or late_minutes after it.
+early_minutes: 10
+late_minutes: 40
+flip:
+  thresholds_pct: [30, 70]
+  min_change_pts: 10
+  hysteresis_pts: 5         # once a line is crossed, crossing back needs 5 points past it
+  soon_minutes: 60          # also push when a crossing is estimated within this many minutes
+# "If nothing has been announced yet": F(t) is the pooled announcement CDF in
+# data/backtest/ecall/grace_extras.json (announcement_cdf.table, hours after noon of the night).
+announce_cdf: data/backtest/ecall/grace_extras.json
+rehearsal:
+  from: "2026-12-14"
+  until: "2027-01-09"
+  push_label: "Dry run."

@@ -1,0 +1,8 @@
+# The morning skill questions (step 3 C3, 3.3(b); JC-S3-21; bb/skillq.py). Each morning briefing's analysts give one
+# number on the few Weather Service periods where the models and the Weather Service disagree, scored later.
+enabled: true
+min_points: 15
+horizon_h: 48           # periods starting within two days
+max_places: 4           # the home places first, then live plan places (bb.officiallog.daily_places)
+max_questions: 3        # "one short number per forecaster per morning", a few questions at most
+seats: [ensemble-analyst, local-analyst, mesoscale-analyst, observations-analyst]

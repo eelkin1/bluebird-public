@@ -1,0 +1,52 @@
+{
+ "_about": "Context role only (BLUEBIRD_ROLE=context, the bluebird-context environment; level 4.3 segment 4; Product Document sections 21 and 24). The 7:05 am Registrar may call exactly these tools; every other tool, every other connector and every write tool is denied by ops/hooks/seat_policy.py check_context. Write only the listed files; Bash only commands that fully match one pattern (parts joined by && only). Protected path: a run cannot write it. Cloud task sessions name the Google connectors with hyphens (mcp__Google-Calendar__..., mcp__Google-Sheets__...; first live run c20261211T234141Z), so both spellings are listed. Level 4.3 review F1: ArtifactData only lists the app or writes the exact batch file code wrote (out/context/cards_<run>.json), plan cards only (doc ids now~plans~...). 4.3 review F4: `bb.context eval` drives the Registrar eval (evals/registrar, fixture text only). refused_known: read tools the desk keeps (settings leave them open) that this run never needs; the hook refuses them like any unlisted tool, and the post-run check counts them as known (fix thread t20261212T124720Z, Owner 12 Dec 2026).",
+ "version": 2,
+ "allowed": [
+  "Read",
+  "Write",
+  "Bash",
+  "ToolSearch",
+  "ArtifactData",
+  "mcp__Google_Calendar__list_calendars",
+  "mcp__Google_Calendar__list_events",
+  "mcp__Google_Calendar__get_event",
+  "mcp__Google_Calendar__search_events",
+  "mcp__Gmail__search_threads",
+  "mcp__Gmail__get_message",
+  "mcp__Gmail__get_thread",
+  "mcp__Gmail__list_labels",
+  "mcp__Google_Sheets__get_spreadsheet",
+  "mcp__Google_Sheets__get_values",
+  "mcp__Google-Calendar__list_calendars",
+  "mcp__Google-Calendar__list_events",
+  "mcp__Google-Calendar__get_event",
+  "mcp__Google-Calendar__search_events",
+  "mcp__Google-Sheets__get_spreadsheet",
+  "mcp__Google-Sheets__get_values"
+ ],
+ "refused_known": [
+  "mcp__Google_Calendar__suggest_time",
+  "mcp__Google-Calendar__suggest_time"
+ ],
+ "write_paths": [
+  "out/context/staging.json",
+  "out/versions.json"
+ ],
+ "bash": [
+  "date -u \\+c%Y%m%dT%H%M%SZ",
+  "git fetch origin main",
+  "git checkout -B ctx-run origin/main",
+  "git log -1 --format=%h",
+  "uv run --frozen python -m bb\\.context next --run c\\d{8}T\\d{6}Z( --staged (written|failed)| --cards (written|failed))?",
+  "uv run --frozen python -m bb\\.cards pin --versions out/versions\\.json --batch out/context/cards_c\\d{8}T\\d{6}Z\\.json",
+  "uv run --frozen python -m bb\\.context eval --run c\\d{8}T\\d{6}Z( --staged (written|failed))?"
+ ],
+ "artifact": {
+  "actions": [
+   "list",
+   "batch"
+  ],
+  "doc_prefix": "now~plans~",
+  "batch_dir": "out/context"
+ }
+}

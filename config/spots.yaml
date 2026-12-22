@@ -1,0 +1,11 @@
+log_file: plans/places.jsonl   # a change log: watch, stop, undo
+near_km: 8                     # the same name or a point this close is the same place
+snow_station:                  # the place's snow is checked at the nearest ACIS station that has been reporting
+  acis_url: https://data.rcc-acis.org/MultiStnData
+  days: 14                     # looked at, ending yesterday
+  min_reports: 10              # days of those with a snowfall value
+  # What a report that names no hour means: volunteers (CoCoRaHS, COOP) read in the morning.
+  default_hour: 7
+push:
+  always: [snow, snow_major, ice, ice_hi]
+  extra: {wind: wind, cold: cold, rain: heavy rain, severe: severe storms, heat: heat, tropical: tropical storms}

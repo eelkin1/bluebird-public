@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bluebird/memo.v1.json",
+  "title": "Bluebird seat memo, version 1",
+  "description": "The memo contract (Agent Manual, Overview tab; Product Document section 6). One memo per seat per round, JSON in the seat's final message. Checked by bb.memo, which reads this file (a JSON Schema subset) and then applies the cross-field rules listed in its docstring. Seat-specific additions from each seat's 'What you hand back' go under seat_extra until level 3.4 gives them their own schemas.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["seat", "case", "round", "issued_utc", "bottom_line", "events", "moves", "evidence",
+               "ratings", "what_would_change", "lessons", "gaps"],
+  "properties": {
+    "schema": {"const": "memo.v1"},
+    "seat": {"$ref": "#/$defs/seat"},
+    "case": {"$ref": "#/$defs/case_id"},
+    "round": {"enum": [1, 2]},
+    "issued_utc": {"$ref": "#/$defs/utc"},
+    "bottom_line": {"type": "string", "minLength": 1, "maxLength": 600},
+    "events": {"type": "array", "minItems": 1, "maxItems": 4, "items": {"$ref": "#/$defs/event_view"}},
+    "moves": {"type": "array", "maxItems": 3, "items": {"$ref": "#/$defs/move"}},
+    "evidence": {"type": "array", "maxItems": 8, "items": {"$ref": "#/$defs/evidence"}},
+    "ratings": {"type": "array", "items": {"$ref": "#/$defs/rating"}},
+    "revision": {"type": "string", "minLength": 1, "maxLength": 600},
+    "what_would_change": {"type": "array", "maxItems": 3, "items": {"$ref": "#/$defs/signpost"}},
+    "lessons": {"type": "array", "maxItems": 3, "items": {"$ref": "#/$defs/lesson"}},
+    "gaps": {"type": "array", "maxItems": 10, "items": {"type": "string", "minLength": 1, "maxLength": 300}},
+    "seat_extra": {"type": "object"},
+    "drop_sources": {"type": "array", "maxItems": 3, "items": {"type": "object", "additionalProperties": false,
+      "required": ["source"], "properties": {"source": {"enum": ["noaa", "ecmwf", "canada", "nbm", "wpc"]},
+      "event": {"type": "string", "maxLength": 8}, "why": {"type": "string", "maxLength": 300}}}},
+    "skill": {"type": "array", "maxItems": 5, "items": {"type": "object", "additionalProperties": false,
+      "required": ["q", "p"], "properties": {"q": {"type": "string", "maxLength": 4},
+      "p": {"type": "number", "minimum": 0, "maximum": 1}}}}
+  },
+  "$defs": {
+    "seat": {"type": "string", "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$", "maxLength": 40},
+    "case_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+    "utc": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2})?Z$"},
+    "event_id": {"type": "string", "pattern": "^E[1-9]$"},
+    "eid": {"type": "string", "pattern": "^ev[1-9]$"},
+    "ref": {"type": "string", "pattern": "^([a-z][a-z0-9]*-)?[A-Za-z0-9]+(\\.[A-Za-z0-9_]+)*$", "maxLength": 80},
+    "event_view": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "basis_refs"],
+      "properties": {
+        "id": {"$ref": "#/$defs/event_id"},
+        "basis_refs": {"type": "array", "maxItems": 8, "items": {"$ref": "#/$defs/ref"}},
+        "no_basis": {"type": "boolean"},
+        "judgment": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["p", "label"],
+          "properties": {
+            "p": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1},
+            "label": {"const": "[judgment]"}
+          }
+        }
+      }
+    },
+    "move": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["event", "mechanism_code", "form", "target", "magnitude", "range", "evidence"],
+      "properties": {
+        "event": {"$ref": "#/$defs/event_id"},
+        "mechanism_code": {"type": "string", "pattern": "^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$", "maxLength": 48},
+        "form": {"enum": ["degF_shift", "hours_shift", "scenario_reweight", "spread_change"]},
+        "target": {"type": "string", "minLength": 1, "maxLength": 120},
+        "magnitude": {"type": "number"},
+        "range": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number"}},
+        "evidence": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"$ref": "#/$defs/eid"}}
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["eid", "kind", "ref", "diag", "text"],
+      "properties": {
+        "eid": {"$ref": "#/$defs/eid"},
+        "kind": {"enum": ["observed", "model", "judgment"]},
+        "ref": {"type": ["string", "null"], "pattern": "^([a-z][a-z0-9]*-)?[A-Za-z0-9]+(\\.[A-Za-z0-9_]+)*$", "maxLength": 80},
+        "diag": {"type": "boolean"},
+        "text": {"type": "string", "minLength": 1, "maxLength": 400}
+      }
+    },
+    "rating": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["eid", "scenario", "rating"],
+      "properties": {
+        "eid": {"$ref": "#/$defs/eid"},
+        "scenario": {"type": "string", "pattern": "^S([1-9]|-other)$"},
+        "rating": {"enum": ["consistent", "inconsistent", "neutral"]}
+      }
+    },
+    "signpost": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text", "due_utc"],
+      "properties": {
+        "text": {"type": "string", "minLength": 1, "maxLength": 300},
+        "due_utc": {"$ref": "#/$defs/utc"}
+      }
+    },
+    "lesson": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["setup", "effect"],
+      "properties": {
+        "setup": {"type": "string", "minLength": 1, "maxLength": 300},
+        "effect": {"type": "string", "minLength": 1, "maxLength": 300}
+      }
+    }
+  }
+}

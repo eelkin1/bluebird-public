@@ -1,0 +1,15 @@
+version: 1
+act_at:            # p*: code recommends acting when the probability reaches it
+  options: [0.10, 0.25, 0.50, 0.75]
+  questions:
+    drive: "Would you move a drive at this chance of snowy or icy roads on the route?"
+    flight: "Would you rebook a flight at this chance of a weather delay of 2 hours or more, or a cancellation?"
+    train: "Would you change a train trip at this chance of a weather disruption?"
+    outdoor_event: "Would you move or skip an outdoor event at this chance of rain or thunder during it?"
+    trip: "Would you change a trip at this chance of a significant storm at the destination?"
+swap_margin:       # K-ville: how much better a night must be (points of odds) to suggest a swap
+  options: [10, 20, 30]
+  question: "Would you swap K-ville nights for a night with this many points better odds of grace?"
+home_by:
+  options: ["00:00", "01:00", "02:00", "03:00"]
+  question: "If grace is called by this time, you go home. Which time?"

@@ -1,0 +1,10 @@
+# Guidance history and bb trend (level 3.4 segment 5; Product Document sections 9 and 24:
+# "The same valid time across recent runs, read from the committed guidance history";
+# "committed compactly per place, event, system and cycle").
+history_dir: ledger/guidance       # ledger/guidance/<yyyy>/<mm>/<dd>/<run>.jsonl (union merge)
+lookback_days: 10                  # bb trend reads this many days of history
+default_runs: 6                    # Ensemble tab: `bb trend --event <id> --runs 6`
+jump_p: 0.15                       # one cycle-to-cycle change this large is flagged a jump
+sawtooth_step_p: 0.05              # steps at least this big that reverse direction ...
+sawtooth_reversals: 2              # ... this many times in the window: "sawtooth" (unstable)
+percentiles: [10, 50, 90]          # of the event statistic over a centre's members

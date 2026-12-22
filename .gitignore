@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+out/
+app/widget/*.svg
+app/widget/index.html
+app/widget/preview.json
+app/widget/start.js
+app/widget/.rounds.json
+app/widget/kept/

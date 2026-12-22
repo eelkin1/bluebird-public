@@ -1,0 +1,4 @@
+# Live side-by-side for shared fetcher changes (step 2 L1, bb/kvsidebyside.py).
+# A branch listed here computes K-ville's numbers in shadow beside main at the end of each 4:22 pm run;
+# it merges after matches on two different days (python -m bb.kvsidebyside status REF). Remove it after merging.
+pending: []

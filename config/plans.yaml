@@ -1,0 +1,113 @@
+# The Plans Registry (level 4.3; Product Document section 21 "Context engine").
+# The Registrar (main session of the bluebird-context task, 7:05 am ET) reads Calendar, Gmail and
+# the shift Sheet with read tools only and writes ONE staging file. `bb plans ingest` validates and
+# minimises everything in it; only the fields below ever reach the repository.
+
+staging_file: out/context/staging.json   # the one file the Registrar may write
+registry_file: plans/registry.jsonl      # one line per plan per run that changed it; the newest line per id wins
+runs_dir: plans/runs                     # plans/runs/<run>.json: what each run read, kept, dropped (no text)
+shifts_dir: plans/shifts
+aliases_file: plans/aliases.jsonl
+chat_pending_dir: out/plans-chat
+suspect_dir: plans/suspect               # plans/suspect/<run>.jsonl: source, sender domain, hash, length (never the text)
+
+types: [flight, train, kville_night, outdoor_event, drive, trip]
+sources: [calendar, gmail, chat]
+
+calendars_read: [primary, Calendar A, Calendar B]
+calendars_trusted: [Calendar A, Calendar B]
+accepted_responses: [accepted, tentative]
+cancel_after_misses: 2    # a calendar-only plan is cancelled after this many complete calendar reads in a row miss it
+base_mismatch_h: 12       # D2: a flight to the next home base landing further than this from its row gets a Now-tab line
+blocked_domain_suffixes: [.test]    # organiser or attendee domain: the event is dropped
+
+us_outline:
+  - [48.40, -124.90]
+  - [48.25, -123.20]
+  - [49.00, -123.30]
+  - [49.00, -95.15]
+  - [49.38, -95.15]
+  - [48.00, -89.60]
+  - [46.60, -84.40]
+  - [45.90, -83.50]
+  - [43.00, -82.40]
+  - [42.45, -82.85]
+  - [42.32, -83.00]
+  - [42.05, -83.15]
+  - [41.70, -82.60]
+  - [42.90, -78.90]
+  - [43.30, -79.06]
+  - [43.60, -78.00]
+  - [44.10, -76.40]
+  - [45.00, -74.70]
+  - [45.00, -71.50]
+  - [45.30, -71.08]
+  - [46.40, -70.00]
+  - [47.46, -69.22]
+  - [47.30, -68.30]
+  - [47.10, -67.80]
+  - [45.60, -67.80]
+  - [44.80, -66.90]
+  - [44.50, -66.50]
+  - [41.00, -69.50]
+  - [40.30, -73.60]
+  - [35.20, -75.00]
+  - [31.00, -80.60]
+  - [27.00, -79.85]
+  - [25.10, -79.95]
+  - [24.40, -80.20]
+  - [24.40, -82.20]
+  - [25.00, -81.60]
+  - [28.50, -83.20]
+  - [29.50, -85.50]
+  - [28.80, -89.30]
+  - [28.80, -94.00]
+  - [25.80, -97.10]
+  - [25.85, -97.70]
+  - [26.40, -99.10]
+  - [27.50, -99.50]
+  - [29.40, -100.90]
+  - [29.00, -103.20]
+  - [29.70, -104.50]
+  - [31.78, -106.40]
+  - [31.75, -106.50]
+  - [31.33, -108.20]
+  - [31.33, -111.07]
+  - [32.49, -114.81]
+  - [32.72, -114.72]
+  - [32.53, -117.12]
+  - [32.50, -117.40]
+  - [34.00, -120.80]
+  - [40.40, -124.70]
+  - [46.20, -124.40]
+us_boxes:
+  alaska: [51.0, 71.5, -180.0, -129.0]
+  hawaii: [18.5, 22.5, -161.0, -154.5]
+  puerto_rico: [17.8, 18.6, -67.5, -65.2]
+latlon_step_deg: 0.05     # a place with no code is stored as a town-level point: rounded to this step (~5 km)
+name_max_chars: 40        # a place name keeps letters, spaces and . , ' ( ) - only; anything else becomes a coordinate label
+
+max_new_per_day: 5        # section 21 Rate; the rest are proposed again tomorrow
+lookahead_days: 60        # plans starting later than this are not stored yet
+flight_max_kmh: 1100
+                          # the wrong zone (code then tries the arrival's zone, else drops it)
+flight_min_kmh: 150       # ...and below this (over 500 km) the same
+max_length_days: 30       # a plan longer than this is not a plan (a term, a semester)
+prune_after_end_days: 7   # section 21: plans and their cards are pruned 7 days after they end
+dedupe:                   # the same plan seen in Calendar and Gmail is one plan
+  start_within_h: 3
+  place_within_m: 25000
+
+# Section 21: more than 14 days out, a climatology note only; real forecasts start inside 10 days.
+horizon_days: {climatology_beyond: 14, forecast_within: 10}
+recheck_days: [14, 7, 3, 1]   # the automatic re-checks before a plan starts (Agent Manual tab 9)
+
+shift_sheet_id: null
+
+context_servers: {calendar: [Google_Calendar, Google-Calendar], gmail: [Gmail], sheet: [Google_Sheets, Google-Sheets]}
+context_servers_ignored: [claude-code-remote]
+
+cards:
+  stale_after_h: 30        # one missed 7:05 am run and the Now-tab plan card shows as stale
+  list_count: 3            # E18: the Now tab lists the next 3 plans
+  display_tz: America/New_York

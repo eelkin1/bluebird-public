@@ -1,0 +1,73 @@
+box:
+  half_cells: 10            # 21 x 21 native HRRR 3 km cells (63 km): the spot's own column in the middle
+# "Wider area" switch: about 300 km around the spot, every 3rd native cell (picked, not averaged; stated on screen)
+wider: {half_cells: 50, stride: 3, max_bytes: 2500000}   # a wet storm can reach 5 MB: then the wider area is left out, and the page says so
+tz_default: America/New_York   # a place with no time zone of its own shows times here, labelled
+hours: 18                   # forecast hours from the newest long cycle (each hour exact; play crossfades)
+top_m: 12200                # about 40,000 ft above sea level; 200 hPa is the highest pressure level baked
+vertical_exaggeration: 5
+# Extra HRRR surface fields at the spot (scene name: [short name, idx level]). The ground's precipitation type is
+# the model's own categorical answer (accuracy rule 5), never the page's.
+spot_sfc:
+  t2m_k: [TMP, "2 m above ground"]
+  td2m_k: [DPT, "2 m above ground"]
+  psfc_pa: [PRES, surface]
+  crain: [CRAIN, surface]
+  csnow: [CSNOW, surface]
+  cicep: [CICEP, surface]
+  cfrzr: [CFRZR, surface]
+  prate: [PRATE, surface]   # kg m-2 s-1 (= mm/s of water)
+# Parts written to the app database (JC-V1-2): collection `scenes`, at most this many bytes each.
+part_bytes: 200000          # text JSON-escaped in a {key, n, text} document stays well under the 256 KiB cap
+# Model flip (JC-V1-1): each model's own sounding (IEM BUFKIT, the files bb.sounding reads) at the nearest station
+# below, if one is within max_station_km. The scene names the station and its distance. Coordinates are the
+# files' own SLAT/SLON. A model shows only at hours it has a sounding for (never interpolated).
+flip_models: [hrrr, rap, rrfs, gfs]
+max_station_km: 80
+stations:
+  - {id: kbos, name: "Boston Logan", lat: 42.36, lon: -71.01}
+  - {id: khya, name: "Hyannis, MA", lat: 41.67, lon: -70.28}
+  - {id: kewr, name: "Newark, NJ", lat: 40.69, lon: -74.17}
+  - {id: krdu, name: "Raleigh-Durham", lat: 35.88, lon: -78.79}
+# Forecaster pins: a seat's evidence that cites a `bb sounding` number is pinned at the height that number is about.
+# Truth checks (accuracy rule 4, bb.columncheck). Only hours already past can be checked; a replay checks them all.
+checks:
+  ceilometer:                 # METAR cloud layers at the flip station (IEM ASOS), within window_min of the hour
+    window_min: 30
+    ceiling_frac_pct: 62.5    # BUFKIT cloud fraction that counts as a ceiling (BKN = 5/8 or more)
+    ceiling_types: [BKN, OVC, VV]
+    top_m: 3660               # 12,000 ft: METARs from automated stations report nothing higher
+    tolerance_m: 300          # pass when within this, or within tolerance_frac of the observed base
+    tolerance_frac: 0.3
+  balloon:                    # IEM RAOB vs the same model run's BUFKIT sounding at the balloon site
+    max_km: 250
+    levels_hpa: [925, 850, 700, 500, 300]
+    rms_k: 2.0
+    freezing_m: 300
+    warm_nose_k: 1.0
+    sites:
+      - {id: KGYX, bufkit: gyx, name: "Gray, ME", lat: 43.89, lon: -70.26}
+      - {id: KALB, bufkit: kalb, name: "Albany, NY", lat: 42.69, lon: -73.83}
+      - {id: KCHH, bufkit: kchh, name: "Chatham, MA", lat: 41.67, lon: -69.97}
+      - {id: KOKX, bufkit: okx, name: "Upton, NY", lat: 40.87, lon: -72.86}
+      - {id: KGSO, bufkit: kgso, name: "Greensboro, NC", lat: 36.10, lon: -79.94}
+      - {id: KMHX, bufkit: kmhx, name: "Newport, NC", lat: 34.78, lon: -76.88}
+      - {id: KIAD, bufkit: kiad, name: "Sterling, VA", lat: 38.98, lon: -77.49}
+  echo_top:                   # MRMS 18 dBZ echo top at the spot vs the top of the scene's computed 18 dBZ echo
+    url: "https://noaa-mrms-pds.s3.amazonaws.com/CONUS/EchoTop_18_00.50/{ymd}/"
+    dbz: 18
+    window_min: 5
+    tolerance_m: 1500
+# Scheduled bakes (bb.columnrun, from the hourly watchdog): places that matter in the next `hours`, rebaked only
+# when a newer long HRRR cycle (every 6 h) is out.
+run:
+  enabled: true
+  hours: 18
+  case_days: 3              # briefing cases asked this recently
+  max_places: 2             # plans first, then briefings; nearest in time first
+  per_run: 1                # one bake (~4-5 min) per hourly run; a second due place waits an hour
+why:
+  intensity_mm_h:            # upper bound of each word; above the last is "heavy"
+    - [0.1, "very light"]      # the line adds "flurries at most" for snow, "drizzle at most" for rain
+    - [1.0, "light"]
+    - [4.0, "moderate"]

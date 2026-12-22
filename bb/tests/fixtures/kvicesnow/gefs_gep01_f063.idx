@@ -1,0 +1,38 @@
+1:0:d=2025012012:VIS:surface:63 hour fcst:ENS=+1
+2:342798:d=2025012012:GUST:surface:63 hour fcst:ENS=+1
+3:885041:d=2025012012:MSLET:mean sea level:63 hour fcst:ENS=+1
+4:1783956:d=2025012012:PRES:surface:63 hour fcst:ENS=+1
+5:2523800:d=2025012012:TSOIL:0-0.1 m below ground:63 hour fcst:ENS=+1
+6:3034596:d=2025012012:SOILW:0-0.1 m below ground:63 hour fcst:ENS=+1
+7:3388990:d=2025012012:WEASD:surface:63 hour fcst:ENS=+1
+8:3661374:d=2025012012:SNOD:surface:63 hour fcst:ENS=+1
+9:3928540:d=2025012012:ICETK:surface:63 hour fcst:ENS=+1
+10:4017287:d=2025012012:TMP:2 m above ground:63 hour fcst:ENS=+1
+11:4768316:d=2025012012:DPT:2 m above ground:63 hour fcst:ENS=+1
+12:5548047:d=2025012012:RH:2 m above ground:63 hour fcst:ENS=+1
+13:6209820:d=2025012012:TMAX:2 m above ground:60-63 hour max fcst:ENS=+1
+14:6944767:d=2025012012:TMIN:2 m above ground:60-63 hour min fcst:ENS=+1
+15:7688432:d=2025012012:UGRD:10 m above ground:63 hour fcst:ENS=+1
+16:8521889:d=2025012012:VGRD:10 m above ground:63 hour fcst:ENS=+1
+17:9339045:d=2025012012:CPOFP:surface:63 hour fcst:ENS=+1
+18:9896326:d=2025012012:APCP:surface:60-63 hour acc fcst:ENS=+1
+19:10109299:d=2025012012:CSNOW:surface:60-63 hour ave fcst:ENS=+1
+20:10139991:d=2025012012:CICEP:surface:60-63 hour ave fcst:ENS=+1
+21:10140261:d=2025012012:CFRZR:surface:60-63 hour ave fcst:ENS=+1
+22:10141087:d=2025012012:CRAIN:surface:60-63 hour ave fcst:ENS=+1
+23:10222392:d=2025012012:LHTFL:surface:60-63 hour ave fcst:ENS=+1
+24:10700199:d=2025012012:SHTFL:surface:60-63 hour ave fcst:ENS=+1
+25:11473660:d=2025012012:CAPE:surface:63 hour fcst:ENS=+1
+26:11902738:d=2025012012:CIN:surface:63 hour fcst:ENS=+1
+27:12388099:d=2025012012:PWAT:entire atmosphere (considered as a single layer):63 hour fcst:ENS=+1
+28:12832526:d=2025012012:TCDC:entire atmosphere:60-63 hour ave fcst:ENS=+1
+29:13366454:d=2025012012:HGT:cloud ceiling:63 hour fcst:ENS=+1
+30:14302083:d=2025012012:DSWRF:surface:60-63 hour ave fcst:ENS=+1
+31:14514096:d=2025012012:DLWRF:surface:60-63 hour ave fcst:ENS=+1
+32:15016882:d=2025012012:USWRF:surface:60-63 hour ave fcst:ENS=+1
+33:15271473:d=2025012012:ULWRF:surface:60-63 hour ave fcst:ENS=+1
+34:15647559:d=2025012012:ULWRF:top of atmosphere:60-63 hour ave fcst:ENS=+1
+35:16103503:d=2025012012:HLCY:3000-0 m above ground:63 hour fcst:ENS=+1
+36:16443710:d=2025012012:CAPE:180-0 mb above ground:63 hour fcst:ENS=+1
+37:16876729:d=2025012012:CIN:180-0 mb above ground:63 hour fcst:ENS=+1
+38:17363721:d=2025012012:PRMSL:mean sea level:63 hour fcst:ENS=+1

@@ -1,0 +1,43 @@
+{
+ "schema": "smoke.v1",
+ "case": "smoke-20261209",
+ "run": "d20261209T212118Z",
+ "pass": true,
+ "problems": [],
+ "seats": [
+  "ensemble-analyst",
+  "local-analyst",
+  "red-team"
+ ],
+ "memos_filed": [
+  "ensemble-analyst",
+  "local-analyst",
+  "red-team"
+ ],
+ "lint_tries": 2,
+ "steps": [
+  "lock: exit 0",
+  "preflight: exit 0",
+  "phase baseline: exit 0",
+  "baseline: exit 0",
+  "staff: exit 0",
+  "briefs: exit 0",
+  "phase r1_open: exit 0",
+  "phase r1_closed: exit 0",
+  "provisional: exit 0",
+  "phase scenarios: exit 0",
+  "phase challenge: exit 0",
+  "challenge: exit 0",
+  "phase r2: exit 0",
+  "accept: exit 0",
+  "assemble: exit 0",
+  "phase assembled: exit 0",
+  "lint: exit 1",
+  "lint: exit 0",
+  "render: exit 0",
+  "card: exit 0",
+  "phase published: exit 0",
+  "unlock: exit 0"
+ ],
+ "finished_utc": "2026-12-09T21:34:19Z"
+}

@@ -1,0 +1,148 @@
+{
+ "features": [
+  {
+   "properties": {
+    "sent": "2026-12-21T15:11:00-09:00",
+    "status": "Actual",
+    "messageType": "Update",
+    "event": "Winter Weather Advisory",
+    "geocode": {
+     "UGC": [
+      "AKZ726"
+     ]
+    },
+    "parameters": {
+     "VTEC": [
+      "/O.CON.PAFC.WW.Y.0083.261222T0600Z-261223T0600Z/"
+     ]
+    }
+   }
+  },
+  {
+   "properties": {
+    "sent": "2026-12-21T03:54:00-09:00",
+    "status": "Actual",
+    "messageType": "Alert",
+    "event": "Winter Weather Advisory",
+    "geocode": {
+     "UGC": [
+      "AKZ726"
+     ]
+    },
+    "parameters": {
+     "VTEC": [
+      "/O.EXA.PAFC.WW.Y.0083.261222T0600Z-261223T0600Z/"
+     ]
+    }
+   }
+  },
+  {
+   "properties": {
+    "sent": "2026-12-17T08:35:00-09:00",
+    "status": "Actual",
+    "messageType": "Cancel",
+    "event": "Winter Weather Advisory",
+    "geocode": {
+     "UGC": [
+      "AKZ726"
+     ]
+    },
+    "parameters": {
+     "VTEC": [
+      "/O.CAN.PAFC.WW.Y.0078.000000T0000Z-261217T2100Z/"
+     ]
+    }
+   }
+  },
+  {
+   "properties": {
+    "sent": "2026-12-17T05:25:00-09:00",
+    "status": "Actual",
+    "messageType": "Update",
+    "event": "Winter Weather Advisory",
+    "geocode": {
+     "UGC": [
+      "AKZ726"
+     ]
+    },
+    "parameters": {
+     "VTEC": [
+      "/O.CON.PAFC.WW.Y.0078.000000T0000Z-261217T2100Z/"
+     ]
+    }
+   }
+  },
+  {
+   "properties": {
+    "sent": "2026-12-16T12:29:00-09:00",
+    "status": "Actual",
+    "messageType": "Update",
+    "event": "Winter Weather Advisory",
+    "geocode": {
+     "UGC": [
+      "AKZ726"
+     ]
+    },
+    "parameters": {
+     "VTEC": [
+      "/O.EXT.PAFC.WW.Y.0078.261216T2200Z-261217T2100Z/"
+     ]
+    }
+   }
+  },
+  {
+   "properties": {
+    "sent": "2026-12-16T05:38:00-09:00",
+    "status": "Actual",
+    "messageType": "Update",
+    "event": "Winter Weather Advisory",
+    "geocode": {
+     "UGC": [
+      "AKZ726"
+     ]
+    },
+    "parameters": {
+     "VTEC": [
+      "/O.CON.PAFC.WW.Y.0078.261217T0600Z-261218T0600Z/"
+     ]
+    }
+   }
+  },
+  {
+   "properties": {
+    "sent": "2026-12-15T23:14:00-09:00",
+    "status": "Actual",
+    "messageType": "Update",
+    "event": "Winter Weather Advisory",
+    "geocode": {
+     "UGC": [
+      "AKZ726"
+     ]
+    },
+    "parameters": {
+     "VTEC": [
+      "/O.CON.PAFC.WW.Y.0078.261217T0600Z-261218T0600Z/"
+     ]
+    }
+   }
+  },
+  {
+   "properties": {
+    "sent": "2026-12-15T14:41:00-09:00",
+    "status": "Actual",
+    "messageType": "Alert",
+    "event": "Winter Weather Advisory",
+    "geocode": {
+     "UGC": [
+      "AKZ726"
+     ]
+    },
+    "parameters": {
+     "VTEC": [
+      "/O.NEW.PAFC.WW.Y.0078.261217T0600Z-261218T0600Z/"
+     ]
+    }
+   }
+  }
+ ]
+}

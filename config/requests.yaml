@@ -1,0 +1,12 @@
+deadline_min:
+  known: 10       # answered from what Bluebird knows: seconds to a minute or two
+  chat: 15        # "Checking fresh numbers": about 3 minutes
+  quick: 20       # quick run: about 3 minutes
+  debate: 25      # quick debate: about 5 minutes
+  full: 90
+  live: 90        # re-check with the team: about 40 minutes
+overdue_push: true   # one push per request that didn't come back (never repeated); false = the watchdog skips it
+overdue_push_mode: "on"      # push table mode (config/alerts.yaml request_overdue): "on" sends, anything else shadows
+overdue_push_day_max: 3      # at most this many lost-request pushes a local day (each request still pushes once)
+overdue_push_max_hours: 12   # a request whose deadline passed longer ago than this is shown on the page, never pushed
+keep_days: 14        # the page shows requests from this many days

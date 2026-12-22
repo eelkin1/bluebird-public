@@ -1,0 +1,111 @@
+krdu_history:
+  station: RDU
+  place: krdu
+  url: https://mesonet.agron.iastate.edu/cgi-bin/request/asos.py
+  fields: [tmpf, dwpf, sknt, drct, gust, p01i, alti, skyc1, skyc2, skyc3, skyl1, wxcodes, snowdepth]
+  first_winter: 1996
+  last_winter: 2026
+  season: {start_mmdd: "12-01", end_mmdd: "04-01"}   # end exclusive, UTC dates
+  dir: data/climo/krdu
+# A night is named by the local date it begins on and runs start_h to end_h next morning.
+night:
+  tz: America/New_York
+  start_h: 18
+  end_h: 7
+  # A night counts only if enough of it was observed: at least min_hours distinct local clock
+  # hours with a temperature, and no gap between temperatures longer than max_gap_h.
+  min_hours: 11
+  max_gap_h: 3
+# IEM answers "Too many requests from your IP address, slow down." (HTTP 200) when pushed.
+# Wait and retry, and pause between requests in a full fetch. A real HTTP 429 stops the run
+# (bb.net); `bb climo fetch` skips winters already stored, so a rerun resumes.
+iem_politeness: {pause_s: 20, busy_wait_s: 30, busy_retries: 4}
+# Night types (Product Document section 13, "Six kinds of night"), from KRDU reports alone.
+# Rules are tried in this order; the first that fits names the night; none fits -> "mixed" (kept as its own row in the tables).
+# SI units: m/s, K, m, Pa. Local hours; "early" = start of night to early_end_h, "late" = after.
+night_types:
+  order: [precip_into_dry_air, cloudy_damp, cold_front, clouds_arriving, post_frontal_decoupling, clear_calm]
+  early_end_h: 22
+  # METARs give the lowest cloud base only. A report whose lowest base is above this height is
+  # thin high cloud that barely slows cooling: its cover counts at high_cloud_weight.
+  high_cloud_base_m: 3600
+  high_cloud_weight: 0.5
+  precip_codes: [RA, DZ, SN, PL, GR, GS, UP, IP, SG]   # present-weather substrings that count as falling
+  precip_into_dry_air:
+    min_dry_hours_before: 2        # no precipitation in the first hours of the night
+    min_dewpoint_depression_k: 4.0 # T - Td at the last report before onset
+  cloudy_damp:
+    min_mean_cover: 0.9            # overcast nearly all night
+    max_ceiling_m: 1000            # median lowest cloud base, or any precipitation reported
+    max_temp_range_k: 4.0
+  cold_front:
+    window_h: 3
+    min_dewpoint_drop_k: 4.0
+    min_altimeter_rise_pa: 100
+    wind_from_deg: [250, 360]      # northwest quadrant after the change
+    min_wind_ms: 3.0
+  clouds_arriving:
+    max_early_cover: 0.3
+    min_late_cover: 0.75
+    min_late_cloudy_hours: 2
+  post_frontal_decoupling:         # windy and mostly clear early; the wind may or may not drop
+    min_early_wind_ms: 4.0
+    max_mean_cover: 0.5
+  clear_calm:
+    max_mean_cover: 0.3
+    max_late_wind_ms: 3.0
+# Base-rate tables (level 2.2). Thresholds are the two grace hypotheses (addendum 3.2):
+# H32 = the reading is 32 or lower (T < 32.5 °F), H31 = 31 or lower (T < 31.5 °F); the weight
+# w32 comes from config/kville.yaml. Checkpoints are local clock times after the night start;
+# 01:00 and 02:30 are the shift starts (Sun-Thu, Fri-Sat), 02:00 the Product Document's "by 2 am".
+base_rates:
+  thresholds_f: {h32: 32.5, h31: 31.5}
+  checkpoints: {midnight: "00:00", s_sun_thu: "01:00", by_2am: "02:00", s_fri_sat: "02:30", dawn: "07:00"}
+  weeks: {first_mmdd: "01-08", count: 6}
+  recent_from_winter: 2011                   # a second column for the last 16 winters
+  two_am_tolerance_min: 30                   # report used as "the 2 am reading"
+  interval: 0.90                             # Wilson score interval on each share
+  out_dir: data/climo/base_rates
+# RTMA 2 m temperature history at the arbiter point and KRDU's grid point (level 2.2,
+# Weather Channel proxy, Product Document section 19 "The arbiter"). Hourly analyses on NOAA's
+# AWS archive (noaa-rtma-pds, from 2021); one 6 MB GRIB message per hour, read by byte range,
+# never cached to disk. Nights start on first_mmdd..last_mmdd; local hours start_h..end_h.
+rtma_history:
+  kind: rtma
+  first_winter: 2021
+  last_winter: 2026
+  first_mmdd: "01-01"
+  last_mmdd: "02-28"
+  start_h: 18
+  end_h: 6               # inclusive: 18:00 ... 06:00 local
+  points: [zip27708, kville_gps, krdu]
+  workers: 8
+  dir: data/climo/rtma
+# The Weather Channel proxy offset (Product Document section 19): RTMA at the arbiter point
+# minus KRDU's own report, per hour, averaged per night, then over nights by night type.
+# KRDU reports at :51; the report nearest the analysis hour within match_min is used.
+proxy:
+  point: zip27708
+  also: [kville_gps, krdu]          # RTMA at the tents, and RTMA's own error at KRDU
+  match_min: 15
+  windows: {learning: ["21:00", "02:00"], night: ["18:00", "06:00"]}   # local, inclusive
+  min_hours_per_night: 4
+  out_dir: data/climo/proxy
+  baseline_offset: {mean_k: 0.0, sd_k: 1.11}
+# NWS daily climate reports (CLI) for KRDU, via IEM: official daily snowfall and snow depth
+# (inches) for the past-season checks. Day = midnight to midnight local standard time.
+krdu_cli:
+  url: https://mesonet.agron.iastate.edu/json/cli.py
+  station: KRDU
+  years: [2025, 2026]
+  months: [1, 2, 3]
+  fields: [valid, high, low, precip, snow, snowdepth]
+# Past-season checks (addendum 5.2 and 5.3) on the 58 labelled nights.
+history_checks:
+  labels: data/kville/history/derived/kville_nights_labels_v2.csv
+  events: ["data/kville/history/raw/2024-25/kville_grace_events.csv", "data/kville/history/raw/2025-26/kville_grace_events.csv"]
+  # Programmed graces counted as EVENT, not WEATHER (addendum 4.2).
+  programmed_posts: ["2020-02-21 00:00"]
+  snow_rule_in: 2.0
+  ice_codes: [FZRA, FZDZ, PL, IP]
+  out_dir: data/climo/history_checks

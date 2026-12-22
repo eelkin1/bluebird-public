@@ -1,0 +1,156 @@
+{
+ "now_utc": "2026-12-07T19:07:00Z",
+ "responses": {
+  "https://noaa-gefs-pds.s3.amazonaws.com/gefs.20261207/18/atmos/pgrb2sp25/gec00.t18z.pgrb2s.0p25.f240": {
+   "error": "HTTPError"
+  },
+  "https://noaa-gefs-pds.s3.amazonaws.com/gefs.20261207/12/atmos/pgrb2sp25/gec00.t12z.pgrb2s.0p25.f240": {
+   "bytes": 32
+  },
+  "https://ecmwf-forecasts.s3.eu-central-1.amazonaws.com/20261207/12z/ifs/0p25/enfo/20261207120000-144h-enfo-ef.grib2": {
+   "error": "HTTPError"
+  },
+  "https://ecmwf-forecasts.s3.eu-central-1.amazonaws.com/20261207/00z/ifs/0p25/enfo/20261207000000-144h-enfo-ef.grib2": {
+   "bytes": 32
+  },
+  "https://ensemble-api.open-meteo.com/data/cmc_gem_geps/static/meta.json": {
+   "text": "{\"chunk_time_length\":144,\"crs_wkt\":\"GEOGCRS[\\\"WGS 84\\\",\\n    DATUM[\\\"World Geodetic System 1984\\\",\\n        ELLIPSOID[\\\"WGS 84\\\",6378137,298.257223563]],\\n    CS[ellipsoidal,2],\\n        AXIS[\\\"latitude\\\",north],\\n        AXIS[\\\"longitude\\\",east],\\n        ANGLEUNIT[\\\"degree\\\",0.0174532925199433]\\n    USAGE[\\n        SCOPE[\\\"grid\\\"],\\n        BBOX[-90.0,-180.0,90.0,179.5]]]\",\"data_end_time\":1798038000,\"last_run_availability_time\":1796668205,\"last_run_initialisation_time\":1796644800,\"last_run_modification_time\":1796668205,\"temporal_resolution_seconds\":10800,\"update_interval_seconds\":43200}"
+  },
+  "https://noaa-nbm-grib2-pds.s3.amazonaws.com/blend.20261207/18/qmd/blend.t18z.qmd.f036.co.grib2": {
+   "error": "HTTPError"
+  },
+  "https://noaa-nbm-grib2-pds.s3.amazonaws.com/blend.20261207/12/qmd/blend.t12z.qmd.f036.co.grib2": {
+   "error": "HTTPError"
+  },
+  "https://noaa-nbm-grib2-pds.s3.amazonaws.com/blend.20261207/06/qmd/blend.t06z.qmd.f036.co.grib2": {
+   "bytes": 32
+  },
+  "https://noaa-nbm-grib2-pds.s3.amazonaws.com/blend.20261207/18/core/blend.t18z.core.f036.co.grib2": {
+   "bytes": 32
+  },
+  "https://noaa-hrrr-bdp-pds.s3.amazonaws.com/hrrr.20261207/conus/hrrr.t19z.wrfsfcf18.grib2": {
+   "error": "HTTPError"
+  },
+  "https://noaa-hrrr-bdp-pds.s3.amazonaws.com/hrrr.20261207/conus/hrrr.t18z.wrfsfcf18.grib2": {
+   "error": "HTTPError"
+  },
+  "https://noaa-hrrr-bdp-pds.s3.amazonaws.com/hrrr.20261207/conus/hrrr.t17z.wrfsfcf18.grib2": {
+   "bytes": 32
+  },
+  "https://noaa-rrfs-ops-pds.s3.amazonaws.com/rrfs.20261207/18/rrfs.t18z.2dfld.3km.f084.conus.grib2": {
+   "error": "HTTPError"
+  },
+  "https://noaa-rrfs-ops-pds.s3.amazonaws.com/rrfs.20261207/12/rrfs.t12z.2dfld.3km.f084.conus.grib2": {
+   "bytes": 32
+  },
+  "https://noaa-gfs-bdp-pds.s3.amazonaws.com/gfs.20261207/18/atmos/gfs.t18z.pgrb2.0p25.f120": {
+   "error": "HTTPError"
+  },
+  "https://noaa-gfs-bdp-pds.s3.amazonaws.com/gfs.20261207/12/atmos/gfs.t12z.pgrb2.0p25.f120": {
+   "bytes": 32
+  },
+  "https://noaa-rtma-pds.s3.amazonaws.com/rtma2p5.20261207/rtma2p5.t19z.2dvaranl_ndfd.grb2_wexp": {
+   "error": "HTTPError"
+  },
+  "https://noaa-rtma-pds.s3.amazonaws.com/rtma2p5.20261207/rtma2p5.t18z.2dvaranl_ndfd.grb2_wexp": {
+   "bytes": 32
+  },
+  "https://noaa-urma-pds.s3.amazonaws.com/urma2p5.20261207/urma2p5.t19z.2dvaranl_ndfd.grb2_wexp": {
+   "error": "HTTPError"
+  },
+  "https://noaa-urma-pds.s3.amazonaws.com/urma2p5.20261207/urma2p5.t18z.2dvaranl_ndfd.grb2_wexp": {
+   "error": "HTTPError"
+  },
+  "https://noaa-urma-pds.s3.amazonaws.com/urma2p5.20261207/urma2p5.t17z.2dvaranl_ndfd.grb2_wexp": {
+   "error": "HTTPError"
+  },
+  "https://noaa-urma-pds.s3.amazonaws.com/urma2p5.20261207/urma2p5.t16z.2dvaranl_ndfd.grb2_wexp": {
+   "error": "HTTPError"
+  },
+  "https://noaa-urma-pds.s3.amazonaws.com/urma2p5.20261207/urma2p5.t15z.2dvaranl_ndfd.grb2_wexp": {
+   "error": "HTTPError"
+  },
+  "https://noaa-urma-pds.s3.amazonaws.com/urma2p5.20261207/urma2p5.t14z.2dvaranl_ndfd.grb2_wexp": {
+   "error": "HTTPError"
+  },
+  "https://noaa-urma-pds.s3.amazonaws.com/urma2p5.20261207/urma2p5.t13z.2dvaranl_ndfd.grb2_wexp": {
+   "error": "HTTPError"
+  },
+  "https://noaa-urma-pds.s3.amazonaws.com/urma2p5.20261207/urma2p5.t12z.2dvaranl_ndfd.grb2_wexp": {
+   "bytes": 32
+  }
+ },
+ "rows": [
+  {
+   "model": "gefs",
+   "expected_utc": "2026-12-07T12:00:00Z",
+   "present_utc": "2026-12-07T12:00:00Z",
+   "age_h": 7.1,
+   "status": "ok"
+  },
+  {
+   "model": "ecmwf",
+   "expected_utc": "2026-12-07T00:00:00Z",
+   "present_utc": "2026-12-07T00:00:00Z",
+   "age_h": 19.1,
+   "status": "ok"
+  },
+  {
+   "model": "geps",
+   "expected_utc": "2026-12-07T00:00:00Z",
+   "present_utc": "2026-12-07T12:00:00Z",
+   "age_h": 7.1,
+   "status": "ok"
+  },
+  {
+   "model": "nbm_qmd",
+   "expected_utc": "2026-12-07T06:00:00Z",
+   "present_utc": "2026-12-07T06:00:00Z",
+   "age_h": 13.1,
+   "status": "ok"
+  },
+  {
+   "model": "nbm_core",
+   "expected_utc": "2026-12-07T12:00:00Z",
+   "present_utc": "2026-12-07T18:00:00Z",
+   "age_h": 1.1,
+   "status": "ok"
+  },
+  {
+   "model": "hrrr",
+   "expected_utc": "2026-12-07T17:00:00Z",
+   "present_utc": "2026-12-07T17:00:00Z",
+   "age_h": 2.1,
+   "status": "ok"
+  },
+  {
+   "model": "rrfs",
+   "expected_utc": "2026-12-07T12:00:00Z",
+   "present_utc": "2026-12-07T12:00:00Z",
+   "age_h": 7.1,
+   "status": "ok"
+  },
+  {
+   "model": "gfs",
+   "expected_utc": "2026-12-07T12:00:00Z",
+   "present_utc": "2026-12-07T12:00:00Z",
+   "age_h": 7.1,
+   "status": "ok"
+  },
+  {
+   "model": "rtma",
+   "expected_utc": "2026-12-07T18:00:00Z",
+   "present_utc": "2026-12-07T18:00:00Z",
+   "age_h": 1.1,
+   "status": "ok"
+  },
+  {
+   "model": "urma",
+   "expected_utc": "2026-12-07T12:00:00Z",
+   "present_utc": "2026-12-07T12:00:00Z",
+   "age_h": 7.1,
+   "status": "ok"
+  }
+ ],
+ "gaps": []
+}
