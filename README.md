@@ -53,6 +53,8 @@ Several hundred tests are skipped here because they replay recorded days that ar
 - It is a hobby project, not an official forecast. For warnings, use the [National Weather Service](https://www.weather.gov).
 - Forecast data comes from NOAA/NWS, ECMWF open data, Environment and Climate Change Canada, the Iowa Environmental
   Mesonet, Open-Meteo.com (CC BY 4.0) and Google DeepMind's WeatherNext 3 (experimental). Each has its own terms.
-- No licence has been chosen, so all rights are reserved for now.
+- Free to use, change and share under the [MIT licence](LICENSE), as long as you keep its copyright notice. The licence
+  covers this project's own code and text. Weather data and weather service text, in `data/` and in the tests, stay under
+  their sources' terms.
 
 This copy is made by a script from the private repository. Changes made here directly are overwritten.
