@@ -88,6 +88,8 @@ def case_text(c: dict, rec: dict, today: date) -> tuple[str, str]:
         why = f"Highest chance of {of}: {render.pct_text(c['p_max'])}."
     else:
         why = c["why"][:1].upper() + c["why"][1:] + "."
+    if c.get("reads_low"):
+        why += " The National Blend tends to read low for wind away from airports."
     if c.get("rest_of_day"):
         why += " What fell earlier today isn't in this number."
     if c.get("warnings") and not all(n in why for n in c["warnings"]):   # a push names it, so the card does too
@@ -121,7 +123,7 @@ def wn3_text(w: dict) -> str:
                     f"{units.render(windy['wind_p90_ms'], 'speed', 0)})")
     bits.append("rain likely on " + ", ".join(f"{date.fromisoformat(d['date']):%a %-d}" for d in wet[:5])
                 if wet else "no day with several wet hours")
-    return "; ".join(bits) + f". Run {w['init_utc']}, middle of WeatherNext's range; not scored. " \
+    return "; ".join(bits) + f". Run {w['init_utc']}, middle of WeatherNext's range; not part of Bluebird's odds. " \
         + config.load("wn3")["attribution"] + "."
 
 
@@ -152,6 +154,12 @@ def build(rec: dict, prev: dict | None, slot: str, now: datetime, version: str |
 
     since = {p["id"]: p["from"] for p in rec["places"] if p.get("from") and not p.get("here")}
     until = {p["id"]: p["to_date"] for p in rec["places"] if p.get("role") == "plan" and p.get("to_date") and not p.get("here")}
+    here = {p["id"] for p in rec["places"]}
+    for c in rec.get("left", []) + [c for c in (prev or {}).get("cards", []) if c["place"] not in here]:
+        if c["id"] not in open_ids:
+            open_ids.add(c["id"])
+            out.append(_card(f"now/{c['id']}/watch", slot, now, {"kind": "standing_watch", "level": "closed", "title": "No longer watching this place",
+                                                                "hide_after_utc": cards.utc_text(now)}, runs, version))
     for c in (prev or {}).get("cards", []):
         if c["last"] < since.get(c["place"], ""):
             continue
@@ -200,8 +208,10 @@ def build(rec: dict, prev: dict | None, slot: str, now: datetime, version: str |
         if pid == "label" or not isinstance(w, dict):
             continue
         pl = next((p for p in rec["places"] if p["id"] == pid), {"role": "plan"})
-        title = "WeatherNext, next 15 days (not scored)" + ("" if pl["role"] == "home" else
+        title = "WeatherNext, next 15 days" + ("" if pl["role"] == "home" else
                                                              f", {pl.get('name') or 'where you are headed'}")
+        if w.get("station"):              # its nearest point is the airport's: say so, never pass it off as the town's
+            title += f", at {config.place(w['station'])['name']}"
         out.append(_card(f"now/wn3-{pid}/watch", slot, now,
                          {"kind": "standing_watch", "level": "shown", "title": title,
                           "why": wn3_text(w), **upd}, [{"model": "wn3", "cycle_utc": w["init_utc"][:13] + ":00:00Z"}],
@@ -220,8 +230,7 @@ def spot_cards(rec: dict, slot: str, now: datetime, updated: str, root: Path | N
     live = watchspots.active(root)
     for s in live:
         rows = [r for r in rec.get("trip_days", []) if r["place"] == s["id"]]
-        lp = watch.line_place(s["lat"], s["lon"])
-        same = next((p for p in rec["places"] if lp and p["id"] == lp), None)
+        same = next((p for p in [watch.row_at(rec, s["lat"], s["lon"])] if p and p["id"] != s["id"]), None)
         if rows:
             why = watchpush.trip_line(rows, home=True, name=s["name"]) + " " + watchpush.trip_basis(rows)
         elif same:

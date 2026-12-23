@@ -1,0 +1,18 @@
+# The Long Sky look (app/longsky). Layout and which number leads a day; SI units.
+sky:
+  hours: 120                 # how much of the week the sky shows
+  phone_px_per_hour: 42
+  label_gap_k: 1.2           # the line's own high or low goes unlabeled when the day's forecast differs by more (2 F)
+lead:                        # a day leads with the first of these it reaches, in this order
+  gust_ms: 17.88             # 40 mph
+  snow_probability: 0.2      # a watched snow chance on that day
+  precip_probability: 0.5
+  high_k: 305.4              # 90 F
+  low_k: 266.5               # 20 F
+land:                        # the real ground under a place (bb/land.py); drawn, never read off
+  tiles: "https://elevation-tiles-prod.s3.amazonaws.com/terrarium/{z}/{x}/{y}.png"   # world elevation, free, no key
+  near: {km: 14, cells: 128, zoom: 11}      # the floating island
+  wide: {km: 72, cells: 200, zoom: 9, ahead_km: 14}   # the landscape, centered this far in front of the place
+  towers: 90                 # most tall buildings drawn (data/world), tallest first
+  sea_m: 0.6                 # at or below this the tiles mean open water
+  per_run: 3                 # places baked in one hourly run; each place once, ever

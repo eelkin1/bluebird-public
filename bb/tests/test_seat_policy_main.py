@@ -389,7 +389,8 @@ def test_run_role_github_token_commands_denied(run_role, cmd):
 
 def test_main_tools_file_lists_no_connector_or_github_tools():
     allowed = json.loads((ROOT / "ops/policy/main_tools.json").read_text())["allowed"]
-    assert not [t for t in allowed if t.startswith("mcp__") and t != FIRE]
+    app = {f"mcp__claude-artifacts__{t}" for t in ("db_list", "db_write_files", "db_write", "list_files", "read_file", "publish_files")}
+    assert {t for t in allowed if t.startswith("mcp__")} == app | {FIRE}      # each app tool has its own check in the hook
     assert not {"Workflow", "CronCreate", "NotebookEdit", "Monitor"} & set(allowed)
 
 
@@ -755,3 +756,94 @@ def test_the_widget_policy_matches_what_code_writes():
     import yaml
     cfg = yaml.safe_load((ROOT / "config/widget.yaml").read_text())
     assert (cfg["url"], cfg["out_file"]) == (WIDGET["url"], WIDGET["file"])
+
+
+
+APP_POLICY = json.loads((ROOT / "ops/policy/app.json").read_text())
+SLUG, APP_LINK = APP_POLICY["app_slugs"]
+WSLUG, WLINK = WIDGET["slugs"]
+MCP = "mcp__claude-artifacts__"
+CARD = {"op": "set", "path": "cards/now~here~weather", "file_path": str(ROOT / "out/send/now_here_weather.json"), "ifVersion": 3}
+
+
+def tool(name, **inp):
+    return sp.decide(main(MCP + name, **inp))
+
+
+@pytest.mark.parametrize("slug", [SLUG, APP_LINK])
+def test_a_run_reads_and_writes_the_app_through_the_new_tools(run_role, slug):
+    for c in ("cards", "taps", "requests", "scenes"):
+        assert tool("db_list", slug=slug, collection=c, as_file=True, limit=1000, cursor="abc") is None
+    assert tool("db_write_files", slug=slug, files=[CARD, {"op": "set", "path": "scenes/a-b~2026122218~0",
+                                                         "file_path": "out/column/w1/p0.json"}]) is None
+    assert tool("db_write_files", slug=slug, files=[CARD | {"uri": "x"}]) is None      # the client's own field
+    assert tool("db_write", slug=slug, ops=[{"op": "delete", "path": "scenes/a-b~2026122218~0", "ifVersion": 1}]) is None
+    assert tool("db_write", slug=slug, ops=[{"op": "delete", "path": "cards/ops~test~delete-probe", "ifVersion": 1}]) is None
+
+
+@pytest.mark.parametrize("name,inp", [
+    ("db_list", {"slug": WSLUG, "collection": "cards"}), ("db_list", {"collection": "cards"}),
+    ("db_list", {"slug": SLUG, "collection": "talk"}), ("db_list", {"slug": SLUG}),
+    ("db_list", {"slug": SLUG, "collection": "cards", "asLevel": "admin"}),
+    ("db_write_files", {"slug": "00000000-0000-4000-8000-000000000009", "files": [CARD]}),
+    ("db_write_files", {"slug": SLUG, "files": []}), ("db_write_files", {"slug": SLUG}),
+    ("db_write_files", {"slug": SLUG, "files": [CARD], "shared_live": "public"}),
+    ("db_write_files", {"slug": SLUG, "files": [CARD | {"op": "merge"}]}),
+    *(("db_write_files", {"slug": SLUG, "files": [CARD, CARD | {"path": p}]})
+      for p in ("requests/q-1", "taps/t1", "talk/x", "cards", "cards/a/b", "../cards/x", None)),
+    *(("db_write_files", {"slug": SLUG, "files": [CARD | {"file_path": p}]})
+      for p in (str(ROOT / "README.md"), "out/../config/places.json", "/tmp/x.json", "out/send/x.txt", None)),
+    ("db_write_files", {"slug": SLUG, "files": [{"op": "set", "path": CARD["path"], "uri": "file:///etc/passwd"}]}),
+    ("db_write", {"slug": SLUG, "ops": [{"op": "delete", "path": "cards/now~here~weather", "ifVersion": 3}]}),
+    ("db_write", {"slug": SLUG, "ops": [{"op": "delete", "path": "requests/q-1", "ifVersion": 1}]}),
+    ("db_write", {"slug": SLUG, "ops": [{"op": "merge", "path": "cards/now~here~weather", "data": {}}]}),
+    ("db_write", {"slug": SLUG, "ops": []}),
+    ("db_write", {"slug": WSLUG, "ops": [{"op": "delete", "path": "scenes/x", "ifVersion": 1}]}),
+    *((n, {"slug": SLUG}) for n in ("db_get", "db_query", "db_str_replace", "edit_version", "publish_version", "delete_artifact",
+                                    "read_artifact", "get_artifact", "upload_asset", "db_rules_get", "create_from_type")),
+])
+def test_nothing_else_reaches_the_app(run_role, name, inp):
+    assert tool(name, **inp) is not None
+
+
+def test_a_card_typed_by_hand_must_be_the_card_code_wrote(run_role, monkeypatch, tmp_path):
+    monkeypatch.setattr(sp, "ROOT", tmp_path)
+    (tmp_path / "out/send").mkdir(parents=True)
+    (tmp_path / "out/send/now_here_weather.json").write_text('{"payload": {"pct": 40}}')
+    op = {"op": "set", "path": "cards/now~here~weather", "ifVersion": 3}
+    assert tool("db_write", slug=SLUG, ops=[op | {"data": {"payload": {"pct": 40}}}]) is None
+    assert "exactly the card code wrote" in tool("db_write", slug=SLUG, ops=[op | {"data": {"payload": {"pct": 41}}}])
+    assert tool("db_write", slug=SLUG, ops=[op | {"path": "cards/now~there~weather", "data": {}}]) is not None
+
+
+@pytest.mark.parametrize("slug", [WSLUG, WLINK])
+def test_the_widgets_data_file_goes_out_through_the_new_tools(run_role, slug):
+    assert tool("list_files", slug=slug) is None
+    assert tool("read_file", slug=slug, path="data.json") is None and tool("read_file", slug=slug, paths=["data.json"]) is None
+    for path in (DATA, "out/widget/data.json"):
+        assert tool("publish_files", slug=slug, base_version="1-a", label="Hourly", mode="patch",
+                    files=[{"as": "data.json", "path": path}]) is None
+
+
+PUB = {"slug": WSLUG, "base_version": "1-a", "files": [{"as": "data.json", "path": DATA}]}
+
+
+@pytest.mark.parametrize("name,inp", [
+    ("list_files", {"slug": SLUG}), ("read_file", {"slug": SLUG, "path": "data.json"}),
+    ("read_file", {"slug": WSLUG, "path": "widget.js"}), ("read_file", {"slug": WSLUG}), ("read_file", {"slug": WSLUG, "paths": []}),
+    ("read_file", {"slug": WSLUG, "paths": ["data.json"], "path": "widget.js"}), ("read_file", {"slug": WSLUG, "paths": "data.json"}),
+    ("publish_files", {k: v for k, v in PUB.items() if k != "slug"}), ("publish_files", PUB | {"slug": SLUG}),
+    ("publish_files", PUB | {"mode": "replace"}), ("publish_files", PUB | {"remove": ["widget.js"]}),
+    *(("publish_files", PUB | {k: "x"}) for k in ("title", "icon", "contract", "shared_live", "artifact_title")),
+    ("publish_files", PUB | {"files": []}), ("publish_files", PUB | {"files": PUB["files"] * 2}),
+    ("publish_files", PUB | {"files": [{"as": "widget.js", "path": DATA}]}),
+    ("publish_files", PUB | {"files": [{"as": "data.json", "path": str(ROOT / "README.md")}]}),
+    ("publish_files", PUB | {"files": [{"as": "data.json", "uri": "file:///etc/passwd"}]}),
+])
+def test_nothing_else_reaches_the_widget_or_the_apps_page(run_role, name, inp):
+    assert tool(name, **inp) is not None
+
+
+def test_seats_never_get_the_app_tools(run_role):
+    for name in ("db_list", "db_write_files", "publish_files"):
+        assert "connector" in sp.decide({"agent_type": "red-team", "tool_name": MCP + name, "tool_input": {"slug": SLUG}})

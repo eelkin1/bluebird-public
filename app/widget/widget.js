@@ -1,13 +1,11 @@
-// Bluebird's Home Screen widget (step 4 V3). It works nothing out: bb/widgetfeed.py writes every number and phrase in data.json, the same
-// ones the app shows, and the hourly run publishes that file. This file only chooses what fits in each size and drops what has passed.
 const FULL = { maxWidth: "infinity", maxHeight: "infinity" }, LEFT = { textAlign: "leading", maxWidth: "infinity", frameAlign: "leading" };
 const APP = "https://claude.ai/artifact/EXAMPLE6dc347516b06657";
-const GROUND = { light: "#FFFFFF", dark: "#111418" }, INK = { light: "#111418", dark: "#F4F6F8" }, GRAY = { light: "#111418B3", dark: "#F4F6F8B3" };
-const BLUE = { light: "#1F5FBF", dark: "#7DB0FF" }, TRACK = { color: INK, opacity: 0.16 }, WARN = { light: "#B54708", dark: "#FFB26B" };
-const HOUR = 3600000, OLD = 3 * HOUR, WET = 10;      // OLD: two hourly runs missed. WET: from here the 2 hours are worth a chart (as in the app)
+const SKY = { light: "#DCEAFE", dark: "#0E1A34" }, PAPER = { light: "#F3F3EF", dark: "#0D1424" }, INK = { light: "#0F1A2E", dark: "#EDF1F7" }, GRAY = { light: "#515A6D", dark: "#A3AEC2" };
+const BLUE = { light: "#2962CA", dark: "#7DB3FF" }, RUST = { light: "#A24E1F", dark: "#FF9C62" }, RED = { light: "#B53C27", dark: "#FF7A62" }, TRACK = { color: INK, opacity: 0.16 };
+const HOUR = 3600000, OLD = 3 * HOUR, READ_OLD = 10 * HOUR, WET = 10;      // OLD: two hourly runs missed. READ_OLD: longer than the Editor's night. WET: from here the 2 hours are worth a chart (as in the app)
 const t = (s, font, weight, o = {}) => Text(String(s), { font, weight, color: INK, lineLimit: 1, ...o });
 const gray = (s, font = 13, o = {}) => t(s, font, "regular", { color: GRAY, ...o });
-const root = { containerBackground: { linear: [GROUND, GROUND] }, tint: BLUE, color: INK, lineGap: 3, padding: 4, align: "leading", spacing: 0, ...FULL };
+const root = { containerBackground: { linear: [SKY, PAPER], from: "top", to: "bottom" }, tint: BLUE, color: INK, padding: 4, align: "leading", spacing: 0, ...FULL };
 
 const FORMATS = new Map(), formatOf = (locale, options) => { const key = locale + JSON.stringify(options); if (!FORMATS.has(key)) FORMATS.set(key, new Intl.DateTimeFormat(locale, options)); return FORMATS.get(key); };
 const dayIn = (ms, zone) => { const p = {}; for (const x of formatOf("en-US", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(ms))) p[x.type] = x.value; return p.year + "-" + p.month + "-" + p.day; };
@@ -15,55 +13,57 @@ const weekday = day => formatOf("en-US", { weekday: "short", timeZone: "UTC" }).
 const clock = (ms, zone) => formatOf("en-US", { hour: "numeric", minute: "2-digit", timeZone: zone }).format(new Date(ms)).toLowerCase();
 const str = v => (typeof v === "string" ? v.trim() : ""), num = v => (typeof v === "number" && isFinite(v) ? Math.min(100, Math.max(0, v)) : null), list = v => (Array.isArray(v) ? v : []);
 
-/** What is still true at ctx.now: items whose last day has not passed, the part of the 2 hours still ahead. */
+// "Today", "tonight" and the like are true only on the day they were written; the Editor sleeps from midnight to 6 (the app has the same rule).
+const DAYWORD = /\b(today|tonight|tomorrow|yesterday|overnight|this (morning|afternoon|evening))\b/i;
+/** What is still true at ctx.now: today's read, items whose last day has not passed, the part of the 2 hours still ahead. */
 const view = ctx => {
   const s = ctx.state, zone = s.tz || ctx.timeZone, today = dayIn(ctx.now, zone);
-  const items = s.items.filter(i => i.last >= today).map(i => ({ ...i, days: i.days.filter(d => d.day >= today) }));
-  const m = s.minutes, bars = m ? m.bars.filter(b => m.at + b.m * 60000 > ctx.now) : [];
-  return { zone, today, items, top: items[0], rest: items.slice(1), bars: bars.length > 3 ? bars : [], wet: bars.length > 3 && bars.some(b => b.p >= WET), line: bars.length > 3 ? m.line : "",
+  const items = s.items.filter(i => i.last >= today), m = s.minutes, bars = m ? m.bars.filter(b => m.at + b.m * 60000 > ctx.now) : [], near = bars.length > 3;
+  const read = s.read && ctx.now - s.read.at < READ_OLD ? s.read : null, top = items[0], kept = x => dayIn(read.at, zone) === today || !DAYWORD.test(x);
+  return { zone, today, items, warn: top && top.warn ? top : null, bars: near ? bars : [], wet: near && bars.some(b => b.p >= WET), line: near ? m.line : "",
+    head: read && kept(read.headline) ? read.headline : top ? top.title + (top.pct ? ": " + top.pct : "") + ", " + top.where + ", " + top.when : "", points: read ? read.points.filter(kept) : [],
     old: s.at > 0 && ctx.now - s.at >= OLD, temp: s.temp && ctx.now - s.temp.at < 2 * HOUR ? s.temp : null };
 };
-/** The chance on each day: a bar grows out of a dot, the days of the answer in blue. */
-const week = (item, h, z = 13) => HStack({ spacing: 0, maxWidth: "infinity", label: "Chance by day" }, item.days.slice(0, 7).map((d, i) => VStack({ spacing: 4, maxWidth: "infinity" },
-  ZStack({ align: "bottom", frameAlign: "bottom", width: 12, height: h }, Capsule({ fill: d.p > 0 ? BLUE : TRACK, width: 12, height: Math.max(12, d.p / 100 * h) })), gray(weekday(d.day).slice(0, h > 80 ? 3 : 2), z, { fixedSize: true }))));
-/** The next 2 hours, one bar a step, under its own sentence. */
-const strip = (v, ctx, h) => { const m = ctx.state.minutes;
-  return VStack({ spacing: 4, ...LEFT }, HStack({ align: "bottom", spacing: 2, height: h, maxWidth: "infinity", label: "Chance of rain or snow, next 2 hours" }, v.bars.map(x => RoundedRectangle({ radius: 2, fill: x.p >= WET ? BLUE : TRACK, height: Math.max(4, x.p / 100 * h), maxWidth: "infinity" }))),
-    HStack({ maxWidth: "infinity" }, gray(m.where || "Now", 13, { minScale: 0.7, ...LEFT }), gray(clock(m.at + v.bars[v.bars.length - 1].m * 60000, v.zone), 13, { fixedSize: true }))); };
-const hours = (v, ctx, h, lines) => VStack({ align: "leading", spacing: 6, ...LEFT }, lines ? t(v.line, 13, "semibold", { lineLimit: lines, minScale: 0.85, ...LEFT }) : gray("Next 2 hours", 13, LEFT), strip(v, ctx, h));
-const chart = (i, h, of) => VStack({ align: "leading", spacing: 8, ...LEFT }, gray(of ? of + " by day" : "Chance each day", 13, LEFT), week(i, h));     // h + 44 tall
+const from = (ctx, v) => "As of " + (dayIn(ctx.state.at, v.zone) === v.today ? "" : weekday(dayIn(ctx.state.at, v.zone)) + " ") + clock(ctx.state.at, v.zone);
+const cap = s => s.slice(0, 1).toUpperCase() + s.slice(1);
 
 const link = (...kids) => Link(APP, VStack({ align: "leading", spacing: 0, ...LEFT }, kids));
-const from = (ctx, v) => (dayIn(ctx.state.at, v.zone) === v.today ? "" : weekday(dayIn(ctx.state.at, v.zone)) + " ") + clock(ctx.state.at, v.zone);
-/** Most items have a chance. An official warning or outlook has none: a sign stands in its place and its name takes 2 lines. */
-const sign = (i, font, o = {}) => Icon(i.warn ? "warning" : "eye", { font, style: "fill", color: i.warn ? WARN : BLUE, label: i.warn ? "Official warning" : "On watch", accentable: true, ...o });
-const name = (i, font, o = {}) => t(i.title, font, "semibold", { lineLimit: 2, lineGap: 0, minScale: 0.85, ...LEFT, ...o });
-const mark = (i, font) => t(i.pct, font, "bold", { contentTransition: "numericText", accentable: true, fixedSize: true });
-const when = (ctx, v, i) => i.when + (v.old ? "\nas of " + from(ctx, v) : "");      // two hourly runs missed: the time of the numbers
-/** Where, the chance, of what, when. The narrow one stands beside another block (122 tall), the full one alone (130 tall, 26 more with a note). */
-const narrow = (ctx, v, i) => !i.pct ? link(gray(i.where, 15, { minScale: 0.85, ...LEFT }), v.old ? null : sign(i, 28, { padding: { top: 2, bottom: 2 } }), name(i, 15), gray(i.when, 13, { ...LEFT, padding: { top: 8 } }), v.old ? gray("as of " + from(ctx, v), 13, LEFT) : null) : link(gray(i.where, 15, { minScale: 0.85, ...LEFT }), mark(i, 34), t(i.brief, 15, "semibold", { minScale: 0.85, ...LEFT, padding: { top: 2 } }), gray(when(ctx, v, i), 13, { lineLimit: 2, lineGap: 0, ...LEFT, padding: { top: 8 } }));
-const full = (ctx, v, i, note) => !i.pct ? link(gray(i.where, 15, LEFT), sign(i, 28, { padding: { top: 8, bottom: 4 } }), name(i, 20), gray(when(ctx, v, i).replace("\n", ", "), 15, { ...LEFT, padding: { top: 8 } })) : link(gray(i.where, 15, LEFT), mark(i, 48), t(i.title, 20, "semibold", { minScale: 0.85, ...LEFT, padding: { top: 2 } }), gray(when(ctx, v, i).replace("\n", ", "), 15, { ...LEFT, padding: { top: 8 } }), note ? gray(i.note, 15, { ...LEFT, padding: { top: 8 } }) : null);
-const short = i => (i.days.length && i.when.includes(" to ") ? weekday(i.days[0].day) + " to " : "") + weekday(i.last);      // "Mon", "Fri to Sun": within the week the day alone is enough
-const slim = (i, h, v) => { const here = i.where === v.top.where; return VStack({ align: "leading", spacing: 4, height: h, ...LEFT }, HStack({ spacing: 6, ...LEFT }, i.pct ? t(i.pct, 13, "semibold", { fixedSize: true }) : null, i.pct ? gray(here ? i.when : i.where, 13, { minScale: 0.85, ...LEFT }) : t(i.brief, 13, "semibold", { minScale: 0.85, ...LEFT })),
-  gray(!i.pct ? (here ? i.when : i.where + ", " + short(i)) : here ? (i.brief === v.top.brief ? "Same again" : i.brief) : i.brief + ", " + short(i), 13, { minScale: 0.85, ...LEFT })); };
-const row = (i, h, v, bars) => HStack({ spacing: 12, height: h, maxWidth: "infinity" },
-  VStack({ align: "leading", spacing: 4, ...LEFT }, t(i.brief, 13, "semibold", { minScale: 0.85, ...LEFT }), gray(i.where === v.top.where ? i.when : i.where + ", " + i.when, 13, { minScale: 0.85, ...LEFT })),
-  bars && i.days.length > 1 ? HStack({ align: "bottom", spacing: 3, width: 60, height: 28, label: "Chance by day" }, i.days.map(d => Capsule({ fill: d.p > 0 ? BLUE : TRACK, width: 6, height: Math.max(6, d.p / 100 * 28) }))) : null,
-  i.pct ? t(i.pct, 13, "semibold", { width: 40, frameAlign: "trailing", textAlign: "trailing" }) : sign(i, 17, { width: 40, frameAlign: "trailing" }));
+/** The Dashboard's headline: the whole of it, however long the Editor made it (70 letters at most). */
+const headline = (v, font, lines) => link(t(v.head, font, "regular", { design: "serif", lineLimit: lines, lineGap: 0, minScale: 0.8, accentable: true, ...LEFT }));
+/** Weather now: the temperature, where, the sky, and at the end what comes next. */
+const weather = (ctx, v) => { const w = v.temp, last = v.old ? from(ctx, v) : w && w.next, dry = v.line && !v.wet && !last;      // dry hours give way to what comes next
+  return HStack({ spacing: 10, maxWidth: "infinity", height: 34 }, w ? t(w.text, 28, "regular", { fixedSize: true, contentTransition: "numericText" }) : null,
+    VStack({ align: "leading", spacing: 1, ...LEFT }, t(w ? w.where + (w.sky && dry ? ", " + w.sky : "") : ctx.state.place || "Bluebird", 13, "semibold", { minScale: 0.85, ...LEFT }),
+      dry ? gray(v.line, 13, { minScale: 0.85, ...LEFT }) : w && w.sky ? gray(cap(w.sky), 13, { minScale: 0.85, ...LEFT }) : null),
+    last ? t(last, 13, "semibold", { color: v.old ? RUST : BLUE, fixedSize: true }) : null); };
+const alarm = (i, font = 15) => HStack({ spacing: 6, maxWidth: "infinity" }, Icon("warning", { font, style: "fill", color: RED, label: "Official warning" }), t(i.title, font, "semibold", { color: RED, minScale: 0.75, ...LEFT }));
+/** The next 2 hours, one bar a step, under its own sentence. Dry hours are a line beside the temperature instead. */
+const strip = (v, ctx, h) => { const m = ctx.state.minutes;
+  return VStack({ spacing: 4, ...LEFT }, HStack({ align: "bottom", spacing: 2, height: h, maxWidth: "infinity", label: "Chance of rain or snow, next 2 hours" }, v.bars.map(x => RoundedRectangle({ radius: 2, fill: x.p >= WET ? BLUE : TRACK, height: Math.max(4, x.p / 100 * h), maxWidth: "infinity" }))),
+    HStack({ maxWidth: "infinity" }, gray("Now", 13, LEFT), gray(clock(m.at + v.bars[v.bars.length - 1].m * 60000, v.zone), 13, { fixedSize: true }))); };
+const soon = (v, ctx, h) => !v.wet ? null : VStack({ align: "leading", spacing: 6, ...LEFT }, t(v.line, 13, "semibold", { lineLimit: 2, minScale: 0.85, ...LEFT }), strip(v, ctx, h));
+/** The Dashboard's highlights, with its colored edges. */
+const tall = text => 17 * Math.min(4, Math.ceil(text.length / 42)) + 2;
+const point = (text, n) => HStack({ spacing: 10, maxWidth: "infinity", height: tall(text) }, Capsule({ fill: n ? BLUE : RUST, width: 3, maxHeight: "infinity" }), t(text, 13, "regular", { lineLimit: 4, lineGap: 1, minScale: 0.85, ...LEFT }));
+const mark = (i, font, o = {}) => i.pct ? t(i.pct, font, "regular", { fixedSize: true, contentTransition: "numericText", ...o }) : Icon(i.warn ? "warning" : "eye", { font: 17, style: "fill", color: i.warn ? RED : BLUE, label: i.warn ? "Official warning" : "On watch", ...o });
+const row = (i, h) => HStack({ spacing: 12, height: h, maxWidth: "infinity" }, VStack({ align: "leading", spacing: 2, ...LEFT }, t(i.pct ? i.brief : i.title, 15, "semibold", { minScale: 0.8, ...LEFT }), gray(i.where + ", " + i.when, 13, { minScale: 0.85, ...LEFT })), mark(i, 20));
+const watching = (v, h) => VStack({ spacing: 0, ...FULL }, v.items.length ? List({ id: "watch", spacing: 0 }, Header({ height: 30 }, t("On watch", 20, "regular", { design: "serif", ...LEFT })), v.items.map(i => row(i, h))) : gray("Nothing on watch", 15, LEFT));
 
 widget = {
   layout: 2,
-  initialState: { at: 0, known: false, tz: "", items: [], temp: null, minutes: null },
+  initialState: { at: 0, known: false, tz: "", place: "", read: null, items: [], temp: null, minutes: null },
   refreshMinutes: 60,
   async load(ctx) {
     const d = storage.get("data", null), ms = v => { const n = Date.parse(str(v)); return isNaN(n) ? 0 : n; };
     ctx.state.at = d ? ms(d.at) : 0;
     ctx.state.known = !!(d && str(d.numbersAt));      // no record today: say so, never "Nothing on watch"
     ctx.state.tz = d ? str(d.tz) : "";
+    ctx.state.place = d ? str(d.place) : "";
     ctx.state.items = list(d && d.items).filter(i => i && str(i.title) && str(i.last)).slice(0, 4).map(i => ({ quiet: i.kind === "quiet", warn: i.kind === "warning", title: str(i.title), where: str(i.where), when: str(i.when), last: str(i.last),
       pct: str(i.pct), word: str(i.word), brief: str(i.brief), note: str(i.note), days: list(i.days).filter(x => x && str(x.day) && num(x.p) !== null).slice(0, 7).map(x => ({ day: str(x.day), p: num(x.p) })) }));
-    const w = d && d.temp, m = d && d.minutes;
-    ctx.state.temp = w && str(w.text) && ms(w.at) ? { text: str(w.text), at: ms(w.at), where: str(w.where) } : null;
+    const w = d && d.temp, m = d && d.minutes, r = d && d.read;
+    ctx.state.read = r && str(r.headline) && ms(r.at) ? { at: ms(r.at), headline: str(r.headline), tone: str(r.tone), points: list(r.points).map(str).filter(Boolean).slice(0, 3) } : null;
+    ctx.state.temp = w && str(w.text) && ms(w.at) ? { text: str(w.text), at: ms(w.at), where: str(w.where), sky: str(w.sky), next: str(w.next) } : null;
     ctx.state.minutes = m && str(m.line) && ms(m.at) ? { at: ms(m.at), where: str(m.where), line: str(m.line), bars: list(m.bars).filter(b => b && typeof b.m === "number" && num(b.p) !== null).slice(0, 24).map(b => ({ m: b.m, p: num(b.p) })) } : null;
   },
   // The strip moves on each quarter hour; the day turns at midnight; old numbers say so.
@@ -77,27 +77,25 @@ widget = {
   relevantNow(ctx) { return view(ctx).wet; },
   extraWide: ctx => widget.render(ctx),
   render(ctx) {
-    const f = ctx.family, v = view(ctx), i = v.top, small = f === "small", medium = f === "medium", xl = f === "extraLarge", wide = f === "extraWide", H = ctx.height, had = ctx.state.at > 0 && ctx.state.known;
-    const warm = v.temp ? v.temp.text + " in " + v.temp.where : "", gap = Spacer({ minLength: 0 }), col = (...kids) => VStack({ align: "leading", spacing: 0, ...FULL }, kids);
-    if (!i) return VStack(root, Icon("bird", { font: small || medium ? 48 : 120, style: "duotone", color: BLUE, fill: BLUE, label: "Bluebird" }), Spacer(),
-      t(had ? (small ? "All quiet" : "Nothing on watch") : small ? "No numbers" : "No numbers yet", small ? 20 : 28, "semibold", { ...LEFT, minScale: 0.85 }),
-      gray(v.old ? "As of " + from(ctx, v) : had ? (small && v.temp ? v.temp.text : warm || "Quiet for now") : "Within the hour", 15, { ...LEFT, minScale: 0.85, padding: { top: 8 } }));
-    if (small) {                                 // one answer a page; when rain or snow is near, the 2 hours come first
-      const h = H - 66, page = x => !x.pct ? VStack({ align: "leading", spacing: 4, height: h, ...LEFT }, sign(x, 17), name(x, 15), gray(x.where + "\n" + x.when, 13, { lineLimit: 2, lineGap: 0, minScale: 0.85, ...LEFT })) : VStack({ align: "leading", spacing: 6, height: h, ...LEFT }, mark(x, 28), t(x.brief, 15, "semibold", { minScale: 0.85, ...LEFT }), gray(x.where + "\n" + x.when, 13, { lineLimit: 2, lineGap: 0, minScale: 0.85, ...LEFT }));
-      const two = v.wet ? VStack({ height: h, ...LEFT }, hours(v, ctx, 50, 0)) : null;      // an official warning stays ahead of it
-      return VStack({ ...root, padding: { horizontal: 4, bottom: 4 } }, List({ id: "watch", spacing: 0 }, Header({ height: 30 }, t(v.old ? from(ctx, v) : v.temp ? v.temp.text + " now" : "On watch", 15, "semibold", { minScale: 0.7, ...LEFT })),
-        (i.warn ? [page(i), two] : [two, page(i)]).concat(v.rest.map(page))));
+    const f = ctx.family, v = view(ctx), small = f === "small", medium = f === "medium", H = ctx.height, had = ctx.state.at > 0 && ctx.state.known, w = v.temp;
+    if (!v.head) return VStack(root, Icon("bird", { font: small || medium ? 48 : 120, style: "duotone", color: BLUE, fill: BLUE, label: "Bluebird" }), Spacer(),
+      t(had ? (small ? "All quiet" : "Nothing on watch") : small ? "No numbers" : "No numbers yet", small ? 20 : 28, "regular", { design: "serif", ...LEFT, minScale: 0.85 }),
+      gray(v.old ? from(ctx, v) : had ? (w ? w.text + (small ? "" : " in " + w.where) : "Quiet for now") : "Within the hour", 15, { ...LEFT, minScale: 0.85, padding: { top: 8 } }));
+    if (small || medium) {                       // page 1 is the Dashboard's top, the next pages what is on watch
+      const h = H - 64, page = (...kids) => VStack({ align: "leading", spacing: 0, height: h, ...LEFT }, kids), first = v.items.find(i => i !== v.warn) || v.items[0], pages = [];
+      const one = i => page(mark(i, 28), t(i.pct ? i.brief : i.title, 15, "semibold", { lineLimit: i.pct ? 1 : 2, lineGap: 0, minScale: 0.8, ...LEFT, padding: { top: 4 } }), gray(i.where, 13, { minScale: 0.85, ...LEFT, padding: { top: 4 } }), gray(i.when, 13, { minScale: 0.85, ...LEFT }));
+      const foot = v.wet ? strip(v, ctx, 22) : first ? HStack({ spacing: 8, maxWidth: "infinity", height: 22 }, mark(first, 20), gray((first.pct ? first.brief : first.title) + ", " + first.when, 13, { minScale: 0.8, ...LEFT })) : null;
+      if (v.warn && small) pages.push(one(v.warn));
+      pages.push(small ? page(headline(v, 17, 5)) : page(v.warn && !v.wet ? alarm(v.warn, 13) : null, headline(v, 20, v.wet || v.warn ? 2 : 3), Spacer({ minLength: 0 }), foot));
+      if (small && v.wet) pages.push(page(gray("Next 2 hours", 13, LEFT), Spacer({ minLength: 0 }), strip(v, ctx, 48)));
+      if (small) pages.push(...v.items.filter(i => i !== v.warn).map(one));
+      else for (let i = 0; i < v.items.length; i += 2) pages.push(page(row(v.items[i], h / 2), v.items[i + 1] ? row(v.items[i + 1], h / 2) : null));
+      return VStack({ ...root, padding: { horizontal: 4, bottom: 4 } }, List({ id: "pages", spacing: 0 }, Header({ height: 28 }, t(v.old ? (small ? from(ctx, v).slice(6) : from(ctx, v)) : w ? w.text + (small ? " now" : " in " + w.where + (w.sky ? ", " + w.sky : "")) : "Today", 13, "semibold", { color: v.old ? RUST : INK, minScale: 0.7, ...LEFT })), pages));
     }
-    const days = i.days.length > 1, next = days ? null : v.rest.find(x => x.days.length > 1), rest = (h, bars, top = 0) => VStack({ spacing: 0, ...FULL, padding: { top } }, List({ id: "rest", spacing: 0 }, Header({ height: 32 }, t(medium ? "Also" : "Also on watch", medium ? 13 : 15, "semibold", LEFT)), v.rest.map(x => medium ? slim(x, h, v) : row(x, h, v, bars))));
-    const left = VStack({ align: "leading", spacing: 0, width: 136 }, narrow(ctx, v, i));
-    if (medium) return HStack({ ...root, spacing: 20, align: "top" }, left, v.wet ? hours(v, ctx, 42, 3) : v.rest.length ? VStack({ ...FULL, margin: { top: -4 } }, rest(47)) : days ? chart(i, 76) : Spacer({ minLength: 0 }));
-    const temp = v.temp ? gray(warm + " at " + clock(v.temp.at, v.zone), 13, { minScale: 0.85, ...LEFT }) : null, dry = v.line && !v.wet ? gray(v.line, 13, { minScale: 0.85, ...LEFT }) : null;
-    const foot = !dry && !temp ? null : VStack({ align: "leading", spacing: 8, ...LEFT, padding: { top: 16 } }, dry, temp), footH = !dry && !temp ? 0 : 8 + (dry ? 24 : 0) + (temp ? 24 : 0);
-    if (f === "large" && v.rest.length) return VStack(root, HStack({ align: "top", spacing: 20, maxWidth: "infinity", height: 122 }, left, v.wet ? hours(v, ctx, 42, 3) : days || next ? chart(next || i, 76, next && next.brief) : Spacer({ minLength: 0 })), rest(51, false, 8));
-    const note = !!i.note && !v.wet, head = 130 + (note ? 26 : 0), room = H - 40 - head - 60;                                  // 60: a chart's own words and the gap over it
-    if (wide) return HStack({ ...root, align: "top", spacing: 32 }, col(full(ctx, v, i, note), v.wet ? VStack({ padding: { top: 16 } }, hours(v, ctx, 90, 2)) : [(days && v.rest.length) || next ? VStack({ padding: { top: 16 } }, chart(next || i, Math.max(24, room - footH), next && next.brief)) : null, gap, foot]),
-      col(v.rest.length ? rest(56, true) : days ? chart(i, 200) : null));
-    const rows = v.rest.length ? 46 + 48 * Math.min(v.rest.length, 3) : 0, soon = v.wet ? 108 : footH, tall = Math.min(240, room - rows - soon), plot = (days || next) && tall >= 48;      // shorter than 48 the bars all look alike
-    return VStack(root, full(ctx, v, i, note), plot ? VStack({ padding: { top: 16 } }, chart(next || i, tall, next && next.brief)) : null, v.wet ? VStack({ padding: { top: 16 } }, hours(v, ctx, plot ? 32 : 80, 2)) : foot, rows ? rest(48, true, 8) : gap);
+    const gap = n => Spacer({ minLength: n, height: n }), warn = v.warn ? [alarm(v.warn), gap(6)] : [], next = soon(v, ctx, f === "large" ? 24 : 40), said = v.points.slice(0, v.wet || v.warn ? 1 : 2), talk = said.map(point);
+    const used = 200 + said.reduce((sum, x) => sum + tall(x) + 12, 0) + (v.warn ? 24 : 0) + (v.wet ? 116 : 0), pitch = Math.max(41, Math.min(52, Math.floor((H - 40 - used) / 4)));
+    if (f === "extraWide") return HStack({ ...root, align: "top", spacing: 32 }, VStack({ align: "leading", spacing: 0, ...FULL }, weather(ctx, v), gap(12), warn, headline(v, 28, 4), next ? [gap(12), next] : null, gap(12), v.wet ? null : talk[0], Spacer({ minLength: 0 })), watching(v, 52));
+    if (f === "large") return VStack(root, weather(ctx, v), gap(8), warn, headline(v, 20, v.wet ? 2 : 3), next ? [gap(8), next] : null, gap(8), watching(v, 45));
+    return VStack(root, weather(ctx, v), gap(12), warn, headline(v, 28, 3), next ? [gap(10), next] : null, talk.length ? [gap(14), VStack({ align: "leading", spacing: 10, ...LEFT }, talk)] : null, gap(8), watching(v, pitch));
   },
 };

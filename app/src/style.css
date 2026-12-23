@@ -962,6 +962,7 @@ html { overflow-x: hidden; }
 .column-view .col-panel{margin-top:16px}
 .col-why{font-size:20px;line-height:1.35;margin:0 0 8px}
 .col-doubt{margin:0 0 8px}
+.col-seen,.col-doubt,.col-checks.tone-amber{color:var(--tone-t)} .col-seen{margin:0 0 8px;font-size:14px}
 .col-mast-wrap{background:var(--card);border:1px solid var(--hair);border-radius:14px;padding:10px 10px 6px}
 .col-mast{display:block;width:100%;height:auto}
 .col-mast .m-grid{stroke:var(--hair);stroke-width:1}
@@ -1048,7 +1049,7 @@ html { overflow-x: hidden; }
 .pic { touch-action: pan-y; cursor: crosshair; user-select: none; -webkit-user-select: none; }
 .pic-say { font-size: 14px; min-height: 21px; margin: 2px 0 6px; font-variant-numeric: tabular-nums; }
 .why-differ { margin: 2px 0 10px; }
-.meteo-card .pic-say { min-height: 42px; font-weight: 500; }
+.meteo-card .keys { margin: 0 0 12px; } .meteo-card .pic-say { min-height: 42px; font-weight: 500; }
 .pic-h { font-weight: 600; font-size: 14px; }
 .pic-fig { margin: 14px 0 4px; }
 .models { margin-top: 8px; } .mr { margin-top: 6px; } .mr-l { font-size: 14px; align-items: baseline; }
@@ -1064,3 +1065,33 @@ html { overflow-x: hidden; }
 button.watch-row.tap { width: 100%; text-align: left; color: inherit; font: inherit; }
 .case .btn.block { width: 100%; justify-content: center; }
 @media (min-width: 900px) { .hours-view { max-width: 760px; } }
+
+/* ---- a plan's own page (61-planpage.js) */
+.plan-card { position: relative; }
+.plan-open { color: inherit; }
+.plan-card .plan-open::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }   /* the whole card opens the plan */
+.plan-card .plan-menu { position: relative; z-index: 1; }
+.plan-say { font-size: 21px; line-height: 1.25; margin: 4px 0; }
+.plan-strip { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; padding-top: 10px; margin-top: 4px; border-top: 1px solid var(--hair); font-variant-numeric: tabular-nums; font-size: 14px; }
+.plan-strip > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.plan-page .route { margin: 14px 0; }
+.plan-warnings { gap: 8px; margin: 14px 0; }
+.alert-t { font-weight: 600; font-size: 16px; }
+.judge { margin: 14px 0; }
+.judge-h { font-size: 28px; line-height: 1.15; margin: 0 0 10px; }
+.judge-p { margin: 10px 0 0; } .judge-f { margin: 2px 0 0; }
+.judge > .small:last-child { margin-top: 12px; }
+.day-list { padding-top: 4px; padding-bottom: 12px; }
+.day-row { border-bottom: 1px solid var(--hair); }
+.day-row summary { display: grid; grid-template-columns: minmax(0, 1fr) auto 106px; gap: 12px; align-items: center; min-height: 60px; padding: 8px 0; cursor: pointer; list-style: none; }
+.day-row summary::-webkit-details-marker { display: none; }
+.dr-t { display: flex; gap: 8px; font-size: 20px; } .dr-t .lo { color: var(--muted); }
+.dr-w { text-align: right; }
+.dr-more { padding: 0 0 12px; font-size: 14.5px; } .dr-more p + p { margin-top: 6px; }
+.day-list > .small { margin-top: 10px; }
+.plan-status { font-weight: 600; margin: 0 0 8px; }
+.office ul { margin: 0 0 8px; padding-left: 18px; } .office li + li { margin-top: 8px; }
+.plan-page .btn.block { margin-top: 12px; } .plan-fresh { margin-top: 18px; }
+@media (min-width: 900px) { .plan-page { max-width: 820px; } }
+.card.fold.alert-card { padding: 0; }
+.card > .model-day { margin-top: 0; padding-top: 0; }

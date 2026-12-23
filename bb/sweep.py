@@ -19,7 +19,7 @@ from zoneinfo import ZoneInfo
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from bb import cards, config, planhours  # noqa: E402
+from bb import cards, config, planhours, planpage  # noqa: E402
 
 WRITER = "sweep"   # default only; a run writes every card under its own run id (one writer per batch)
 LOG_DIR = "ops/runs/sweep"
@@ -64,17 +64,34 @@ def history(root: Path) -> list[dict]:
     return sorted(out, key=lambda r: r.get("at_utc", ""))
 
 
+def asks(root: Path) -> dict[str, str]:
+    """{case"""
+    out: dict[str, str] = {}
+    for p in (root / "requests").glob("*/q-*.json"):
+        r = _read(p) or {}
+        if r.get("case") and r.get("mode") in ("full", "live") and _parse(r.get("received_utc")):
+            out[r["case"]] = max(out.get(r["case"], ""), r["received_utc"])
+    return out
+
+
+def answered(case_dir: Path, asked: str) -> bool:
+    """Code has given its own answer on this case since `asked`."""
+    fb = _read(case_dir / "fallback.json")
+    return fb is not None and str(fb.get("at_utc") or "9") >= asked
+
+
 def cases(root: Path) -> list[dict]:
-    out = []
+    out, asked = [], asks(root)
     for q in sorted((root / "cases").glob("*/question.json")):
         cid = q.parent.name
         d, ph = _read(q), _read(q.parent / "phase.json") or {}
         if not d or SKIP_CASE.match(cid) or not _parse(d.get("asked_utc")):
             continue
-        out.append({"case": cid, "question": str(d.get("question") or ""), "asked_utc": d["asked_utc"],
+        updated, ask = ph.get("updated_utc") or d["asked_utc"], asked.get(cid, "")
+        out.append({"case": cid, "question": str(d.get("question") or ""), "asked_utc": d["asked_utc"], "ask_utc": ask,
                     "tier": ph.get("tier") or d.get("tier") or "", "phase": ph.get("phase") or "framed",
-                    "updated_utc": ph.get("updated_utc") or d["asked_utc"],
-                    "fallback": (q.parent / "fallback.json").is_file()})
+                    "updated_utc": updated if ph.get("phase") == "published" else max(updated, ask),
+                    "fallback": answered(q.parent, ask)})
     return out
 
 
@@ -132,13 +149,14 @@ def plan(now: datetime, root: Path | None = None) -> list[dict]:
         old = now - last > window
         if old and c["case"] not in waiting:
             continue
-        mine = [h for h in hist if h.get("case") == c["case"] and h.get("action") in ("rerun", "morning")]
-        if any(h.get("action") == "fallback" and h.get("ok") and h.get("case") == c["case"] for h in hist):
+        since = [h for h in hist if h.get("case") == c["case"] and h.get("at_utc", "") >= c["ask_utc"]]
+        mine = [h for h in since if h.get("action") in ("rerun", "morning")]
+        if any(h.get("action") == "fallback" and h.get("ok") for h in since):
             continue
         tried = (_parse(mine[-1].get("at_utc")) or now) if mine else None
         stop = stopped(root, c["case"])
-        if stop and tried and stop["at"] < tried:
-            stop = None           # that was the run before the re-run
+        if stop and (tried and stop["at"] < tried or _utc(stop["at"]) < c["ask_utc"]):
+            stop = None
         if not stop and now - last < stuck:
             continue
         if not old and not mine and c["tier"] in cfg["retry_tiers"] and not (stop and stop["reason"] in cfg["no_retry"]):
@@ -157,13 +175,28 @@ def _newest(case_dir: Path, pattern: str) -> Path | None:
     return hits[-1] if hits else None
 
 
-_PROMISE = re.compile(r"[^.!?\n]*\b(?:full briefing|the team will)\b[^.!?\n]*[.!?]+[ ]*", re.I)
+_PROMISE = re.compile(r"\bfull (?:team )?briefing\b|\bthe (?:full )?team(?: will\b|'ll\b| is\b)", re.I)
+_SENTENCE = re.compile(r"(?<=[.!?])\s+")                  # a mark with a space after it: "1.5 inches" is one sentence
+_CLAUSE = re.compile(r"(; |, (?:and|so|but|while) | — )")
+
+
+def _unpromised(sentence: str) -> str:
+    """The sentence without the clauses that promise the team's work; "" when nothing else was in it."""
+    if not _PROMISE.search(sentence):
+        return sentence
+    bits = _CLAUSE.split(sentence)                         # clause, joiner, clause, joiner, ...
+    out = ""
+    for i in range(0, len(bits), 2):
+        if not _PROMISE.search(bits[i]):
+            out += (bits[i - 1] if out else "") + bits[i]
+    out = out.strip()
+    return out and out[0].upper() + out[1:] + ("" if out[-1] in ".!?" else ".")
 
 
 def _quick_text(p: Path) -> str:
     """"""
-    text = p.read_text().replace("; the team will refine it", "")
-    return _PROMISE.sub("", text).strip()
+    text = p.read_text().replace(", the same start the full briefing uses", "")
+    return "\n".join(" ".join(filter(None, map(_unpromised, _SENTENCE.split(ln)))) for ln in text.splitlines()).strip()
 
 
 def fallback_card(case: str, now: datetime, root: Path, version: str | None = None, writer: str = WRITER
@@ -511,6 +544,7 @@ def health_card(now: datetime, root: Path, findings=None, weather_ok=None, versi
         "writer": writer, "model_runs": [], "payload": health(now, root, findings, weather_ok, lock)})
 
 
+PLAN_PAGE = planpage.fetch        # tests set a fake: the Weather Service's days and warnings for a plan's own page
 PLAN_HOURS = planhours.fetch      # tests set a fake: the National Weather Service hourly forecast for a plan's hours
 WEATHER = None     # tests set a fake getter; None = bb.nowwx.http_get (live runs only)
 
@@ -537,7 +571,7 @@ def _commit(paths: list[str], message: str, run: str) -> bool:
 
 def run(now: datetime, run_id: str, root: Path | None = None, batch: Path | None = None, *,
         no_commit: bool = False, no_fire: bool = False, version: str | None = None,
-        findings: list[dict] | None = None, weather: bool = True) -> dict:
+        findings: list[dict] | None = None, weather: bool = True, act: bool = True) -> dict:
     root = root or config.ROOT
     batch = batch or root / "out" / "sweep_batch.json"
     batch.unlink(missing_ok=True)
@@ -572,11 +606,11 @@ def run(now: datetime, run_id: str, root: Path | None = None, batch: Path | None
             cards.add_to_batch(batch, card)
             note({"action": "fallback", "case": act["case"], "ok": True, "source": rec["source"]})
 
-    for act in plan(now, root):
+    for a in plan(now, root) if act else []:         # an early run (bb.earlyrun) leaves briefings to the scheduled one
         try:
-            do(act)
+            do(a)
         except Exception as e:  # noqa: BLE001 - one bad case never stops the others, or the hour's cards
-            note({"action": act["action"], "case": act["case"], "ok": False, "error": f"{type(e).__name__}: {str(e)[:120]}"})
+            note({"action": a["action"], "case": a["case"], "ok": False, "error": f"{type(e).__name__}: {str(e)[:120]}"})
     from bb import requests as bbreq
     try:
         for c in recent_fallbacks(now, root, version, writer=run_id):
@@ -629,6 +663,11 @@ def run(now: datetime, run_id: str, root: Path | None = None, batch: Path | None
             cards.add_to_batch(batch, c)
     except Exception as e:  # noqa: BLE001 - plan cards never stop the sweep
         done.append({"action": "plans", "ok": False, "error": f"{type(e).__name__}: {str(e)[:120]}"})
+    try:
+        for c in planpage.page_cards(now, root, version, writer=run_id, fetch=PLAN_PAGE if weather else None):
+            cards.add_to_batch(batch, c)
+    except Exception as e:  # noqa: BLE001
+        done.append({"action": "plan_pages", "ok": False, "error": f"{type(e).__name__}: {str(e)[:120]}"})
     from bb import plans
     try:
         cards.add_to_batch(batch, plans.asks_card(run_id, now, root, version=version))

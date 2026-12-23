@@ -90,7 +90,7 @@ def covered(lat: float, lon: float, margin: int = 0) -> bool:
 
 
 def decode(blob: bytes) -> np.ndarray:
-    """The whole national grid as float32."""
+    """The whole national grid, as the library gives it: a float32 copy beside it would cost the small server 98 MB more."""
     import eccodes
     g = eccodes.codes_new_from_message(gzip.decompress(blob))
     try:
@@ -99,7 +99,7 @@ def decode(blob: bytes) -> np.ndarray:
                round(eccodes.codes_get(g, "longitudeOfFirstGridPointInDegrees") - 360.0, 3))
         if got != (NI, NJ, LAT1, LON1):
             raise ValueError(f"MRMS grid changed: {got}")
-        return eccodes.codes_get_values(g).astype("f4").reshape(NJ, NI)
+        return eccodes.codes_get_values(g).reshape(NJ, NI)
     finally:
         eccodes.codes_release(g)
 

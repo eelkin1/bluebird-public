@@ -152,7 +152,9 @@ def plan_events(p: dict, now: datetime, cold: bool) -> tuple[str, str, list[dict
 
 def today_events(where: dict, now: datetime, cold: bool) -> tuple[str, str, list[dict]] | None:
     st = next((s for s in where.get("stations", []) if s != "kville"), None)
-    if where.get("source") == "manual" and (not st or st not in config.load("places")["places"]):
+    if where.get("town"):
+        pl, st = where["town"], None
+    elif where.get("source") == "manual":
         pl, st = {"name": where["place"], "lat": where["lat"], "lon": where["lon"]}, None
     elif not st:
         return None
@@ -210,18 +212,18 @@ def home_alert_event(now: datetime, root: Path | None, where: dict, n: int) -> d
         return None
     c = sorted(cands, key=lambda c: (c["level"] != "heads_up", c["first"]))[0]
     hp = homes[c["place"]]
-    st = next((s for s in where.get("stations", []) if s != "kville"), None) or c["place"]
+    st = c["place"]                             # the place the watch looked at, so the question is about the same spot
     try:
         pl = config.place(st)
-    except Exception:  # noqa: BLE001
-        pl = {"name": hp.get("name") or st, "lat": hp.get("lat"), "lon": hp.get("lon")}
+    except Exception:  # noqa: BLE001 - a town of its own, in no list of stations
+        pl, st = {"name": hp.get("name") or st, "lat": hp.get("lat"), "lon": hp.get("lon")}, None
     if pl.get("lat") is None:
         return None
     last = min(c["last"], tomorrow)
     end = datetime.fromisoformat(last).replace(tzinfo=z) + timedelta(days=1)
     t = cfg()["thresholds"]
     place = _place(pl["name"], pl["lat"], pl["lon"], pl.get("station") or st)
-    src = f"{st.upper()} observations (IEM), over the window"
+    src = f"{st.upper()} observations (IEM), over the window" if st else "NWS observations nearest the place (IEM), totals over the window"
     span = "today" if last == today.isoformat() else "today and tomorrow"
     kind = HOME_GROUPS[c["group"]]
     if kind == "snow":

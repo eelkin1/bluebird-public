@@ -10,6 +10,8 @@
     "SendMessage", "PushNotification", "ReadNotifications",
     "ExitPlanMode", "AskUserQuestion",
     "ArtifactData", "Artifact",
+    "mcp__claude-artifacts__db_list", "mcp__claude-artifacts__db_write_files", "mcp__claude-artifacts__db_write",
+    "mcp__claude-artifacts__list_files", "mcp__claude-artifacts__read_file", "mcp__claude-artifacts__publish_files",
     "mcp__claude-code-remote__fire_trigger"
   ]
 }

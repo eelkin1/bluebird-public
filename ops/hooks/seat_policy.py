@@ -782,6 +782,50 @@ def check_context(data: dict) -> None:
         if out_dir is not None and (not isinstance(out_dir, str) or is_protected(repo_path(out_dir, cwd))):
             raise Deny(f"ArtifactData may not save into protected paths ({out_dir})")
         check_context_artifact(tool_input, pol, root)
+    elif tool == ARTIFACTS + "db_list":
+        check_app_slug(tool_input, load_json_policy("app.json"))
+        check_db_list(tool_input, ["cards"])
+    elif tool == ARTIFACTS + "db_write_files":
+        check_app_slug(tool_input, load_json_policy("app.json"))
+        check_context_files(tool_input, pol, root, cwd)
+    elif tool.startswith(ARTIFACTS):
+        raise Deny(f"{tool} has no rule for the context role")
+
+
+def context_batches(rule: dict, root: Path) -> list:
+    """The `writes` of every batch file code wrote for the Registrar (out/context/cards_<run>.json)."""
+    out = []
+    folder = root / str(rule.get("batch_dir", ""))
+    for f in sorted(folder.glob("cards_c*Z.json")) if rule.get("batch_dir") and folder.is_dir() else []:
+        if not re.fullmatch(r"cards_c\d{8}T\d{6}Z\.json", f.name):
+            continue
+        try:
+            out.append(json.loads(f.read_text()).get("writes"))
+        except (OSError, ValueError, AttributeError):
+            continue
+    return out
+
+
+def check_context_files(tool_input: dict, pol: dict, root: Path, cwd: object) -> None:
+    """check_context_artifact for db_write_files: plan cards only, each from the file bb.sendcards wrote for it, holding exactly
+    what the batch code wrote says for that card."""
+    rule = pol.get("artifact") or {}
+    prefix = rule.get("doc_prefix")
+    if not isinstance(prefix, str) or not prefix or not rule.get("sent_from"):
+        raise Deny("ops/policy/context_tools.json has no plan card rule")
+    cards = [w for ws in context_batches(rule, root) if isinstance(ws, list) for w in ws if isinstance(w, dict)]
+    for _, doc, raw in file_writes(tool_input, ["cards"]):
+        if not doc.startswith(prefix):
+            raise Deny(f"the context role may write only plan cards ({prefix}...)")
+        target = repo_path(raw, cwd)
+        if target != sent_file(rule["sent_from"], doc):
+            raise Deny("the context role sends only the card files code wrote")
+        try:
+            data = json.loads(target.read_text())
+        except (OSError, ValueError):
+            raise Deny("the card file could not be read") from None
+        if not any(w.get("op") == "set" and w.get("doc_id") == doc and w.get("data") == data for w in cards):
+            raise Deny("the card must be exactly the one code wrote for this run")
 
 
 def check_context_artifact(tool_input: dict, pol: dict, root: Path) -> None:
@@ -799,16 +843,8 @@ def check_context_artifact(tool_input: dict, pol: dict, root: Path) -> None:
     for w in writes:
         if not isinstance(w, dict) or not str(w.get("doc_id", "")).startswith(prefix):
             raise Deny(f"the context role may write only plan cards ({prefix}...)")
-    folder = root / str(rule.get("batch_dir", ""))
-    for f in sorted(folder.glob("cards_c*Z.json")) if rule.get("batch_dir") and folder.is_dir() else []:
-        if not re.fullmatch(r"cards_c\d{8}T\d{6}Z\.json", f.name):
-            continue
-        try:
-            if json.loads(f.read_text()).get("writes") == writes:
-                return
-        except (OSError, ValueError, AttributeError):
-            continue
-    raise Deny("the batch must be exactly the one code wrote for this run")
+    if writes not in context_batches(rule, root):
+        raise Deny("the batch must be exactly the one code wrote for this run")
 
 
 def check_widget_publish(tool_input: dict, cwd) -> None:
@@ -835,6 +871,119 @@ def check_widget_publish(tool_input: dict, cwd) -> None:
         raise Deny(f"the widget's root is {rule.get('file')}'s folder")
     if not isinstance(raw, str) or want not in {repo_path(raw, cwd), repo_path(raw, base) if base else None}:
         raise Deny(f"a run may publish only {rule.get('file')} to the widget")
+
+
+ARTIFACTS = "mcp__claude-artifacts__"
+
+
+def only_keys(what: str, given: dict, allowed: set[str]) -> None:
+    extra = sorted(set(given) - allowed)
+    if extra:
+        raise Deny(f"{what} may not carry {', '.join(extra)}")
+
+
+def doc_path(op: dict, collections: list) -> tuple[str, str]:
+    """(collection, document id) of a write, or Deny."""
+    m = re.fullmatch(r"([a-z]+)/([^/]+)", op["path"]) if isinstance(op.get("path"), str) else None
+    if m is None or m.group(1) not in collections:
+        raise Deny(f"a run may write only collection/document in {collections}, not {op.get('path')!r}")
+    return m.group(1), m.group(2)
+
+
+def sent_file(folder: object, doc: str) -> Path:
+    """Where bb.sendcards puts the card with this document id."""
+    return Path(os.path.realpath(ROOT)) / str(folder) / f"{doc.replace('~', '_')}.json"
+
+
+def check_app_slug(tool_input: dict, rule: dict) -> None:
+    if tool_input.get("slug") not in (rule.get("app_slugs") or []):
+        raise Deny("the app database tools are allowed only for the app (ops/policy/app.json app_slugs)")
+
+
+def check_db_list(tool_input: dict, collections: list) -> None:
+    only_keys("db_list", tool_input, {"slug", "collection", "as_file", "limit", "cursor"})
+    if tool_input.get("collection") not in collections:
+        raise Deny(f"a run may list only {collections}")
+
+
+def file_writes(tool_input: dict, collections: list) -> list[tuple[str, str, str]]:
+    """[(collection, document id, file_path)] of a db_write_files call: whole documents only, each from a named file. `uri`
+    is the client's own field, so it may be there, but never in place of a file_path."""
+    only_keys("db_write_files", tool_input, {"slug", "files", "idempotencyKey"})
+    files = tool_input.get("files")
+    if not isinstance(files, list) or not files or not all(isinstance(f, dict) for f in files):
+        raise Deny("db_write_files needs a files list")
+    out = []
+    for f in files:
+        only_keys("a db_write_files entry", f, {"op", "path", "file_path", "ifVersion", "uri"})
+        if f.get("op") != "set" or not isinstance(f.get("file_path"), str):
+            raise Deny("a run writes whole documents from files: op set, with a file_path")
+        out.append((*doc_path(f, collections), f["file_path"]))
+    return out
+
+
+def check_app_db(tool: str, tool_input: dict, cwd: object) -> None:
+    rule = load_json_policy("app.json")
+    db = rule.get("app_db") or {}
+    check_app_slug(tool_input, rule)
+    if tool == ARTIFACTS + "db_list":
+        check_db_list(tool_input, db.get("read") or [])
+        return
+    writable = db.get("write") or []
+    if tool == ARTIFACTS + "db_write_files":
+        base = Path(os.path.realpath(ROOT)) / str(db["files_under"])
+        for _, _, raw in file_writes(tool_input, writable):
+            target = repo_path(raw, cwd)
+            if not target.is_relative_to(base) or target.suffix != ".json":
+                raise Deny(f"a run may send the app only .json files under {db['files_under']}/ ({raw})")
+        return
+    only_keys("db_write", tool_input, {"slug", "ops", "idempotencyKey"})
+    ops = tool_input.get("ops")
+    if not isinstance(ops, list) or not ops or not all(isinstance(o, dict) for o in ops):
+        raise Deny("db_write needs an ops list")
+    for o in ops:
+        only_keys("a db_write op", o, {"op", "path", "data", "ifVersion"})
+        _, doc = doc_path(o, writable)
+        if o.get("op") == "delete":
+            if not o["path"].startswith(tuple(db.get("delete") or [])):
+                raise Deny(f"a run may delete only {db.get('delete')} documents, not {o['path']}")
+        elif o.get("op") == "set":
+            try:
+                same = json.loads(sent_file(db["typed_from"], doc).read_text()) == o.get("data")
+            except (OSError, ValueError):
+                same = False
+            if not same:
+                raise Deny(f"{o['path']} must be exactly the card code wrote (python -m bb.sendcards)")
+        else:
+            raise Deny(f"a run may not {o.get('op')} documents: set or delete only")
+
+
+def check_widget_files(tool: str, tool_input: dict, cwd: object) -> None:
+    """check_widget_publish for list_files, read_file and publish_files."""
+    rule = load_json_policy("app.json").get("widget") or {}
+    if tool_input.get("slug") not in (rule.get("slugs") or []):
+        raise Deny("artifact files are allowed only for the widget (ops/policy/app.json widget.slugs)")
+    if tool == ARTIFACTS + "list_files":
+        only_keys("list_files", tool_input, {"slug"})
+        return
+    if tool == ARTIFACTS + "read_file":
+        only_keys("read_file", tool_input, {"slug", "path", "paths"})
+        paths = tool_input.get("paths", [tool_input.get("path")])
+        named = paths + ([tool_input["path"]] if "path" in tool_input else []) if isinstance(paths, list) else [None]
+        if not named or any(p not in (rule.get("read_files") or []) for p in named):
+            raise Deny(f"a run may read only {rule.get('read_files')} of the widget")
+        return
+    only_keys("publish_files", tool_input, {"slug", "files", "base_version", "label", "mode"})
+    if tool_input.get("mode", "patch") != "patch":
+        raise Deny("a run may only patch the widget's data file, never replace the widget")
+    files = tool_input.get("files")
+    if not isinstance(files, list) or len(files) != 1 or not isinstance(files[0], dict):
+        raise Deny("a run publishes exactly one file, the widget's data file")
+    only_keys("the published file", files[0], {"as", "path", "uri"})
+    want = Path(os.path.realpath(ROOT)) / str(rule.get("file"))
+    raw = files[0].get("path")
+    if files[0].get("as") != rule.get("publish_as") or not isinstance(raw, str) or repo_path(raw, cwd) != want:
+        raise Deny(f"a run may publish only {rule.get('file')}, as {rule.get('publish_as')}")
 
 
 def check_main(data: dict, policy: dict) -> None:
@@ -880,6 +1029,10 @@ def check_main(data: dict, policy: dict) -> None:
         out_dir = tool_input.get("out_dir")
         if out_dir is not None and (not isinstance(out_dir, str) or is_protected(repo_path(out_dir, cwd))):
             raise Deny(f"ArtifactData may not save into protected paths ({out_dir})")
+    elif tool in (ARTIFACTS + "db_list", ARTIFACTS + "db_write_files", ARTIFACTS + "db_write"):
+        check_app_db(tool, tool_input, cwd)
+    elif tool in (ARTIFACTS + "list_files", ARTIFACTS + "read_file", ARTIFACTS + "publish_files"):
+        check_widget_files(tool, tool_input, cwd)
     elif tool.startswith("mcp__Claude_Docs__"):
         check_docs_fallback(tool, tool_input)
         if tool == "mcp__Claude_Docs__read":

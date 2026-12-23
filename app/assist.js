@@ -154,17 +154,20 @@
     return out;
   }
 
-  const LOCAL = /^now\/[^/]+\/local$/, LOCAL_FRESH_MS = 6 * 3600e3, LOCAL_KM = 5;
+  const LOCAL = /^now\/[^/]+\/local$/, LOCAL_FRESH_MS = 6 * 3600e3, SAME_KM = 1.5, NAME_KM = 25;
   const town = (s) => String(s || "").split(/[,(]/)[0].trim().toLowerCase();
   const isPoint = (p) => !!p && typeof p.lat === "number" && typeof p.lon === "number" && isFinite(p.lat) && isFinite(p.lon);
   const kmApart = (a, b) => Math.hypot((a.lat - b.lat) * 111.2, (a.lon - b.lon) * 111.2 * Math.cos(a.lat * Math.PI / 180));
-  /** The fresh local card for a place {name, lat, lon}: at its spot, never a neighbour's further than LOCAL_KM. */
+  const stateOf = (s) => (/,\s*([A-Za-z]{2})\b/.exec(String(s || "")) || ["", ""])[1].toUpperCase();
+  const sameTown = (a, b) => !!town(a) && town(a) === town(b) && (!stateOf(a) || !stateOf(b) || stateOf(a) === stateOf(b));
   function localFor(place, cards, now) {
     if (!isPoint(place)) return null;
-    const t = now || Date.now();
+    const t = now || Date.now(), name = place.name || place.place, port = /\b[Aa]irport\b|\bLogan\b|\bK[A-Z]{3}\b/.test(String(name || ""));
+    const named = (c) => sameTown(name, c.payload.name);
+    const fits = (c) => { const d = kmApart(place, c.payload); return c.payload.station && !port ? false : d <= SAME_KM || (named(c) && d <= NAME_KM); };
     return (cards || []).filter((c) => c && LOCAL.test(c.card_id) && isPoint(c.payload) && t - Date.parse(c.issued_utc) < LOCAL_FRESH_MS &&
-      !(c.payload.hide_after_utc && Date.parse(c.payload.hide_after_utc) < t) && kmApart(place, c.payload) <= LOCAL_KM)
-      .sort((a, b) => kmApart(place, a.payload) - kmApart(place, b.payload))[0] || null;
+      !(c.payload.hide_after_utc && Date.parse(c.payload.hide_after_utc) < t) && fits(c))
+      .sort((a, b) => named(b) - named(a) || kmApart(place, a.payload) - kmApart(place, b.payload))[0] || null;
   }
   function localText(p, tz) {
     const at = clockForms(p.forecast_utc, tz)[0];

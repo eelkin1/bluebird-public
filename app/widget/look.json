@@ -1,8 +1,67 @@
-{"level": 3, "use": "personal", "core": "the one weather question that matters most now: what, where, which day, its chance; the chance on each coming day; what else is on watch; temperature now; rain or snow in the next 2 hours; how old it is", "asked": "", "theme": false, "build": "weather",
-"things": ["rain gauge", "wind sock", "sky at dawn", "snow stake", "storm flag", "bluebird"],
-"ideas": [
-{"name": "Week of gauges", "body": "a row of day tubes that fill with the chance, deep sky blue on white", "holds": "each tube's fill is that day's chance", "detail": "no ticks, no scene", "own": true, "ground": "#FFFFFF #0B1B33 #1F5FBF; dark #0D1626 #F2F6FC #6FA8FF", "type": "rounded", "rows": "day, words, chance at the right", "fit": 5, "calm": false},
-{"name": "Snow stake", "body": "one tall marked stake, red and white", "holds": "height of fill is the chance", "detail": "no snow drawn", "own": true, "ground": "#EAF1F8 #C8332B #10233A; dark #101B29", "type": "default", "rows": "small ticks with a name", "fit": 3, "calm": false},
-{"name": "Storm flags", "body": "square flags on a line, one for each watched thing", "holds": "flag height is the chance", "detail": "no pole or sea", "own": true, "ground": "#12305C #FFFFFF #F2C230; dark #0A1B36", "type": "default", "rows": "flag then name", "fit": 3, "calm": false},
-{"name": "Plain answer", "body": "white card, ink, one blue", "holds": "the big number is the chance, thin bars are the days", "detail": "no object", "own": false, "ground": "#FFFFFF #111418 #1F5FBF; dark #111418 #F4F6F8 #7DB0FF", "type": "default", "rows": "name, gray day, number", "fit": 5, "calm": true}
-]}
+{
+ "level": 3,
+ "use": "personal",
+ "core": "his Dashboard's top: today's headline, temperature and sky now, the next 2 hours, the highlights, what is on watch with its chance",
+ "asked": "shows like my dashboard: all the top information at a glance",
+ "theme": false,
+ "build": "weather",
+ "things": [
+  "rain gauge",
+  "wind sock",
+  "sky at dawn",
+  "snow stake",
+  "storm flag",
+  "bluebird"
+ ],
+ "ideas": [
+  {
+   "name": "Week of gauges",
+   "body": "a row of day tubes that fill with the chance, deep sky blue on white",
+   "holds": "each tube's fill is that day's chance",
+   "detail": "no ticks, no scene",
+   "own": true,
+   "ground": "#FFFFFF #0B1B33 #1F5FBF; dark #0D1626 #F2F6FC #6FA8FF",
+   "type": "rounded",
+   "rows": "day, words, chance at the right",
+   "fit": 5,
+   "calm": false
+  },
+  {
+   "name": "Snow stake",
+   "body": "one tall marked stake, red and white",
+   "holds": "height of fill is the chance",
+   "detail": "no snow drawn",
+   "own": true,
+   "ground": "#EAF1F8 #C8332B #10233A; dark #101B29",
+   "type": "default",
+   "rows": "small ticks with a name",
+   "fit": 3,
+   "calm": false
+  },
+  {
+   "name": "Storm flags",
+   "body": "square flags on a line, one for each watched thing",
+   "holds": "flag height is the chance",
+   "detail": "no pole or sea",
+   "own": true,
+   "ground": "#12305C #FFFFFF #F2C230; dark #0A1B36",
+   "type": "default",
+   "rows": "flag then name",
+   "fit": 3,
+   "calm": false
+  },
+  {
+   "name": "Plain answer",
+   "body": "white card, ink, one blue",
+   "holds": "the big number is the chance, thin bars are the days",
+   "detail": "no object",
+   "own": false,
+   "ground": "#FFFFFF #111418 #1F5FBF; dark #111418 #F4F6F8 #7DB0FF",
+   "type": "default",
+   "rows": "name, gray day, number",
+   "fit": 5,
+   "calm": true
+  }
+ ],
+ "ownLook": true
+}

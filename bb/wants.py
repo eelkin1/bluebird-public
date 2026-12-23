@@ -66,11 +66,17 @@ def _row(p: dict, end: dict, rec: dict) -> dict | None:
     """The record's place row that covers this end of the plan"""
     from bb import watch
     rows = [pl for pl in rec.get("places") or [] if pl.get("id")]
+    own = next((pl for pl in rows if pl.get("covered_by") and pl.get("plan_id") == p["id"]), None)
+    if own:
+        return own
     for pl in rows:
         if pl.get("lat") is not None and abs(pl["lat"] - end["lat"]) <= SAME_PLACE_DEG and abs(pl["lon"] - end["lon"]) <= SAME_PLACE_DEG:
             return pl
+    same = watch.row_at(rec, end["lat"], end["lon"])
+    if same:
+        return same
     lp = watch.line_place(end["lat"], end["lon"])
-    near = next((pl for pl in rows if lp and pl["id"] == lp), None)
+    near = next((pl for pl in rows if lp and pl["id"] == lp and pl.get("role") == "home"), None)   # never a flight's airport
     if near or end is not p.get("place"):
         return near
     return next((pl for pl in rows if pl.get("plan_id") == p["id"] and pl.get("lat") is None), None)      # an older record
@@ -219,6 +225,18 @@ def _with_gaps(points: list[dict]) -> list[dict]:
     return out
 
 
+def _wind_words(p: dict, rec: dict, days: list[dict], groups: list[str]) -> str:
+    """Beside a wind number at a town: what the Weather Service says for those days, else that the Blend can read low there."""
+    from bb import watch
+    row = _row(p, _ends(p)[0], rec) if "wind" in groups and any(d.get("wind") for d in days) else None
+    if not row or row.get("lat") is None or watch.at_station(row["lat"], row["lon"]):
+        return ""
+    on = {d["date"] for d in days}
+    said = list(dict.fromkeys(f["what"] for f in rec.get("flags") or [] if f["group"] == "wind" and f["place"] in (row.get("covered_by"), row["id"])
+                              and f["date"] in on))
+    return f" Wind: {'; '.join(said)}." if said else " The chance of strong wind can read low away from airports."
+
+
 def payload(p: dict, now: datetime, root: Path, recs: list[dict], hours: list[dict] | None = None) -> dict:
     from bb import plans, whereabouts
     want = want_for(p, now)
@@ -235,6 +253,7 @@ def payload(p: dict, now: datetime, root: Path, recs: list[dict], hours: list[di
     status, meter = _status(want, days, where, chance,
                            _best(days, groups[0]) if trip and (_parse(p.get("start")) or now) < now - timedelta(hours=12) else None,
                            flight, _no_odds_yet(p, latest, groups, now))
+    status += _wind_words(p, latest, days, groups)
     points = []
     for r in recs:
         d = _days(p, r, groups)
@@ -263,6 +282,8 @@ def payload(p: dict, now: datetime, root: Path, recs: list[dict], hours: list[di
             "days": days, "series": {"what": "whole stay" if whole else "best chance" if (want or {}).get("prefer") == "yes" else "share of line",
                                      "points": series},
             "chart": None if ended else _place_id(p, latest),
+            "at_home": any(r.get("covered_by") in {h["id"] for h in latest["places"] if h.get("role") == "home"} and r.get("plan_id") == p["id"]
+                           for r in latest.get("places") or []),
             "ended": ended, "outcome": outcome, "as_of_utc": latest.get("at_utc"),
             "receipt": _receipt(p["id"], root) if ended else None, "dots": dots, "band": band,
             "changed": changed, "answer": answer, "hours": None if ended else hours or None,

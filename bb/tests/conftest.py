@@ -51,6 +51,14 @@ def _his_watched_places_stay_out_of_tests(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
+def _no_live_plan_pages(monkeypatch):
+    """A plan's own page reads the Weather Service (bb.planpage); tests that want one pass a fake."""
+    from bb import requests, sweep
+    monkeypatch.setattr(sweep, "PLAN_PAGE", None)
+    monkeypatch.setattr(requests, "PLAN_PAGE", None)
+
+
+@pytest.fixture(autouse=True)
 def _local_forecasts_offline(monkeypatch):
     """bb.localcast reads the Weather Service whenever a sweep or a reply runs; tests that want a forecast set FETCH."""
     from bb import localcast

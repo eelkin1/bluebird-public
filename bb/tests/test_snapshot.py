@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from bb import config, net, nwsapi, snapshot, wpc
+from bb import config, net, nwsapi, snapshot, whereabouts, wpc
 
 FIX = Path(__file__).parent / "fixtures" / "nws"
 WPC = Path(__file__).parent / "fixtures" / "wpc"
@@ -139,7 +139,7 @@ def test_afd_refuses_bad_wfo(sess):
 # ----- snapshot --------------------------------------------------------------------------
 def test_places_are_home_bases_without_a_registry(root):
     ids = [p["id"] for p in snapshot.places()]
-    assert ids == config.load("tripwires")["replay"]["home_bases"]
+    assert ids == config.load("tripwires")["replay"]["home_bases"] + [whereabouts.at(datetime.now(timezone.utc))["town"]["id"]]
 
 
 def _reg(root, lines):

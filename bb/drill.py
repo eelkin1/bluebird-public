@@ -785,6 +785,8 @@ def live_record(run: str, results: dict, root: Path | None = None) -> dict:
     checks = {
         "offline_drills": bool(offline) and offline["passed"] == offline["total"],
         "host_refused": bool(host and host.get("refused")),
+        # A session may have no app tools at all. Then the card checks are "skipped": the scheduled routines write
+        # cards every day, and the card-conflict drill covers the stale write offline.
         "card_written": None if results.get("card") == "skipped" else results.get("card") == "ok",
         "stale_write_refused": None if results.get("conflict") == "skipped" else results.get("conflict") == "refused",
         "free_text_push_denied": results.get("hook") == "denied",

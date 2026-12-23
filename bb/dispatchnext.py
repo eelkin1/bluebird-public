@@ -7,7 +7,7 @@
 Each call does every mechanical step it can and stops at the first thing only the session can do
 (an app read or write, or the push), printing one JSON instruction with `do`:
 
-- `list_taps`: ArtifactData list of the app's `taps` into `out/taps`; call next --taps listed|failed.
+- `list_taps`: the app's `taps` read into `out/taps`; call next --taps listed|failed.
 - `write_cards`: write the named batch to the app; call next --cards written|failed.
 - `push`: PushNotification once with `message` and `status`; call next --pushed sent|failed.
 - `done`: reply with `closing`. The run is over."""
@@ -200,8 +200,7 @@ def step_start(st: dict, now: datetime) -> dict | None:
         _commit(st, f"Afternoon run {st['run']}: claimed ({st['slot']})", [str(STATE_DIR / f"{st['run']}.json")])
     st["step"] = "taps"
     return {"do": "list_taps", "out_dir": "out/taps",
-            "say": "ArtifactData: action list, url APP, collection taps, out_dir out/taps (repeat with the "
-                   "cursor into the same out_dir while it says there are more pages). Then call next "
+            "say": "Read the app's taps as 'Reading a collection' in ops/run-steps/app-tools.md says. Then call next "
                    "--taps listed (or --taps failed if the call failed)."}
 
 

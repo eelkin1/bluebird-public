@@ -2,6 +2,7 @@
 (app/tests/*.test.js in the pre-installed Chromium)."""
 
 import re
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -16,6 +17,7 @@ NODE = shutil.which("node")
 
 def test_built_page_is_current():
     assert pagebuild.OUT.read_text() == pagebuild.build(), "run python -m bb.pagebuild"
+    assert pagebuild.CLASSIC.read_text() == pagebuild.build(classic=True), "run python -m bb.pagebuild"
 
 
 def test_page_never_uses_inner_html():
@@ -42,10 +44,12 @@ def _playwright() -> bool:
 
 @pytest.mark.skipif(not _playwright(), reason="node or playwright not available")
 @pytest.mark.parametrize("name", sorted(p.name for p in (APP / "tests").glob("*.test.js") if p.name != "assist.test.js"))
-def test_page_in_browser(name):
-    r = subprocess.run([NODE, "--test", str(APP / "tests" / name)], capture_output=True, text=True, timeout=600, cwd=APP)
+@pytest.mark.parametrize("page", ["page.html", "page-classic.html"])      # the live page, and the way back
+def test_page_in_browser(name, page):
+    r = subprocess.run([NODE, "--test", str(APP / "tests" / name)], capture_output=True, text=True, timeout=600, cwd=APP,
+                       env={**os.environ, "BB_PAGE": str(APP / page)})
     assert r.returncode == 0, r.stdout[-4000:] + r.stderr[-2000:]
-    assert "# fail 0" in r.stdout and "# pass 0" not in r.stdout
+    assert "# fail 0" in r.stdout and ("# pass 0" not in r.stdout or name == "macwindow.test.js" and page == "page.html")
 
 
 def test_preview_build_turns_requests_off(tmp_path):

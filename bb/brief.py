@@ -96,6 +96,7 @@ def render(q: dict, seat: str, run_id: str, root: Path | None = None) -> str:
         question=q["seat_questions"][seat], context=context)
     try:                   # step 3 C3 (JC-S3-21): the morning skill questions, when the morning run wrote them
         from bb import case as bbcase, skillq
+        text += skillq.own_section(q, seat)
         text += skillq.brief_section(skillq.read(bbcase.case_path(q["case"], root)), seat)
     except Exception:  # noqa: BLE001 - a brief never fails on its side question
         pass

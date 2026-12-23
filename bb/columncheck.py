@@ -93,8 +93,7 @@ def high_cloud(valid: str, layers: list[tuple[str, float | None]], snd: dict, cf
     model = max(up)
     seen = [(float(c["amount_pct"].get(a, 0)), a, h) for a, h in layers if h is not None and h > top]
     ob = max(seen, default=(0.0, "", None))
-    words = {"FEW": "a few clouds", "SCT": "scattered cloud", "BKN": "mostly cloudy", "OVC": "overcast"}
-    saw = f"{words.get(ob[1], ob[1])} at {_m(ob[2])}" if ob[2] is not None else "none"
+    saw = _saw(ob[1], ob[2]) if ob[2] is not None else "none"
     detail = f"above 12,000 ft: model covers {round(model)}% of the sky, observer reports {saw}"
     if ob[0] == 0 and model < 10:
         return result("high_cloud", valid, EMPTY, "no cloud above 12,000 ft in either", src)
@@ -105,6 +104,43 @@ def high_cloud(valid: str, layers: list[tuple[str, float | None]], snd: dict, cf
 
 def reports_high(st: dict | None, cfg: dict) -> bool:
     return bool(st) and any(s["id"] == st["id"] and s.get("high_cloud") for s in cfg["stations"])
+
+
+def _saw(amount: str, base_m: float) -> str:
+    words = {"FEW": "a few clouds", "SCT": "scattered cloud", "BKN": "mostly cloudy", "OVC": "overcast"}
+    return f"{words.get(amount, amount)} at {_m(base_m)}"
+
+
+def seen_high(scene: dict, now: dt.datetime, cfg: dict, getter=grib.http_get) -> list[dict] | None:
+    """What the nearby observer sees above 12,000 ft, for each hour up to now: [{valid_utc, text,
+    little: true for a few or scattered}]. It needs no model
+    sounding, so it covers the newest hours, which the checks can't reach yet; the page sets it beside a headline that
+    has no cloud. None when the reports can't be read or the station doesn't report cloud that high."""
+    from zoneinfo import ZoneInfo
+    st = (scene.get("flip") or {}).get("station")
+    hours = [f["valid_utc"] for f in scene["frames"] if _t(f["valid_utc"]) <= now]
+    if not reports_high(st, cfg) or not hours:
+        return None
+    hour = dt.timedelta(hours=1)
+    try:
+        text, _ = station_obs.asos_text(asos_url(st["id"], _t(hours[0]) - hour, _t(hours[-1]) + hour), getter, backup=True)
+    except (OSError, ValueError):
+        return None
+    c, top, out = cfg["checks"]["ceilometer"], float(cfg["checks"]["ceilometer"]["top_m"]), []
+    reports = metar_layers(text)
+    for h in hours:
+        near = [(abs((t - _t(h)).total_seconds()), t, ls) for t, ls in reports]
+        near = [n for n in near if n[0] <= c["window_min"] * 60]
+        if not near:
+            continue
+        _, at, ls = min(near, key=lambda n: n[0])
+        up = [(float(cfg["checks"]["high_cloud"]["amount_pct"].get(a, 0)), a, z) for a, z in ls if z is not None and z > top]
+        if up:
+            amount, a, z = max(up)
+            when = at.astimezone(ZoneInfo(place_tz(scene))).strftime("%I:%M %p %Z").lstrip("0")
+            out.append({"valid_utc": h, "text": f"The observer at {st['name']} reported {_saw(a, z)} at {when}.",
+                        **({"little": True} if amount < float(cfg["checks"]["high_cloud"]["most_pct"]) else {})})
+    return out
 
 
 def model_ceiling(snd: dict, frac_pct: float) -> float | None:
@@ -475,7 +511,7 @@ def run(scene: dict, now: dt.datetime, getter=grib.http_get, mrms_getter=None) -
     if not reports_high(st, cfg):
         checks.append(result("high_cloud", "", "no data", "no nearby station reports cloud above 12,000 ft", "METAR"))
     scene["checks"] = checks
-    scene["checks_summary"] = summary(checks, place_tz(scene))
+    scene["checks_summary"] = summary(checks, place_tz(scene)) | {"seen_high": seen_high(scene, now, cfg, getter) or []}
     return scene
 
 

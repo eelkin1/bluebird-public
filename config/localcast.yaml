@@ -1,6 +1,8 @@
 always: [kbos, kville]
+towns:
+  kbos: {name: "Boston, MA", lat: 42.3588, lon: -71.0578}
+  krdu: {name: "Durham (Duke)", lat: 36.0019, lon: -78.9403}
 horizon_days: 10            # plans starting within this many days get their place's forecast every hour
-same_km: 3                  # two places this close share one card (the Weather Service forecasts for 2.5 km squares)
 max_places: 12
 hide_h: 24                  # a town asked about by name stays in the app this long
 wet_m: 0.000254             # 0.01 inch: a wet day, where the forecast comes from the models

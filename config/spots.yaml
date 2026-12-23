@@ -1,5 +1,4 @@
 log_file: plans/places.jsonl   # a change log: watch, stop, undo
-near_km: 8                     # the same name or a point this close is the same place
 snow_station:                  # the place's snow is checked at the nearest ACIS station that has been reporting
   acis_url: https://data.rcc-acis.org/MultiStnData
   days: 14                     # looked at, ending yesterday

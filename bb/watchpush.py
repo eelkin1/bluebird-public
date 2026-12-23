@@ -134,7 +134,7 @@ def _told(card: dict, rec: dict) -> tuple[str, str]:
     from bb import skeleton
     ev = planpush.card_event(card, rec)
     p = planpush.in_plan(card, rec) or {}
-    a = skeleton.advice([(ev, card.get("p_max"))], p.get("plan_type")) if ev.get("threshold") else None
+    a = skeleton.advice([(ev, planpush.said_number(card, rec))], p.get("plan_type")) if ev.get("threshold") else None
     what = pushwords.phrase(ev) if ev.get("threshold") else WHAT.get(card["group"], card["group"]).lower()
     return what, a["do"] if a and a["act"] else ""
 
@@ -146,16 +146,21 @@ def heads_up_line(card: dict, rec: dict, today: date) -> str:
         # D1: forecasters' own product, named as issued (e.g. "Hurricane Warning", "SPC moderate risk of severe storms")
         return pushwords.fit([f"{_subject(card, rec, today)}: {card['official']}."], [firm])
     what, do = _told(card, rec)
-    return pushwords.fit([f"{_subject(card, rec, today)}: {pushwords.chance(what, card['p_max'])}.", do], [firm])
+    return pushwords.fit([f"{_subject(card, rec, today)}: {pushwords.chance(what, planpush.said_number(card, rec))}.", planpush.one_model(card, rec), do], [firm])
+
+
+def _heard(before: dict) -> float:
+    """"""
+    return before["said"] if before.get("said") is not None else before["p"]
 
 
 def changed_line(card: dict, rec: dict, before: dict, now: datetime) -> str:
     """`before`"""
     what, do = _told(card, rec)
     at = before.get("sending_utc") or before.get("sent_utc") or before.get("shadow_utc")
-    d = render.display_pct(card["p_max"])
+    d = render.display_pct(planpush.said_number(card, rec))
     return pushwords.fit([f"{_subject(card, rec, now.astimezone(TZ).date())}: {what} now {d}%, was "
-                          f"{render.pct_text(before['p'])}" + (f" {pushwords.ago(at, now)}" if at else "") + ".", do], [])
+                          f"{render.pct_text(_heard(before))}" + (f" {pushwords.ago(at, now)}" if at else "") + ".", do], [])
 
 
 # ---------------------------------------------------------------- deciding
@@ -177,10 +182,32 @@ def mode_of(kind: str, cfg: dict | None = None, now: datetime | None = None) -> 
 def _last_pushed(hist: list[dict], case: str, mode: str = "shadow") -> dict | None:
     """The case's last push. Review S3: once pushes are real, shadow records don't count as pushed."""
     ok = ("sent", "sending", "shadow") if mode == "shadow" else ("sent", "sending")
-    mine = [h | {k: v for e in h.get("cases") or [] if e.get("case") == case for k, v in (("p", e.get("p")), ("source", e.get("source")))} for h in hist
+    mine = [h | {k: v for e in h.get("cases") or [] if e.get("case") == case for k, v in (("p", e.get("p")), ("said", e.get("said")), ("source", e.get("source")))} for h in hist
             if h.get("status") in ok and (h.get("case") == case and h.get("kind") in ("sw_heads_up", "sw_changed")
                                           or any(e.get("case") == case for e in h.get("cases") or []))]
     return max(mine, key=lambda h: h.get("sending_utc") or h.get("shadow_utc") or "") if mine else None
+
+
+def _station_cases(card: dict, rec: dict, hist: list[dict]) -> set[str]:
+    """"""
+    p = next((p for p in rec.get("places", []) if p["id"] == card["place"] and p.get("role") == "home"), {})
+    st = p.get("line_place")
+    if not st or any(q["id"] == st for q in rec["places"]):
+        return set()
+    lo, hi = (date.fromisoformat(card[k]) + timedelta(days=n) for k, n in (("first", -1), ("last", 1)))
+    head = f"sw-{st}-{card['group']}-"
+    ids = {i for h in hist for i in (h.get("case"), *(e.get("case") for e in h.get("cases") or [])) if str(i).startswith(head)}
+    return {i for i in ids if lo <= date.fromisoformat(i[len(head):]) <= hi}
+
+
+def _told_before(card: dict, rec: dict, hist: list[dict], mode: str) -> dict | None:
+    """The last push on this storm. One sent under the station's case counts as told, without its number: the two places' chances
+    are never compared."""
+    own = _last_pushed(hist, card["id"], mode)
+    if own:
+        return own
+    old = [h for i in _station_cases(card, rec, hist) if (h := _last_pushed(hist, i, mode))]
+    return dict(max(old, key=lambda h: h.get("sending_utc") or h.get("shadow_utc") or ""), p=None, source=None) if old else None
 
 
 def _has_odds(rec: dict | None) -> set[str]:
@@ -213,20 +240,20 @@ def decide(rec: dict, prev: dict | None, hist: list[dict], now: datetime, root: 
     prev_cards = {c["id"]: c for c in (prev or {}).get("cards", [])}
     looked = _has_odds(prev)
     want: list[dict] = []
-    warn: list[dict] = []
+    warn: list[tuple[dict, list[str]]] = []
     heads: list[dict] = []
     own = {p["id"] for p in planpush.active_plans(rec, now)}
     order = {g: i for i, g in enumerate(wpcfg()["priority"])}
     for c in sorted(rec["cards"], key=lambda c: (order.get(c["group"], len(order)), c["first"])):
         if planpush.gone_by(c, rec):
             continue
-        names = unsent_warnings(c, hist, mode)
+        names = unsent_warnings(c, hist, mode, rec)
         if names:
-            warn.append(_warn(c, names, rec, today))
+            warn.append((c, names))
             continue
         if not watchspots.buzzes(c, rec):
             continue                       # a watched town: the app shows it, the phone stays quiet
-        last = _last_pushed(hist, c["id"], mode)
+        last = _told_before(c, rec, hist, mode)
         if c["level"] == "heads_up" and last is None:
             heads.append(c)
         elif c["place"] in own and c["group"] in ("snow", "snow_major"):
@@ -241,20 +268,82 @@ def decide(rec: dict, prev: dict | None, hist: list[dict], now: datetime, root: 
             held = same_src and pc is not None and pc.get("p_max") is not None and (pc["p_max"] - last["p"]) * move > 0 \
                 and abs(pc["p_max"] - last["p"]) >= wpcfg()["changed_points"] / 100.0 - 1e-9
             held = held or (back and last.get("source") == c.get("source"))
-            if abs(move) >= wpcfg()["changed_points"] / 100.0 - 1e-9 and held:
-                want.append({"kind": "sw_changed", "case": c["id"], "p": c["p_max"], "group": c["group"], "source": c.get("source"),
+            said = planpush.said_number(c, rec)
+            if abs(move) >= wpcfg()["changed_points"] / 100.0 - 1e-9 and held and abs(said - _heard(last)) >= wpcfg()["changed_points"] / 100.0 - 1e-9:
+                want.append({"kind": "sw_changed", "case": c["id"], "p": c["p_max"], "said": said, "group": c["group"], "source": c.get("source"),
                              "line": changed_line(c, rec, last, now)})
     heads = _one_snow(heads)
     # Step 4 Q2: one morning push per plan. What a push already said today isn't said again, a Heads-up at a plan's
     # place rides in the plan's push, and while the team is still at work on the plan its Heads-ups wait with it.
     heads = [c for c in heads if not planpush.told_today(c, rec, hist, now)]
-    warned = _check(warn, rec, counted(hist, mode), now, root, cfg, mode, appstate)
+    warned = _check(_warns(warn, rec, today), rec, counted(hist, mode), now, root, cfg, mode, appstate)
     trips = plan_morning(rec, hist + _sent(warned, now), now, root, heads, appstate)
     rode = {e["case"] for t in trips if t["ok"] for e in t.get("cases") or []}
     busy = {p for p in own if planpush.desk_working(p, now, root)
             and not any(h.get("plan_id") == p for h in planpush.today_pushes(hist, now))}
-    want = [_head(c, rec, today) for c in heads if c["id"] not in rode and (c["place"] not in busy or c.get("official"))] + want
+    want = _heads([c for c in heads if c["id"] not in rode and (c["place"] not in busy or c.get("official"))], rec, today) + want
     return warned + trips + _check(want, rec, counted(hist, mode) + _sent(warned + trips, now), now, root, cfg, mode, appstate)
+
+
+def _storms(items: list, card, same) -> list[list]:
+    """The cards grouped by storm"""
+    out: list[list] = []
+    for x in items:
+        c = card(x)
+        g = next((g for g in out if all(card(q)["group"] == c["group"] and card(q)["place"] != c["place"] and card(q)["first"] <= c["last"]
+                                        and c["first"] <= card(q)["last"] and same(q, x) for q in g)), None)
+        if g is None:
+            out.append([x])
+        else:
+            g.append(x)
+    return out
+
+
+def _join(push: dict, lead: dict, others: list[dict], rec: dict) -> dict:
+    """One push for a storm at several places: the lead card's words, every place's name, and a record of each case told."""
+    if not others:
+        return push
+    def name(c: dict) -> str:
+        p = next((p for p in rec.get("places", []) if p["id"] == c["place"]), {})
+        return pushwords.place(p.get("name")) or where(c, rec)
+    warning = push.get("warning")            # it says a name, not a number
+    names = list(dict.fromkeys(_cap(name(c)) for c in [lead, *others]))
+    said = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+    line = push["line"]
+    return push | {"line": said + line[len(names[0]):] if line.startswith(names[0]) else line,
+                   "cases": [{"case": c["id"], "p": c.get("p_max"), "said": planpush.said_number(c, rec) if warning else push["said"], "source": c.get("source")}
+                             for c in [lead, *others]],
+                   "events": push["events"] + [planpush.event_note(planpush.card_event(c, rec), c.get("p_max")) for c in others]}
+
+
+def _spanned(cs: list[dict]) -> list[dict]:
+    """The storm's cards with its whole span of days, which is what the push says for every place in it."""
+    return [c | {"first": min(x["first"] for x in cs), "last": max(x["last"] for x in cs)} for c in cs]
+
+
+def _heads(cs: list[dict], rec: dict, today: date) -> list[dict]:
+    pts = wpcfg()["changed_points"] / 100.0 + 1e-9
+
+    def same(a: dict, b: dict) -> bool:
+        if a.get("gust_ms") and b.get("gust_ms") and not warnings(a) and not warnings(b):
+            return abs(a["gust_ms"] - b["gust_ms"]) <= float(wpcfg()["same_gust_ms"]) + 1e-9
+        if a.get("p_max") is None or b.get("p_max") is None:
+            return a.get("p_max") == b.get("p_max") and a.get("official") == b.get("official")
+        return abs(planpush.said_number(a, rec) - planpush.said_number(b, rec)) <= pts      # one push says one number for both
+
+    def one(g: list[dict]) -> dict:
+        g = _spanned(g)
+        if len({c.get("official") for c in g}) > 1 and all(c.get("gust_ms") and not warnings(c) for c in g):
+            g[0]["official"] = watch.gust_words(max(c["gust_ms"] for c in g))       # two towns' gusts a little apart: the higher speaks for both
+        return _join(_head(g[0], rec, today), g[0], g[1:], rec)
+    return [one(g) for g in _storms(cs, lambda c: c, same)]
+
+
+def _warns(items: list[tuple[dict, list[str]]], rec: dict, today: date) -> list[dict]:
+    def one(g: list) -> dict:
+        cs = _spanned([c for c, _ in g])
+        return _join(_warn(cs[0], g[0][1], rec, today), cs[0], cs[1:], rec)
+    return [one(g) for g in _storms(items, lambda x: x[0], lambda a, b: sorted(a[1]) == sorted(b[1]))]
 
 
 def _one_snow(heads: list[dict]) -> list[dict]:
@@ -271,11 +360,12 @@ def warnings(card: dict) -> list[str]:
     return card.get("warnings") or ([card["official"]] if watch.is_warning(card.get("official")) else [])
 
 
-def unsent_warnings(card: dict, hist: list[dict], mode: str) -> list[str]:
+def unsent_warnings(card: dict, hist: list[dict], mode: str, rec: dict | None = None) -> list[str]:
     """The card's warnings no push has named yet."""
     ok = ("sent", "sending", "shadow") if mode == "shadow" else ("sent", "sending")
+    ids = {card["id"], *_station_cases(card, rec or {}, hist)}
     told = [h.get("line") or "" for h in hist if h.get("status") in ok
-            and (h.get("case") == card["id"] or any(e.get("case") == card["id"] for e in h.get("cases") or []))]
+            and ids & {h.get("case"), *(e.get("case") for e in h.get("cases") or [])}]
     return [n for n in warnings(card) if not any(n in line for line in told)]
 
 
@@ -286,7 +376,7 @@ def _warn(c: dict, names: list[str], rec: dict, today: date) -> dict:
 
 
 def _head(c: dict, rec: dict, today: date) -> dict:
-    return {"kind": "sw_heads_up", "case": c["id"], "p": c.get("p_max"), "group": c["group"], "source": c.get("source"), "line": heads_up_line(c, rec, today), "events": [planpush.event_note(planpush.card_event(c, rec), c.get("p_max"))]}
+    return {"kind": "sw_heads_up", "case": c["id"], "p": c.get("p_max"), "said": planpush.said_number(c, rec), "group": c["group"], "source": c.get("source"), "line": heads_up_line(c, rec, today), "events": [planpush.event_note(planpush.card_event(c, rec), c.get("p_max"))]}
 
 
 def _sent(pushes: list[dict], now: datetime) -> list[dict]:
@@ -318,7 +408,7 @@ def plan_morning(rec: dict, hist: list[dict], now: datetime, root: Path, heads: 
     got = {c["id"]: c for c in heads}
     due = planpush.morning(rec, hist, now, root, heads)
     for w in due:
-        w["cases"] = [{"case": i, "p": got[i].get("p_max"), "source": got[i].get("source")} for i in w.pop("rode")]
+        w["cases"] = [{"case": i, "p": got[i].get("p_max"), "said": planpush.said_number(got[i], rec), "source": got[i].get("source")} for i in w.pop("rode")]
     out = _check(due, rec, counted(hist, mode), now, root, cfg, mode, appstate)
     for w in out:
         w["alert_id"] = f"trip-daily-{w['plan_id']}-{today}"[:120]
@@ -338,7 +428,7 @@ def hourly(rec: dict | None, hist: list[dict], now: datetime, root: Path, appsta
     if (hh, mm) <= (loc.hour, loc.minute):
         am = _morning_odds(rec, root)
         heads = [c for c in rec.get("cards", []) if c.get("level") == "heads_up" and not planpush.gone_by(c, rec)
-                 and _last_pushed(after, c["id"], "on") is None
+                 and _told_before(c, rec, after, "on") is None
                  and not planpush.told_today(c, rec, after, now, _least(c.get("p_max"), am.get(c["id"])))]
         heads = _one_snow(heads)
         trips = plan_morning(rec, after, now, root, heads, appstate) if loc.hour < 12 else []
@@ -378,13 +468,14 @@ def refresh_warnings(rec: dict, hist: list[dict], now: datetime, root: Path, app
     cfg = acfg()
     mode = mode_of("sw_heads_up", cfg, now)
     today = now.astimezone(TZ).date()
-    want = []
+    warn, heads = [], []
     for c in rec.get("cards", []):
-        names = unsent_warnings(c, hist, mode)
+        names = unsent_warnings(c, hist, mode, rec)
         if names:
-            want.insert(0, _warn(c, names, rec, today) | {"from_refresh": True})
-        elif c.get("level") == "heads_up" and c.get("official") and watchspots.buzzes(c, rec) and _last_pushed(hist, c["id"], mode) is None:
-            want.append(_head(c, rec, today) | {"from_refresh": True})
+            warn.append((c, names))
+        elif c.get("level") == "heads_up" and c.get("official") and watchspots.buzzes(c, rec) and _told_before(c, rec, hist, mode) is None:
+            heads.append(c)
+    want = [w | {"from_refresh": True} for w in _warns(warn, rec, today) + _heads(heads, rec, today)]
     return _check(want, rec, counted(hist, mode), now, root, cfg, mode, appstate)
 
 

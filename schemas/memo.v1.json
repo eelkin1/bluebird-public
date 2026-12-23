@@ -26,7 +26,7 @@
     "drop_sources": {"type": "array", "maxItems": 3, "items": {"type": "object", "additionalProperties": false,
       "required": ["source"], "properties": {"source": {"enum": ["noaa", "ecmwf", "canada", "nbm", "wpc"]},
       "event": {"type": "string", "maxLength": 8}, "why": {"type": "string", "maxLength": 300}}}},
-    "skill": {"type": "array", "maxItems": 5, "items": {"type": "object", "additionalProperties": false,
+    "skill": {"type": "array", "maxItems": 60, "items": {"type": "object", "additionalProperties": false,
       "required": ["q", "p"], "properties": {"q": {"type": "string", "maxLength": 4},
       "p": {"type": "number", "minimum": 0, "maximum": 1}}}}
   },

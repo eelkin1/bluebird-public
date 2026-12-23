@@ -174,6 +174,18 @@ def listed(listing_dir: Path, doc_id: str = PROBE_CARD) -> bool:
     return False
 
 
+def answer_batch(run: str, out: Path, root: Path = REPO, now: datetime | None = None) -> dict:
+    """request-cards test"""
+    from bb import cards, requests
+    now = now or datetime.now(timezone.utc)
+    recs = [json.loads(p.read_text()) for p in sorted((root / "requests").glob("*/q-*.json"))]
+    recs = [r for r in recs if r.get("status") == "done" and r.get("done_utc")]
+    rec = max(recs, key=lambda r: r["done_utc"])
+    out.unlink(missing_ok=True)
+    cards.add_to_batch(out, requests._card(rec, run, now, None))
+    return {"batch": str(out), "doc_id": cards.doc_id(f"replies/{rec['id']}/reply")}
+
+
 USAGE_KEYS = ("five_hour", "seven_day", "utilization", "rate_limit", "weekly_limit", "usage_limit")
 
 
@@ -224,6 +236,8 @@ def main(argv: list[str] | None = None) -> int:
     pb = sub.add_parser("probe-card")
     pb.add_argument("--run", required=True)
     pb.add_argument("--out", type=Path, default=Path("out/probe"))
+    ab = sub.add_parser("answer-batch")
+    ab.add_argument("--run", required=True)
     pl = sub.add_parser("probe-listed")
     pl.add_argument("listing", type=Path)
     pu = sub.add_parser("probe-usage")
@@ -245,6 +259,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f"error: {e}", file=sys.stderr)
             return 1
         print(json.dumps(res))
+        return 0
+    if a.cmd == "answer-batch":
+        print(json.dumps(answer_batch(a.run, Path("out/answer_batch.json"))))
         return 0
     if a.cmd == "result":
         rows = results(a.test)

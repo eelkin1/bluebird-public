@@ -8,6 +8,12 @@ model_check:
 # case once, then code's own answer; schedule and reliability cards. Settings: config/sweep.yaml. Off = skipped.
 sweep:
   enabled: true
+early_run:
+  scheduled_minute: 27       # the schedule above
+  clear_minutes: 15          # none this close before the scheduled run (runs take 5 to 15 minutes)
+  dead_minutes: 30           # a run with no record after this long has died
+  wait_seconds: 420          # how long the scheduled run waits for an early one to finish before going ahead
+  morning: ["06:55", "09:15"]  # none from here until the 7:12 am run's record says done; after the second time it is given up on
 after_minutes: 45            # "45 minutes after each slot" (section 24); a run's own due_minutes is not used
 window_hours: 6
 out_dir: ops/runs/watchdog   # one record per watchdog run: w<RUN>.json (run-unique, section 24 "State")

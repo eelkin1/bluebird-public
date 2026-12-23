@@ -12,7 +12,7 @@ import json
 import sys
 from pathlib import Path
 
-from bb import cards, config
+from bb import appdb, cards, config
 
 PART_BYTES = 16_000          # a batch this small has always gone through by hand (the hourly runs of December)
 FIRST = ("replies~", "briefings~", "ops~")
@@ -49,13 +49,15 @@ def prepare(batch: dict, versions: dict, root: Path | None = None, only: str | N
     for w in ws:
         p = folder / f"{w['doc_id'].replace('~', '_')}.json"
         cards.write_json(p, w["data"])
-        docs.append({"doc_id": w["doc_id"], "file_path": str(p), **({"if_version": w["if_version"]} if "if_version" in w else {})})
+        docs.append({"doc_id": w["doc_id"], "file_path": str(p)})
     parts = []
     for i, part in enumerate(split(ws)):
         p = folder / f"part-{i + 1:02d}.json"
-        cards.write_json(p, {"writer": batch["writer"], "writes": part})
+        cards.write_json(p, {"ops": [{"op": w["op"], "path": f"{w['collection']}/{w['doc_id']}", "data": w["data"],
+                                      **({"ifVersion": w["if_version"]} if "if_version" in w else {})} for w in part]})
         parts.append(str(p))
-    return {"docs": docs, "parts": parts}
+    pinned = {w["doc_id"]: w["if_version"] for w in ws if "if_version" in w}
+    return {"calls": appdb.calls(docs, "cards", pinned), "parts": parts}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -69,7 +71,7 @@ def main(argv: list[str] | None = None) -> int:
     except (cards.Invalid, OSError, ValueError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
-    print('{"docs": [\n' + ",\n".join(json.dumps(d) for d in out["docs"]) + '\n],\n"parts": ' + json.dumps(out["parts"]) + "}")
+    print(appdb.show(out["calls"])[:-1] + ',\n"parts": ' + json.dumps(out["parts"]) + "}")
     return 0
 
 

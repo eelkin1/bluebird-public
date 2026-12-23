@@ -75,6 +75,19 @@ function openHour(scene, p) {
   return 0;
 }
 
+/** The observer's report of high cloud (code's words, bb.columncheck.seen_high) for an hour in which HRRR has none:
+ * that hour's own, or on the hour it is now the one before it, whose time is in the text. */
+function columnSeen(F, S, sum) {
+  const why = obj(obj(F.column).why), t = arr(S.frames).map((f) => str(f.valid_utc)), i = t.indexOf(str(F.valid_utc));
+  if (arr(why.thin_layers).concat(arr(why.cloud_layers)).some((c) => +c.top_m > 3660)) return "";
+  const at = (k) => obj(arr(sum.seen_high).find((x) => str(x.valid_utc) === t[k]));
+  const now = Math.abs(Date.now() - Date.parse(t[i].replace(/Z$/, ":00Z"))) < 3600000;
+  const r = str(at(i).text) || !now || !i ? at(i) : at(i - 1);
+  if (!str(r.text)) return "";
+  return r.text + (r.little ? " HRRR has none over your spot; those clouds may not be over you."   // review S1: a few, miles away
+    : " HRRR is missing that high cloud here, so the picture doesn't show it.");
+}
+
 function columnTick() {
   const S = colState.scene, api = colState.handle && colState.handle.api;
   if (!S || !api || api.touched || document.hidden) return;
@@ -221,17 +234,19 @@ function columnPanel() {
   const flipName = colState.flip ? (colState.flip === "hrrr" ? "HRRR" : colState.flip.toUpperCase()) + " at " + str(st.name) : "";
   const pins = arr(S.pins).filter((p) => p.valid_utc === F.valid_utc);
   const card = columnFor({ key: colState.key }), cp = obj(card && card.p);
+  // the checks (D2): what was checked and, plainly, where HRRR was wrong. The card's line is the newest (the hourly
+  // re-check updates the card, not the scene).
+  const sum = obj(Object.keys(obj(cp.checks_summary)).length ? cp.checks_summary : S.checks_summary);
+  const seen = columnSeen(F, S, sum);
   const ans = document.getElementById("col-answer");
   if (ans) ans.replaceChildren(...[h("h2.col-why", str(why.line) || ("At the ground: " + str(col.ground_type) + " (HRRR's own call).")),
+    seen ? h("p.small.tone-amber.col-seen", seen) : null,
     str(why.doubt) ? h("p.small.tone-amber.col-doubt", why.doubt) : null,
     str(S.period || cp.period) ? h("p.col-period", str(S.period || cp.period)) : null].filter(Boolean));
   const kids = [];
   const mast = columnMast(F, fsnd && fsnd.profile ? fsnd : null, flipName, pins);
   if (mast) kids.push(h("div.col-mast-wrap", mast));
   if (arr(why.steps).length) kids.push(h("ul.col-steps", arr(why.steps).map((s) => h("li", s))));
-  // the checks (D2): what was checked and, plainly, where HRRR was wrong. The card's line is the newest (the hourly
-  // re-check updates the card, not the scene).
-  const sum = obj(Object.keys(obj(cp.checks_summary)).length ? cp.checks_summary : S.checks_summary);
   if (str(sum.line)) kids.push(h("p.small.col-checks" + (sum.failed ? ".tone-amber" : ""), str(sum.line)));
   if (arr(sum.wrong).length > 1) kids.push(h("details.col-wrong", h("summary.small", "Every hour HRRR was wrong (" + arr(sum.wrong).length + ")"),
     h("ul.small", arr(sum.wrong).map((w) => h("li", str(w.check) + ", " + str(w.when) + ": " + str(w.detail))))));

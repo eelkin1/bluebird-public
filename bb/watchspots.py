@@ -180,7 +180,7 @@ def watch(run: str, name: str, lat: float, lon: float, now: datetime, root: Path
     if not plans.in_us(lat, lon, plans.cfg()) or not screen._in_box(lat, lon):
         raise ValueError(f"{name} is outside the area Bluebird can watch (the lower 48 states)")
     name = chatcast.checked({"place": name, "lat": lat, "lon": lon}, town)["place"]
-    near = float(cfg()["near_km"])
+    near = float(config.load("near")["same_town_km"])
     extra = hazards(also)
     for s in active(root):
         if s["name"].lower() == name.lower() or anyplace.km(lat, lon, s["lat"], s["lon"]) <= near:

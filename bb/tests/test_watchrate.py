@@ -75,3 +75,24 @@ def test_an_old_trip_line_without_its_point_is_checked_at_the_trips_place(tmp_pa
     got, notes = outcomes.run(datetime(2026, 12, 20, tzinfo=timezone.utc), tmp_path / "none", tmp_path, get=lambda *a: b"")
     assert asked == [{"name": "Somewhere", "lat": 39.19, "lon": -106.82}]
     assert got[0]["event"] == "watch:tp-x:2026-12-11:snow" and not notes
+
+
+def test_one_storm_over_his_town_and_the_airport_near_it_is_one_day(tmp_path):
+    """"""
+    home, plan = {"name": "Home town", "lat": 42.36, "lon": -71.06}, {"name": "Exampleton", "lat": 42.20, "lon": -70.95}
+
+    def at(ln, pt):
+        return ln | {"frame": ln["frame"] | {"at": pt}}
+    lines = [_seen("kbos", "2030-03-12", "wind") | {"on_screen": False}, _seen("kbos", "2030-03-08", "wind"),
+             *[at(_seen("home-town", d, "wind"), home) for d in ("2030-03-08", "2030-03-12", "2030-03-14")], at(_seen("p-x", "2030-03-12", "wind"), plan),
+             at(_card("h", "home-town", "wind", "2030-03-12", "2030-03-12", "2030-03-10T12:00:00Z"), home),
+             _card("k", "kbos", "wind", "2030-03-08", "2030-03-08", "2030-03-03T12:00:00Z"),
+             *[_truth(f"watch:{p}:{d}:wind", True) for p, d in (("kbos", "2030-03-08"), ("home-town", "2030-03-08"), ("kbos", "2030-03-12"),
+                                                                ("home-town", "2030-03-12"), ("p-x", "2030-03-12"), ("home-town", "2030-03-14"))]]
+    r = watchrate.live(_root(tmp_path, lines))
+    assert (r["days_with_weather"], r["caught"], [m["day"] for m in r["missed"]]) == (3, 2, ["2030-03-14"])
+
+
+def test_a_storm_only_the_unseen_airport_had_is_not_a_miss(tmp_path):
+    r = watchrate.live(_root(tmp_path, [_seen("kbos", "2030-03-12", "wind") | {"on_screen": False}, _truth("watch:kbos:2030-03-12:wind", True)]))
+    assert (r["days_checked"], r["missed"]) == (0, [])

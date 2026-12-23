@@ -48,6 +48,20 @@ def snow_number(card: dict, rec: dict) -> float | None:
     return None if hi is None else min(hi, lo)
 
 
+def said_number(card: dict, rec: dict) -> float | None:
+    """The chance a push says for a card"""
+    p = snow_number(card, rec)
+    return card.get("p_max") if p is None else p
+
+
+def one_model(card: dict, rec: dict) -> str:
+    """"""
+    p, said = card.get("p_max"), said_number(card, rec)
+    if p is None or said is None or abs(p - said) * 100 < float(pcfg()["changed_points"]) - 1e-9:
+        return ""
+    return f"One model says {render.pct_text(p)}."
+
+
 def _span(first: str, last: str, tz: ZoneInfo) -> dict:
     s = datetime.combine(date.fromisoformat(first), datetime.min.time(), tz)
     e = datetime.combine(date.fromisoformat(last) + timedelta(days=1), datetime.min.time(), tz)
@@ -217,7 +231,7 @@ def active_plans(rec: dict, now: datetime) -> list[dict]:
     today = now.astimezone(TZ).date()
     out = []
     for p in rec.get("places", []):
-        if not p.get("from") or not any(r["place"] == p["id"] for r in rec.get("trip_days") or []):
+        if not p.get("from") or p.get("covered_by") or not any(r["place"] == p["id"] for r in rec.get("trip_days") or []):
             continue
         a, b = date.fromisoformat(p["from"]), date.fromisoformat(p.get("to_date") or p["from"])
         if a - timedelta(days=int(td.get("lead_days", 5))) <= today <= b:
@@ -246,7 +260,7 @@ def _also(card: dict, rec: dict, now: datetime) -> str:
     if card.get("p_max") is None:
         return f"Also {card.get('official') or wp.WHAT.get(card['group'], card['group']).lower()}, {span}."
     what = pushwords.phrase(ev) if ev.get("threshold") else wp.WHAT.get(card["group"], card["group"]).lower()
-    return f"Also {pushwords.chance(what, card['p_max'])}, {span}."
+    return f"Also {pushwords.chance(what, said_number(card, rec))}, {span}."
 
 
 def trip_events(place: dict, rec: dict) -> list[tuple[dict, float | None]]:

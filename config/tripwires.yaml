@@ -130,11 +130,22 @@ watch:
     major_from: 0.10
   warning_groups: {Winter Storm Warning: snow, Blizzard Warning: snow_major, Ice Storm Warning: ice, High Wind Warning: wind,
                    Flash Flood Warning: rain}
+  # At a town these products, or a Weather Service gust forecast at the event's own speed, open the wind case and speak for it
+  # in place of the percentage. A forecast on two mornings running is a Heads-up; these products alone are not.
+  wind_products: [Wind Advisory, High Wind Watch]
+  # A nearby airport's own chance of strong wind, in words that name the airport. It opens a case and is logged but never
+  # sends a push.
+  airport_wind:
+    say_from: 0.50
+    near_km: 20                  # the airport named is this close to the town
+    airports:
+      - {id: korh, name: Worcester airport, lat: 42.267, lon: -71.876}     # an example
   flood_months: [4, 5, 6, 7, 8, 9, 10, 11]   # D2: NWS Flood / Flash Flood Watch as the warm-season rain wire
   heat_months: [5, 6, 7, 8, 9]                     # NWS gridpoint heat index checked these months
   spc_day48: "https://www.spc.noaa.gov/products/exper/day4-8/day{n}prob.lyr.geojson"
   push:
     changed_points: 15            # section 22 "Changed": moved 15 points across two runs
+    same_gust_ms: 2.2352          # two towns' Weather Service gusts within 5 mph are one storm, one push, saying the higher
     changed_family_points: 5
     changed_timing: log
     plan_fallback_after: "08:20"  # a plan's push stops waiting for the team; the 8:27 am hourly run sends it

@@ -32,6 +32,11 @@ function arguedEvent(room) {
   const evs = arr(room.events).filter((e) => e && e.event && isNum(e.team_pct)), any = (f) => evs.find((e) => arr(room.seats).some((s) => arr(s[f]).some((x) => x && x.event === e.event)));
   return any("moves") || any("gut") || evs[0] || null;
 }
+/** Which arguments moved the number, and what each was worth alone: "Radiational decoupling, 75% on its own." */
+function movers(room, ev) {
+  return arr(room.seats).flatMap((s) => arr(obj(s).moves)).filter((m) => m && m.event === ev.event && m.accepted && isNum(m.alone_pct))
+    .map((m) => (str(m.mechanism) || str(m.code)) + ", " + m.alone_pct + "% on its own.").join(" ");
+}
 /** The debate about one number as a chain (step 4 Q4, item 2.9): where the models started, each forecaster's own estimate
  * with an arrow against it and one line, what the Chief did. A name opens that forecaster's notes. Numbers are the card's. */
 function chainFor(room, ev) {
@@ -54,7 +59,7 @@ function chainFor(room, ev) {
   ol.append(node("final", final + "%", h("b", "Chief, the final number"), final === base
     ? took ? "Took " + took + " of " + dec.length + " changes; the number came out the same." : dec.length ? "Kept the models' number." : "Kept the models' number: nobody asked for a change."
     : "Took " + took + " of " + dec.length + (dec.length === 1 ? " change." : " changes."),
-    steps.some((s) => s.kind === "cap") ? "The limit on how far the team can move a number set it at " + final + "%." : ""));
+    [movers(room, ev), steps.some((s) => s.kind === "cap") ? "The limit on how far the team can move a number set it at " + final + "%." : ""].filter(Boolean).join(" ")));
   return h("div.chain-box", ol, silent.length ? h("p.small", "No number of their own on this: " + silent.join(", ") + ".") : null);
 }
 VIEWS.room = (id) => {

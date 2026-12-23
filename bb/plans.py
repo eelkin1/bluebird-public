@@ -851,6 +851,19 @@ def staged_change(change_id: str, root: Path | None = None, c: dict | None = Non
             "start": p["start"], "end": p["end"]}
 
 
+def _before(pid: str, root: Path, c: dict) -> str:
+    """What a plan was before it was removed: `active` only if it had got that far, else still a question."""
+    path, best = root / c["registry_file"], ("", "proposed")
+    for line in path.read_text().splitlines() if path.exists() else []:
+        try:
+            x = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(x, dict) and x.get("id") == pid and x.get("status") in ("active", "proposed"):
+            best = max(best, (str(x.get("updated_utc", "")), x["status"]), key=lambda t: t[0])
+    return best[1]
+
+
 def answer(run_id: str, pid: str, say: str, now: datetime, root: Path | None = None, c: dict | None = None) -> dict:
     """"""
     c = c or cfg()
@@ -862,6 +875,8 @@ def answer(run_id: str, pid: str, say: str, now: datetime, root: Path | None = N
         raise ValueError(f"say one of {', '.join(SAY)}")
     if _parse_utc(old["end"]) < now and say not in ("no", "remove"):
         raise ValueError("that plan is already over")
+    if say == "restore" and _before(pid, root, c) == "proposed":
+        say = "ask"
     p = dict(old, status=SAY[say], updated_utc=_utc(now), run_id=run_id)
     p.pop("missed", None)
     p.pop("ask", None)
@@ -897,14 +912,24 @@ def asks_card(slot: str, now: datetime, root: Path | None = None, c: dict | None
     return cards.validate_card(card)
 
 
-def ask_push(pushed: set[str], now: datetime, root: Path | None = None, c: dict | None = None) -> dict | None:
+def ask_push(pushed: dict[str, str], now: datetime, root: Path | None = None, c: dict | None = None) -> dict | None:
     """"""
     c = c or cfg()
     if not c["ask"]["push"]:
         return None
-    new = [p for p in waiting(now, root, c) if p["id"] not in pushed]
+    days = timedelta(days=float(c["ask"]["flight_again_days"]))
+
+    def due(p: dict) -> bool:
+        if p["id"] not in pushed:
+            return True
+        near = _parse_utc(p["start"]) - days
+        return p["type"] == "flight" and near <= now < _parse_utc(p["start"]) and pushed[p["id"]] < _utc(near)
+    new = [p for p in waiting(now, root, c) if due(p)]
     if not new:
         return None
+    if len(new) == 1 and new[0]["id"] in pushed:
+        return {"plans": [new[0]["id"]], "line": f"Still waiting for your yes: {describe(new[0], c['cards']['display_tz'])}. "
+                "Bluebird isn't watching its weather until you say yes. Open Bluebird to answer."}
     first = describe(new[0], c["cards"]["display_tz"])
     line = (f"Found in {found_in(new[0])}: {first}. Want it in your plans? Open Bluebird to say yes or no." if len(new) == 1 else
             f"Found {len(new)} things that could be plans, first {first}. Want them in your plans? Open Bluebird to say yes or no.")

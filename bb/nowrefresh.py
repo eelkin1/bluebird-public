@@ -89,8 +89,12 @@ def carry(rec: dict, morning: dict | None, today: date) -> None:
             if k in m and k not in c:
                 c[k] = dict(m[k], at_check=True) if k == "shift" else m[k]
     wires = {(w["place"], w["group"], w["date"]): w for w in rec.get("wires", [])}
+    screened = {p["id"] for p in rec.get("places", [])}
     for cid, m in sorted(mc.items()):
         if cid in ids or m["last"] < today.isoformat():
+            continue
+        if m["place"] not in screened:
+            rec.setdefault("left", []).append(m)
             continue
         ps = [wires[(m["place"], m["group"], d)] for d in _range(m["first"], m["last"])
               if (m["place"], m["group"], d) in wires]

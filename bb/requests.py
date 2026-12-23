@@ -32,7 +32,7 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from bb import cards, localcast, memory, nowwx, pack, planhours, settings, setwhere, watchspots, whereabouts
+from bb import cards, localcast, memory, nowwx, pack, planhours, planpage, settings, setwhere, watchspots, whereabouts
 
 ROOT = Path(__file__).resolve().parents[1]
 ID_RE = re.compile(r"q-[a-z0-9]{6,40}")
@@ -53,6 +53,7 @@ WHERE_TAP_RE = re.compile(r"(?:I'm here now: (.{1,80}) \(where ([a-z0-9-]{1,80})
 # "Hour by hour" for a place with no chart yet (app/src/js/47-pictures.js). Code finds the town and draws it, no agent.
 CHART_RE = re.compile(r"Hour by hour chart: (.{1,80})")
 CHART = None                      # tests set a fake getter for the chart's model data (bb.pictures)
+PLAN_PAGE = planpage.fetch        # tests set a fake: what the plan's own page reads
 PLAN_HOURS = planhours.fetch      # tests set a fake: the hourly forecast for a plan's hours
 WEATHER = None                    # tests set a fake getter for the weather card (bb.nowwx)
 THREAD_RE = re.compile(r"t-[a-z0-9]{6,40}")
@@ -476,7 +477,7 @@ def local_cards(run: str, rid: str, now: datetime, root: Path | None = None, ver
     near = [p for p in near if p.get("lat") is not None]
     out = {c["card_id"]: c for c in localcast.saved(rid, root)}
     if near:
-        out |= {c["card_id"]: c for c in localcast.build(now, run, root, version, near=near)}
+        out |= {c["card_id"]: c for c in localcast.build(now, run, root, version, only=near)}
     return list(out.values())
 
 
@@ -491,6 +492,7 @@ def plan_change_cards(run: str, now: datetime, root: Path | None = None, version
     out = [plans.asks_card(run, now, root, version=version)]
     for i in ids:
         out += wants.plan_cards(now, root, version, writer=run, hours=PLAN_HOURS, only=i)
+        out += planpage.page_cards(now, root, version, writer=run, fetch=PLAN_PAGE, only=i)
     return out
 
 
@@ -585,7 +587,8 @@ def settle(run: str, now: datetime | None = None, root: Path | None = None, batc
         except (OSError, ValueError):
             continue
         fb = root_ / "cases" / rec["case"] / "fallback.json"
-        if ph != "published" and not fb.is_file():
+        from bb import sweep
+        if ph != "published" and not sweep.answered(fb.parent, str(rec.get("received_utc") or "")):
             continue
         if ph == "published":
             head = "The full briefing is ready."

@@ -27,6 +27,10 @@ def settings() -> dict:
     return config.load("localcast")
 
 
+def near(key: str) -> float:
+    return float(config.load("near")[key])
+
+
 def _t(s) -> datetime:
     return datetime.fromisoformat(str(s).replace("Z", "+00:00"))
 
@@ -90,6 +94,8 @@ def fetch(p: dict, now: datetime, session=None, get=None, models: bool = True) -
     """The card's payload for a place {name, lat, lon, tz?}. Raises ValueError when nothing answered."""
     from bb import anyplace, watch
     base = {"kind": "local", "place": pictures.spot_id(p["lat"], p["lon"]), "name": p["name"], "lat": p["lat"], "lon": p["lon"]}
+    if p.get("station"):
+        base["station"] = True             # an airport: the page never shows it as a town's forecast
     if watch._in_box(p["lat"], p["lon"]):
         try:
             return base | _nws(p, now, session)
@@ -125,6 +131,22 @@ def text(c: dict) -> str:
 
 # ----- the places kept ready every hour -------------------------------------------------------------------------------
 
+def _airport(p: dict) -> str | None:
+    """The config/places.yaml key of the airport station a point is (not merely near: a town can be close to one)."""
+    return next((k for k, q in config.load("places")["places"].items() if q.get("asos") and km(p["lat"], p["lon"], q["lat"], q["lon"]) <= near("airport_point_km")), None)
+
+
+def _own(p: dict) -> dict:
+    """"""
+    k = _airport(p)
+    if k is None:
+        return {f: p[f] for f in ("name", "lat", "lon")}
+    t = settings()["towns"].get(k)
+    if t and p["name"].split(",")[0].split("(")[0].strip().lower() == t["name"].split(",")[0].split("(")[0].strip().lower():
+        return {f: t[f] for f in ("name", "lat", "lon")}
+    return {f: p[f] for f in ("name", "lat", "lon")} | {"station": True}
+
+
 def places(now: datetime, root: Path | None = None) -> list[dict]:
     """"""
     from bb import plans, watch, watchspots, whereabouts
@@ -139,21 +161,22 @@ def places(now: datetime, root: Path | None = None) -> list[dict]:
         got += [w for w in plans.watch_places(now, root) if _t(w["start"]) <= end]
     except Exception as e:  # noqa: BLE001
         print(f"local forecasts, plans: {type(e).__name__}", file=sys.stderr)
-    got += watchspots.active(root) + [config.place(k) for k in c["always"]]
+    got += watchspots.active(root) + [config.place(k) for k in c["always"]] + list(c["towns"].values())
     out: list[dict] = []
     for p in got:
         if p.get("lat") is None or not watch._in_box(p["lat"], p["lon"]):
             continue
-        if all(km(p["lat"], p["lon"], q["lat"], q["lon"]) > float(c["same_km"]) for q in out):
-            out.append({"name": p["name"], "lat": p["lat"], "lon": p["lon"]})
+        p = _own(p)
+        if all(km(p["lat"], p["lon"], q["lat"], q["lon"]) > near("same_spot_km") for q in out):
+            out.append(p)
     return out[:int(c["max_places"])]
 
 
-def build(now: datetime, writer: str, root: Path | None = None, version: str | None = None, near: list[dict] | None = None) -> list[dict]:
-    """A card for each of `places` (only those at one of `near`, when given). One that doesn't answer waits an hour."""
+def build(now: datetime, writer: str, root: Path | None = None, version: str | None = None, only: list[dict] | None = None) -> list[dict]:
+    """A card for each of `places` (only those at one of `only`, when given). One that doesn't answer waits an hour."""
     out = []
     for p in places(now, root):
-        if near is not None and not any(km(p["lat"], p["lon"], q["lat"], q["lon"]) <= float(settings()["same_km"]) for q in near):
+        if only is not None and not any(km(p["lat"], p["lon"], q["lat"], q["lon"]) <= near("same_spot_km") for q in only):
             continue
         try:
             out.append(card(p, now, writer, version, models=False))
@@ -198,7 +221,8 @@ def ask(run: str, rid: str, name: str, lat=None, lon=None, now: datetime | None 
     """Fetch the town's forecast for a request: {ok, name, text} with the card kept for the reply, or {ok: False, error}."""
     now = now or datetime.now(timezone.utc)
     try:
-        c = card(spot(name, lat, lon), now, run, hide_h=float(settings()["hide_h"]))
+        p = spot(name, lat, lon)
+        c = card(p | _own(p), now, run, hide_h=float(settings()["hide_h"]))
     except Exception as e:  # noqa: BLE001 - said in the answer, never a run that dies
         return {"ok": False, "error": f"no forecast for {name}: {str(e)[:200] or type(e).__name__}"}
     cards.write_json((root or config.ROOT) / "out" / "req" / rid / "local" / f"{c['payload']['place']}.json", c)

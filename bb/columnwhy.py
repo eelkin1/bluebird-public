@@ -176,7 +176,7 @@ def explain(col: dict, cfg: dict | None = None) -> dict:
         elif thin is None:
             out["line"] = "Nothing falling: no thick cloud over the spot this hour (thin cloud wasn't looked at)."
         else:
-            out["line"] = "Nothing falling: no cloud over the spot this hour."
+            out["line"] = "Nothing falling: HRRR has no cloud over the spot this hour."
     elif kinds == {"snow", "rain"} or (gt == "rain" and "snow" in kinds):
         warm = lay[0] if ground_warm else None
         if warm:

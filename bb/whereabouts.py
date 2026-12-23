@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -46,6 +47,15 @@ def home_base(at: datetime, cfg: dict | None = None) -> dict:
         else:
             break
     return here
+
+
+def town(row: dict) -> dict | None:
+    """The home base's own town"""
+    m = row.get("minute")
+    if not m:
+        return None
+    slug = re.sub(r"[^a-z0-9]+", "-", str(m["place"]).lower()).strip("-")
+    return {"id": slug[:40], "name": str(m["place"]), "lat": float(m["lat"]), "lon": float(m["lon"])}
 
 
 def _trip(at: datetime, cfg: dict, root=None) -> dict | None:
@@ -134,13 +144,14 @@ def at(when: datetime, cfg: dict | None = None, root=None, trips: bool = True) -
         if m:
             return {"place": m["name"], "tz": m["tz"], "stations": list(m.get("stations") or []), "source": "manual",
                     "lat": m["lat"], "lon": m["lon"], "base": m.get("base"), "id": m["id"], "since": m["since"],
+                    "town": next((town(r) for r in _rows(c) if m.get("base") and r["place"] == m["name"]), None),
                     "until": m["until"], "named": m["named"]}
         t = _trip(when, c, root)
         if t:
             return t
     h = home_base(when, c)
     return {"place": h.get("place", "unknown"), "tz": h.get("tz", "America/New_York"),
-            "stations": list(h.get("stations", [])), "source": "home"}
+            "stations": list(h.get("stations", [])), "source": "home", "town": town(h)}
 
 
 def tz(when: datetime, cfg: dict | None = None, root=None) -> str:
@@ -164,8 +175,10 @@ def describe(when: datetime, cfg: dict | None = None, root=None) -> str:
 
 
 def _point(here: dict, row: dict, root=None) -> tuple[float, float] | None:
-    """Coordinates for the sun: the trip's place, else the base's first station, else the row's own lat/lon."""
+    """"""
     if here["source"] == "manual":
+        if here.get("town"):
+            return here["town"]["lat"], here["town"]["lon"]
         return float(here["lat"]), float(here["lon"])
     if here["source"] == "trip":
         from bb import plans
@@ -176,6 +189,9 @@ def _point(here: dict, row: dict, root=None) -> tuple[float, float] | None:
         pl = p.get("place") or {}
         if pl.get("lat") is not None:
             return float(pl["lat"]), float(pl["lon"])
+    t = town(row)
+    if t:
+        return t["lat"], t["lon"]
     places = config.load("places")["places"]
     for st in here.get("stations") or []:
         if st in places:

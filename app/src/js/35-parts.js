@@ -34,6 +34,7 @@ function linkHash(link) {
   if (!link) return null;
   const tab = str(link.tab).toLowerCase(), id = str(link.id).toLowerCase().replace(/[^a-z0-9-]/g, "");
   if (tab === "briefings" && id) return "#briefing-" + id;
+  if ((tab === "trips" || tab === "plans") && id) return "#plan-" + id;
   if (tab === "desk" && id) return "#room-" + id;
   if (tab === "hours" && id) return "#hours-" + id;
   if (TABS.includes(tab)) { if (id) state.focusId = id; return "#" + tab; }
@@ -103,7 +104,7 @@ function planTitle(plan) {
 function miniPlan(plan) {
   const tone = planTone(plan);
   const head = h("div.between", h("h3.title-m", planTitle(plan)), str(plan.status_line) ? h("span.tag.tone-" + tone, plan.status_line) : null);
-  const c = h("a.card.mini-plan", { href: "#plans", onclick: () => { state.focusId = plan.id; }, "data-focus": plan.id }, head);
+  const c = h("a.card.mini-plan", { href: "#plan-" + plan.id, "data-focus": plan.id }, head);
   if (plan.type === "flight") {
     const f = flightParts(plan);
     c.append(h("div.flight-line.small", h("span", [f.flight, dateLabel(ymdOf(plan.start, ET))].filter(Boolean).join(" · ")),

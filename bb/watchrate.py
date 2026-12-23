@@ -44,7 +44,9 @@ def _local_day(utc: str) -> str:
 
 def place_name(pid: str, registry: dict | None = None) -> str:
     """"Boston", "Durham", or the trip's own place; never an id."""
-    return HOME.get(pid) or str(((registry or {}).get(pid) or {}).get("name") or "a place you were headed").split(",")[0]
+    from bb import whereabouts
+    towns = {t["id"]: t["name"] for r, _ in whereabouts.switches() if (t := whereabouts.town(r))}
+    return HOME.get(pid) or towns.get(pid) or str(((registry or {}).get(pid) or {}).get("name") or "a place you were headed").split(",")[0]
 
 
 def heads_ups(root: Path) -> list[dict]:
@@ -76,21 +78,31 @@ def live(root: Path) -> dict:
         ups.append({"case": d["case"], "name": place_name(where.get(d["case"], ""), registry), "group": GROUPS.get(d.get("group"), d.get("group")), "sent_utc": d["sent_utc"], "p": d.get("p"),
                     "came": o["hit"] if o and o.get("status") == "verified" else None,
                     "state": "open" if o is None else "unknown" if o.get("status") != "verified" else "over"})
-    covered: dict[tuple, str] = {}               # (place, weather, day) -> the first card that named it
+    from bb import scoring
+    area: dict[str, str] = {}
+    called: dict[str, str] = {}
+    for ln in lines:
+        f = ln.get("frame") or {}
+        if ln.get("issuer") in ("watch_screen", "watch_card", "nws_wind") and f.get("place"):
+            a = scoring.storm_area(f)
+            area[f["place"]] = a or f["place"]
+            if a:
+                called.setdefault(a, f["place"])
+    covered: dict[tuple, str] = {}               # (area, weather, day) -> the first card that named it
     for c in cards:
         f = c["frame"]
         for d in _days(f["first"], f["last"]):
-            k = (f["place"], GROUPS[f["group"]], d)
+            k = (area[f["place"]], GROUPS[f["group"]], d)
             covered[k] = min(covered.get(k, "9"), c["made_utc"])
-    seen = {ln["event"] for ln in lines if ln.get("kind") == "prediction" and ln.get("issuer") == "watch_screen"
-            and int(ln.get("lead_days", 0)) >= 1}
+    seen = {ln["event"] for ln in lines if ln.get("kind") == "prediction" and ln.get("issuer") in ("watch_screen", "nws_wind")
+            and int(ln.get("lead_days", 0)) >= 1 and ln.get("on_screen") is not False}
     days: dict[tuple, bool] = {}
     for ev, o in truth.items():
         if ev not in seen or o.get("status") != "verified" or o.get("hit") is None:
             continue
         _, place, day, group = ev.split(":")
         if group in GROUPS:
-            k = (place, GROUPS[group], day)
+            k = (area.get(place, place), GROUPS[group], day)
             days[k] = days.get(k, False) or bool(o["hit"])
     came = sorted(k for k, hit in days.items() if hit)
     day_made = {k: _local_day(covered[k]) for k in came if k in covered}
@@ -100,7 +112,7 @@ def live(root: Path) -> dict:
     return {"heads_ups": len(ups), "over": len(over), "came": sum(1 for u in over if u["came"]),
             "false_alarms": sum(1 for u in over if not u["came"]), "open": sum(1 for u in ups if u["state"] == "open"),
             "unknown": sum(1 for u in ups if u["state"] == "unknown"), "days_checked": len(days), "dates_checked": len({d for _, _, d in days}), "days_with_weather": len(came),
-            "caught": len(came) - len(missed) - len(same), "same_morning": len(same), "missed": [{"place": p, "name": place_name(p, registry), "group": g, "day": d} for p, g, d in missed], "list": ups}
+            "caught": len(came) - len(missed) - len(same), "same_morning": len(same), "missed": [{"place": p, "name": place_name(called.get(p, p), registry), "group": g, "day": d} for p, g, d in missed], "list": ups}
 
 
 def archive(root: Path) -> list[dict]:

@@ -1,6 +1,4 @@
-stations:                 # the observation for each home base (ICAO); trips and anywhere else use the nearest METAR
-  Boston: KBOS
-  "Durham (Duke)": KRDU
+stations:                 # an observation for a place by name (ICAO); anywhere else uses the nearest airport to the town
 search_box_deg: 0.75      # half-width of the box searched for the nearest METAR when a place has no station
 max_station_elev_m: 1500  # skip summit stations (Mount Washington) unless nothing else reports
 stale_minutes: 90         # an observation older than this is shown as old

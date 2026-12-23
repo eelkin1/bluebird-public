@@ -144,8 +144,8 @@ def build(places: list[dict], now: datetime, slot: str, root: Path | None = None
 
 
 def write_files(built: list[dict], root: Path | None = None) -> list[dict]:
-    """[{doc_id, file_path}]: each hours card in its own file. A run writes it to the app from the file (ArtifactData
-    `file_path`), so a few hundred numbers are never read or retyped by an agent."""
+    """[{doc_id, file_path}]: each hours card in its own file. A run writes it to the app from the file (the
+    tool's `file_path`), so a few hundred numbers are never read or retyped by an agent."""
     root = root or config.ROOT
     out = []
     for c in built:
@@ -153,6 +153,7 @@ def write_files(built: list[dict], root: Path | None = None) -> list[dict]:
         p = root / "out" / "charts" / f"{did.replace('~', '_')}.json"
         cards.write_json(p, cards.validate_card(c))
         out.append({"doc_id": did, "file_path": str(p)})
+    cards.write_json(root / "out" / "charts.json", out)       # what `python -m bb.appdb calls` reads
     return out
 
 

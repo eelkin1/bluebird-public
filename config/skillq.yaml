@@ -6,3 +6,23 @@ horizon_h: 48           # periods starting within two days
 max_places: 4           # the home places first, then live plan places (bb.officiallog.daily_places)
 max_questions: 3        # "one short number per forecaster per morning", a few questions at most
 seats: [ensemble-analyst, local-analyst, mesoscale-analyst, observations-analyst]
+
+fixed:
+  tz: America/New_York
+  start_hour: 6                    # the Weather Service's own daytime period, 6 am to 6 pm
+  hours: 12
+  rain_days: [1, 3]                # rain or snow tomorrow and in three days (how skill falls with distance)
+  gust_step_mph: 5                 # the gust line: the Weather Service's highest gust, to the nearest 5 mph,
+  gust_min_mph: 20                 #   never under 20 (airports rarely report weaker gusts)
+  snow_line_in: 1                  # asked only when the Weather Service has snow in tomorrow's forecast
+  temp_slack_k: 0.05               # a reading equal to the line counts, whatever the rounding
+  places:                          # acis: the airport's own daily snowfall; none = no snow question there
+    - {name: "Boston Logan (KBOS)", lat: 42.3606, lon: -71.0097, code: kbos, asos: BOS, acis: KBOS, setting: coast}
+    - {name: "Hyannis, Cape Cod (KHYA)", lat: 41.6719, lon: -70.2697, code: khya, asos: HYA, setting: open coast}
+    - {name: "Worcester airport (KORH)", lat: 42.2673, lon: -71.8757, asos: ORH, acis: KORH, setting: inland hills}
+    - {name: "Asheville airport (KAVL)", lat: 35.4362, lon: -82.5418, asos: AVL, acis: KAVL, setting: mountains}
+    - {name: "Raleigh-Durham airport (KRDU)", lat: 35.8776, lon: -78.7875, code: krdu, asos: RDU, acis: KRDU, setting: inland south}
+# Each forecaster's own odds on every event of the case, in the memo's `skill` list. Logged only. The Red Team and the
+# Wildcard answer after reading the others' memos, so their numbers aren't independent of them.
+own_odds: true
+own_seats: [ensemble-analyst, local-analyst, mesoscale-analyst, observations-analyst, red-team, wildcard]

@@ -78,6 +78,17 @@ def _inland() -> set[str]:
     return {x["id"] for x in config.load("tripwires")["watch"]["blend_score"].get("extra") or []}
 
 
+def storm_area(frame: dict) -> str | None:
+    """"""
+    at = frame.get("at") or {}
+    if at.get("lat") is None:
+        return None
+    c = config.load("tripwires")            # bb.watch.line_place's rule, without bringing the watch into the K-ville path
+    near = float(c["valid"].get("near_deg", 0.3))
+    return next((p for p in c["replay"]["places"] if abs(config.place(p)["lat"] - at["lat"]) <= near
+                 and abs(config.place(p)["lon"] - at["lon"]) <= near), frame["place"])
+
+
 def frame_event(key: str, frame: dict) -> dict | None:
     if frame["type"] == "event":
         ev = frame["event"]
@@ -85,8 +96,10 @@ def frame_event(key: str, frame: dict) -> dict | None:
         return {"start": start, "sig": key, "block": f"{key.split(':')[1]}:{start.astimezone(ZoneInfo(TZ)).date()}",
                 "family": key.split(":")[0]}
     if frame["type"] == "screen_day":
-        return {"start": _local_midnight(frame["date"]), "sig": key, "block": f"{frame['place']}:{frame['date']}",
-                "family": "watch_inland" if frame["place"] in _inland() else key.split(":")[0], "place": frame["place"], "group": frame["group"], "date": frame["date"]}
+        fam = key.split(":")[0]
+        town = fam == "watch" and frame["place"] not in _inland() and storm_area(frame)
+        return {"start": _local_midnight(frame["date"]), "sig": key, "block": f"{town or frame['place']}:{frame['date']}",
+                "family": "watch_inland" if frame["place"] in _inland() else "watch_town" if town else fam, "place": frame["place"], "group": frame["group"], "date": frame["date"]}
     if frame["type"] == "screen_span":
         return {"start": _local_midnight(frame["first"]), "sig": key, "block": key, "family": "card",
                 "place": frame["place"], "group": frame["group"], "date": frame["first"]}

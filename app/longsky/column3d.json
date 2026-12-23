@@ -1,0 +1,37 @@
+{
+  "note": "Changes the Long Sky build makes to app/src/column3d.js (each 'from' must be found exactly once). Colors (linear, so written darker than they look), plus: the ground starts with the model's own snow depth on it instead of an all-white ground, so white means snow. The live file is untouched until the switch.",
+  "changes": [
+    [
+      "const BARE = new THREE.Color(0x6f6450), SNOWC = new THREE.Color(0xf4f7fb), FOREST = new THREE.Color(0x2f3b33), ROCK = new THREE.Color(0x6b6f74);",
+      "const BARE = new THREE.Color(0x4a581f), SNOWC = new THREE.Color(0xf4f7fb), FOREST = new THREE.Color(0x0a2413), ROCK = new THREE.Color(0x453e2b);"
+    ],
+    [
+      "forest = new THREE.Color(0x2f3b33), rock = new THREE.Color(0x6b6f74), snow = new THREE.Color(0xf4f7fb);",
+      "forest = new THREE.Color(0x0a2413), rock = new THREE.Color(0x453e2b), snow = new THREE.Color(0x4a581f);"
+    ],
+    [
+      "color: 0x1d2430, roughness: 1",
+      "color: 0x2c1509, roughness: 1"
+    ],
+    [
+      "let bgTop = new THREE.Color(0x5f8fd0), bgBot = new THREE.Color(0xdfe9f5), fog = 1;",
+      "let bgTop = new THREE.Color(0x07298f), bgBot = new THREE.Color(0x5f95e0), fog = 1;"
+    ],
+    [
+      "bgTop = new THREE.Color(0x070b16).lerp(bgTop, day); bgBot = new THREE.Color(0x1b2436).lerp(new THREE.Color(0xf0b48a), dawn * 0.8).lerp(bgBot, day * (1 - dawn * 0.5));",
+      "bgTop = new THREE.Color(0x01030f).lerp(bgTop, day * (1 - dawn * 0.35)); bgBot = new THREE.Color(0x040f3a).lerp(new THREE.Color(0xe0683c), dawn * 0.85).lerp(bgBot, day * (1 - dawn * 0.9));"
+    ],
+    [
+      "new THREE.FogExp2(0xdfe7f2, 0.0016)",
+      "new THREE.FogExp2(0x7aa3dd, 0.0012)"
+    ],
+    [
+      "temp: false, snow: false, ltng: false",
+      "temp: false, snow: true, ltng: false"
+    ],
+    [
+      "on the ground, brown where it's bare.",
+      "on the ground, green where it's bare."
+    ]
+  ]
+}

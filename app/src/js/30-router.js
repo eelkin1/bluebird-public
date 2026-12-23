@@ -1,6 +1,6 @@
-const TABS = ["dashboard", "briefings", "kville", "plans", "scorecard"];
+const TABS = ["dashboard", "plans", "briefings", "kville", "scorecard"];
 const VIEWS = {};          // name -> () => Node   (each tab file registers its views)
-const SUB_TAB = { column: "dashboard", hours: "dashboard", knows: "dashboard", team: "briefings", briefing: "briefings", room: "briefings" };
+const SUB_TAB = { plan: "plans", column: "dashboard", hours: "dashboard", knows: "dashboard", team: "briefings", briefing: "briefings", room: "briefings" };
 const OLD_TALK = ["chat", "argue", "cross", "conference"];
 
 function parseHash(hash) {
@@ -8,7 +8,7 @@ function parseHash(hash) {
   if (TABS.includes(raw)) return { tab: raw, sub: null, arg: null };
   if (raw === "knows") return { tab: "dashboard", sub: raw, arg: null };
   if (raw === "team") return { tab: "dashboard", sub: "team", arg: "" };
-  const m = /^(briefing|room|chat|argue|cross|conference|team|column|hours)-(.+)$/.exec(raw);
+  const m = /^(plan|briefing|room|chat|argue|cross|conference|team|column|hours)-(.+)$/.exec(raw);
   if (m && /^[a-z0-9-]+$/.test(m[2])) {
     const arg = m[2].replace(/^-/, "").replace(/^.*--/, "");
     if (OLD_TALK.includes(m[1])) return { tab: "briefings", sub: "team", arg };
@@ -107,7 +107,7 @@ VIEWS.missing = () => h("div", masthead(), h("p.empty", "Nothing here. ", h("a",
 /** The page title follows the screen (screen readers announce it; the tab shows it on desktop). */
 function viewTitle(r) {
   const names = { dashboard: "Dashboard", briefings: "Briefings", kville: "K-ville", plans: "Plans", scorecard: "Scorecard", knows: "What Bluebird knows",
-    briefing: "Briefing", room: "Desk room", team: "Ask Bluebird", hours: "Hour by hour" };
+    plan: "Plan", briefing: "Briefing", room: "Desk room", team: "Ask Bluebird", hours: "Hour by hour" };
   return names[r.sub || r.tab] || "Bluebird";
 }
 

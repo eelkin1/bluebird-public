@@ -30,7 +30,7 @@ are swapped for examples, so you will meet an "Owner" who travels to "East Sampl
 | `.claude/agents/` | One instruction file per forecaster |
 | `knowledge/` | The Chief's charter, desk standards, playbooks for winter and warm weather |
 | `config/` | Places, models, thresholds, limits. Values live here, not in code |
-| `app/` | The app page (`app/src/` builds `app/page.html`) and the Home Screen widget |
+| `app/` | The app page (`app/src/` and `app/longsky/` build `app/page.html`) and the Home Screen widget |
 | `ops/` | Hooks and policies that limit what an agent may do, and the steps each scheduled run follows |
 | `records/` | Daily snow chances at four airports since December 2026, and what happened |
 | `schemas/` | The shape of a forecaster's memo |

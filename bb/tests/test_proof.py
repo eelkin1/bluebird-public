@@ -99,6 +99,8 @@ def test_the_app_is_set_beside_the_weather_service_on_the_same_days():
     b = proof.board(rows)
     assert proof.board_line(b) == ("A day ahead, Open-Meteo (a feed free weather apps use) missed by 3.6°F; the Weather Service by 1.8°F. "
                                     "Bluebird's own aren't scored yet.")
+    mine = rows + [rows[0] | {"who": "shown", "error": 0.5, "value": 280.5}]
+    assert proof.board_line(proof.board(mine)).endswith("WeatherNext, which Bluebird shows you, missed by 0.9°F; the Weather Service by 1.8°F on the same days.")
     assert b["early"] and b["days"] == 3 and proof.board([]) is None
 
 

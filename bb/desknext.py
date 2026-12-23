@@ -794,8 +794,7 @@ def step_reviewed(st: dict, redraft: bool) -> dict | None:
         return {"do": "write_cards", "batch": "out/briefing_batch.json", "rehearsal": True,
                 "say": "Rehearsal: call next --cards written."}
     return {"do": "write_cards", "batch": "out/briefing_batch.json",
-            "say": "Write the card to the app as the run step's 'Writing cards to the app' says (ArtifactData "
-                   "list, out/versions.json, bb.cards pin, ArtifactData batch; one retry on a version conflict). "
+            "say": "Write the card to the app as the run step's 'Writing cards to the app' says. "
                    "Then call next --cards written (or --cards failed)."}
 
 

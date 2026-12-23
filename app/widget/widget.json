@@ -1,15 +1,15 @@
 {
- "skill": "00a7b874.ba390039",
+ "skill": "f20da9d1.8067e33b",
  "harness": "1.1",
  "name": "Bluebird",
- "prompt": "The Claude app's Home Screen widget for my weather desk: my current answer, hourly, with a strip of the next 2 hours.",
+ "prompt": "The Claude app's Home Screen widget for my weather desk, like my dashboard: all the top information at a glance (today's headline, the weather now, the highlights, what is on watch), hourly, with a strip of the next 2 hours.",
  "look": {
   "level": 3,
-  "style": "Plain answer",
-  "idea": "The one weather question that matters now, answered",
-  "hero": "The chance, under where it is",
-  "archetype": "number",
-  "palette": "white card, ink, one blue; dark twin",
+  "style": "Dashboard paper",
+  "idea": "The top of my Bluebird dashboard at a glance",
+  "hero": "Today's headline, in the dashboard's serif",
+  "archetype": "headline",
+  "palette": "pale sky to paper, navy ink, rust and blue edges; dark twin",
   "type": "default"
  },
  "hosts": [],
@@ -26,7 +26,8 @@
    "when": "every hour",
    "reads": [],
    "most": {
-    "items": 4
+    "items": 4,
+    "points": 3
    }
   },
   {

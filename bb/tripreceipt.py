@@ -235,7 +235,7 @@ def build(plan: dict, now: datetime, root: Path, get=grib.http_get, saved: list[
                     continue
                 hap = {"hit": None, "value": None, "why": "no report came in"}
             silent |= hap["hit"] is None
-            if hap["hit"] or (d == top and (g in wanted or p >= c["show_from"])):
+            if hap["hit"] or (d is not None and p >= c["show_day_from"]) or (d == top and (g in wanted or p >= c["show_from"])):
                 shown.append((d != top, d, row(g, p, s["at"][g], hap, official(plan, g, _t(s["at"][g]), saved, d),
                                                g in s["one_day"] and d is None, d if many else None)))
         rows += [r for *_, r in sorted(shown, key=lambda x: x[:2])]

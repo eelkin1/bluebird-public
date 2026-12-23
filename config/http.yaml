@@ -22,6 +22,13 @@ hosts:
     rate_per_s: 40
     burst: 16
     max_concurrent: 16
+  land-tiles:
+    # World elevation for the Long Sky pictures (bb/land.py): one public bucket, a place is fetched once.
+    down_for_s: 600       # a silent host would hold the hourly run for minutes; after one failed request the rest wait
+    match: ["elevation-tiles-prod.s3.amazonaws.com"]
+    rate_per_s: 20
+    burst: 12
+    max_concurrent: 6
   ecmwf-s3:
     match: ["ecmwf-forecasts.s3.eu-central-1.amazonaws.com"]
     rate_per_s: 2

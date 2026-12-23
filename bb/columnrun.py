@@ -108,7 +108,7 @@ def last_cycle(key: str, root: Path = ROOT) -> str | None:
 
 
 def previous_parts(key: str, root: Path = ROOT) -> list[str]:
-    """Part ids of every earlier bake of this place still on the page (written, not yet deleted)."""
+    """Part ids of every earlier bake of this place that may still be on the page (written, not yet deleted)."""
     written, gone = [], set()
     d = root / RECORDS
     for f in sorted(d.glob("*.json")) if d.is_dir() else []:
@@ -119,6 +119,7 @@ def previous_parts(key: str, root: Path = ROOT) -> list[str]:
         for b in r.get("baked") or []:
             if b.get("key") == key:
                 written += b.get("parts", [])
+        written += (r.get("maybe_parts") or {}).get(key, [])
         gone |= set(r.get("deleted") or [])
     return [p for p in dict.fromkeys(written) if p not in gone]
 
@@ -197,10 +198,10 @@ def bake(run: str, now: dt.datetime, root: Path = ROOT, out_root: Path | None = 
             {"op": "set", "collection": "cards", "doc_id": cards.doc_id(c["card_id"]), "data": c} for c in batch_cards]},
             indent=1))
         res["batch"] = str(bp)
-    if deletes:
+    if deletes:                              # no versions: a part written twice is at 2, so the run reads them first
         dp = out_root / "deletes.json"
         dp.write_text(json.dumps({"writer": run, "writes": [
-            {"op": "delete", "collection": "scenes", "doc_id": d, "if_version": 1} for d in deletes]}, indent=1))
+            {"op": "delete", "collection": "scenes", "doc_id": d} for d in deletes]}, indent=1))
         res["deletes"] = str(dp)
         res["delete_ids"] = deletes
     return res
@@ -242,18 +243,22 @@ def recheck(key: str, now: dt.datetime, root: Path = ROOT, getter=None) -> dict 
     past = [f for f in sc["frames"] if columncheck._t(f["valid_utc"]) <= now - lag]
     ceil = [f for f in past if ("ceilometer", f["valid_utc"]) not in done]
     ball = [f for f in past if columncheck._t(f["valid_utc"]).hour in (0, 12) and ("balloon", f["valid_utc"]) not in done]
-    if not ceil and not ball:
-        return None
     cfg = column.load_config()
     kw = {"getter": getter} if getter else {}
+    # what the observer sees is wanted for the hour now, so it doesn't wait for the lag
+    had = (last["card"]["payload"].get("checks_summary") or {}).get("seen_high") or []
+    seen = columncheck.seen_high(sc, now, cfg, **kw)
+    seen = had if seen is None else seen
+    if not ceil and not ball and seen == had:
+        return None
     new = (columncheck.ceilometer({**sc, "frames": ceil}, now - lag, cfg, **kw) if ceil else []) + \
           (columncheck.balloon({**sc, "frames": ball}, now - lag, cfg, **kw) if ball else [])
     fresh = {(c["check"], c["valid_utc"]): c for c in new if c["valid_utc"] and c["status"] != "no data"}
-    if not fresh:
+    if not fresh and seen == had:
         return None
     merged = [fresh.pop((c["check"], c["valid_utc"]), c) for c in old if c["valid_utc"]] + list(fresh.values())
     merged.sort(key=lambda c: (c["check"], c["valid_utc"]))
-    summ = columncheck.summary(merged, columncheck.place_tz(sc))
+    summ = columncheck.summary(merged, columncheck.place_tz(sc)) | {"seen_high": seen}
     card = json.loads(json.dumps(last["card"]))
     card["issued_utc"] = cards.utc_text(now)
     # the same rule as column.card: checks run on past the scene's last hour, so the old time can be behind us
@@ -292,7 +297,10 @@ def record(run: str, now: dt.datetime, res: dict, wrote: dict, root: Path = ROOT
     rec = {"run": run, "at_utc": cards.utc_text(now),
            "baked": [b for b in res.get("baked", []) if wrote.get("parts") == "written"],
            "not_written": [b["key"] for b in res.get("baked", []) if wrote.get("parts") != "written"],
+           # a failed write may still have left some of these on the page: the place's next bake clears them
+           "maybe_parts": {b["key"]: b.get("parts", []) for b in res.get("baked", []) if wrote.get("parts") != "written"},
            "deleted": res.get("delete_ids", []) if wrote.get("deletes") == "written" else [],
+           "land": res.get("land", []) if wrote.get("parts") == "written" else [],      # bb.land: the ground under a place, written once
            "rechecked": res.get("rechecked", []) if wrote.get("cards") == "written" else [],
            "skipped": res.get("skipped", []), "errors": res.get("errors", []), "wrote": wrote}
     p = root / RECORDS / f"{run}.json"

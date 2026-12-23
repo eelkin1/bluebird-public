@@ -56,6 +56,10 @@ def places(cfg: dict | None = None, now: datetime | None = None) -> list[dict]:
     for pid in config.load("tripwires")["replay"]["home_bases"]:
         p = known[pid]
         out.append({"id": pid, "name": p["name"], "lat": p["lat"], "lon": p["lon"], "kind": "home"})
+    from bb import whereabouts
+    town = whereabouts.at(now or datetime.now(timezone.utc)).get("town")
+    if town:
+        out.append(dict(town, kind="home"))
     from bb import plans as bbplans   # level 4.3: every place an upcoming plan touches (both ends of a trip)
     seen = 0
     for x in bbplans.watch_places(now or datetime.now(timezone.utc)):

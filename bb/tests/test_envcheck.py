@@ -31,6 +31,7 @@ LEVEL_16_HOSTS = {"noaa-rrfs-ops-pds.s3.amazonaws.com", "ecmwf-forecasts.s3.eu-c
 # Step 1 F6 (next-phase addendum, Track E): Kalshi public market data and the WxChallenge schedule, read only.
 STEP1_F6_HOSTS = {"api.elections.kalshi.com", "www.wxchallenge.com"}
 STEP4_V2_HOSTS = {"203-0-113-10.sslip.io"}  # the minute-alert server, this exact name only (JC-S4-24)
+LONGSKY_HOSTS = {"elevation-tiles-prod.s3.amazonaws.com"}  # Long Sky: world ground heights, public, read only (bb/land.py)
 
 
 # ---------- the spec files ----------
@@ -38,7 +39,7 @@ STEP4_V2_HOSTS = {"203-0-113-10.sslip.io"}  # the minute-alert server, this exac
 def test_allowlist_is_exactly_section_24():
     hosts = envcheck.load_allowlist()
     assert len(hosts) == len(set(hosts)), "duplicate lines"
-    assert set(hosts) == SECTION_24_HOSTS | LEVEL_16_HOSTS | LEVEL_17_HOSTS | STEP1_F6_HOSTS | STEP4_V2_HOSTS
+    assert set(hosts) == SECTION_24_HOSTS | LEVEL_16_HOSTS | LEVEL_17_HOSTS | STEP1_F6_HOSTS | STEP4_V2_HOSTS | LONGSKY_HOSTS
 
 
 @pytest.mark.parametrize("banned", ["*", "*.amazonaws.com", "s3.amazonaws.com",
@@ -261,7 +262,7 @@ def test_main_writes_report_and_exit_code(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(envcheck, "SETUP_MARKER", tmp_path / "none.json")
     assert envcheck.main(["--out-dir", str(tmp_path), "--run-id", "envcheck-test"]) == 0
     report = json.loads((tmp_path / "envcheck-test.json").read_text())
-    assert report["passed"] and len(report["results"]) == 13  # 9 + RRFS ops + ECMWF ENS (1.6) + Kalshi, WxChallenge (F6)
+    assert report["passed"] and len(report["results"]) == 14  # 9 + RRFS ops + ECMWF ENS (1.6) + Kalshi, WxChallenge (F6) + land tiles (Long Sky)
     assert "ALL PASSED" in capsys.readouterr().out
 
     monkeypatch.delenv("BLUEBIRD_ROLE")

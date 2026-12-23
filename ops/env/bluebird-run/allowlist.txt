@@ -20,6 +20,7 @@ noaa-rrfs-ops-pds.s3.amazonaws.com
 ecmwf-forecasts.s3.eu-central-1.amazonaws.com
 noaa-rtma-pds.s3.amazonaws.com
 noaa-urma-pds.s3.amazonaws.com
+elevation-tiles-prod.s3.amazonaws.com
 pypi.org
 files.pythonhosted.org
 api.anthropic.com

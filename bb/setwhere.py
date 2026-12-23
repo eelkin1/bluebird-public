@@ -184,10 +184,17 @@ def undo(run: str, change_id: str, now: datetime, cfg: dict | None = None, root=
 def screen_id(here: dict, when: datetime, root=None) -> str | None:
     """"""
     from bb import watch
+    if here.get("town"):
+        return here["town"]["id"]
+    home = W.at(when, None, root, trips=False).get("town")
+    if home and here.get("lat") is not None and watch._near(here, home):
+        return home["id"]
     if here.get("source") == "manual" and (row := watch.plan_there(here, when, root)):
-        return watch.line_place(row["lat"], row["lon"]) or row["id"]
+        return watch.at_station(row["lat"], row["lon"]) or row["id"]
+    if here.get("source") == "manual":
+        return here.get("id")
     st = next((s for s in here.get("stations") or [] if s in watch.cfg()["replay"]["places"]), None)
-    return st or (here.get("id") if here.get("source") == "manual" else None)
+    return st
 
 
 def payload(when: datetime, cfg: dict | None = None, root=None) -> dict:

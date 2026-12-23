@@ -25,6 +25,8 @@ function expired(c, now, today, family) {
   return cardsUnder(family).some((o) => Date.parse(o.issued_utc) > st);
 }
 
+/** Words that are true only on the day they were written. */
+const DAYWORD = /\b(today|tonight|tomorrow|yesterday|overnight|this (morning|afternoon|evening))\b/i;
 const model = {
   where() {
     const w = here();
@@ -66,11 +68,15 @@ const model = {
     const c = card("now/dashboard/top");
     if (c) {
       const p = obj(c.payload);
-      return { headline: str(p.headline), spans: arr(p.headline_spans).filter((s) => s && typeof s.t === "string"),
+      // The Editor sleeps from midnight to 6: words like "today" written yesterday are about the wrong day (app/widget/widget.js has the same rule)
+      const tz = model.where().tz, updated = str(p.updated_utc) || c.issued_utc, past = !!Date.parse(updated) && ymdIn(tz, Date.parse(updated)) < ymdIn(tz);
+      const kept = (x) => !past || !DAYWORD.test(x), first = kept(str(p.headline)) ? null : model.watch().find((x) => (x.level === "heads_up" || x.level === "watching") && x.title);
+      const headline = kept(str(p.headline)) ? str(p.headline) : first ? first.title : "Nothing on watch. Today's read comes in the morning.";
+      return { headline, spans: headline === str(p.headline) ? arr(p.headline_spans).filter((s) => s && typeof s.t === "string") : [],
         tone: ["calm", "heads_up", "alert"].includes(p.tone) ? p.tone : "calm",
         items: arr(p.highlights).map((x) => ({ text: str(x.text), figures: arr(x.figures).map((f) => str(f && f.text)).filter(Boolean),
-          link: x.link && typeof x.link === "object" ? x.link : null })).filter((x) => x.text),
-        foot: str(p.foot), by: str(p.by), updated: str(p.updated_utc) || c.issued_utc, card: c, stale: isStale(c) };
+          link: x.link && typeof x.link === "object" ? x.link : null })).filter((x) => x.text && kept(x.text)),
+        written: arr(p.highlights).length > 0, foot: kept(str(p.foot)) ? str(p.foot) : "", by: str(p.by), updated: str(p.updated_utc) || c.issued_utc, card: c, stale: isStale(c) };
     }
     // v1: the Standing Watch summary is the closest thing to a headline
     const s = card("now/watch/summary");
@@ -290,9 +296,9 @@ function planSpan(start, end) {
 }
 function latestUnder(prefix) { return cardsUnder(prefix).sort((a, b) => str(b.issued_utc).localeCompare(str(a.issued_utc)))[0] || null; }
 /** Today's date "YYYY-MM-DD" in a zone. */
-function ymdIn(tz) {
+function ymdIn(tz, at) {
   const p = {};
-  for (const x of new Intl.DateTimeFormat("en-US", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(nowDate())) p[x.type] = x.value;
+  for (const x of new Intl.DateTimeFormat("en-US", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(at ? new Date(at) : nowDate())) p[x.type] = x.value;
   return `${p.year}-${p.month}-${p.day}`;
 }
 /** "Updated 6:27 pm" plus " · old" when the card is past its stale time. */

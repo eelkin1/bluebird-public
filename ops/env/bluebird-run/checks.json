@@ -8,6 +8,7 @@
     {"name": "noaa-gfs-bucket", "url": "https://noaa-gfs-bdp-pds.s3.amazonaws.com/?list-type=2&max-keys=1"},
     {"name": "noaa-rrfs-ops-bucket", "url": "https://noaa-rrfs-ops-pds.s3.amazonaws.com/?list-type=2&max-keys=1"},
     {"name": "ecmwf-ens-bucket", "url": "https://ecmwf-forecasts.s3.eu-central-1.amazonaws.com/?list-type=2&max-keys=1"},
+    {"name": "land-tiles", "url": "https://elevation-tiles-prod.s3.amazonaws.com/terrarium/0/0/0.png"},
     {"name": "pypi", "url": "https://pypi.org/simple/pytest/"},
     {"name": "kalshi-public", "url": "https://api.elections.kalshi.com/trade-api/v2/series/KXHIGHTBOS"},
     {"name": "wxchallenge", "url": "https://www.wxchallenge.com/schedule.php"}

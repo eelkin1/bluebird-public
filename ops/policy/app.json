@@ -1,12 +1,23 @@
 {
-  "_about": "Run role only. ArtifactData may touch only these app URLs; Claude Docs tools only these doc ids (the S9 fallback), and never delete. The Artifact tool may do two things, both on widget.url only: read it, and publish widget.file as its data.json (step 4 V3). Protected path: a run cannot write it.",
-  "version": 1,
+  "_about": "Run role only. ArtifactData may touch only these app URLs; Claude Docs tools only these doc ids (the S9 fallback), and never delete. The Artifact tool may do two things, both on widget.url only: read it, and publish widget.file as its data.json (step 4 V3). From 22 Dec 2026 the platform offers the mcp__claude-artifacts__ tools instead: app_db is what they may do to the app's database (app_slugs), and widget.slugs, widget.read_files and widget.publish_as what they may do to the widget. Protected path: a run cannot write it.",
+  "version": 2,
   "app_urls": ["https://claude.ai/artifact/EXAMPLE6dc347516b06657"],
+  "app_slugs": ["00000000-0000-4000-8000-000000000001", "https://claude.ai/artifact/EXAMPLE6dc347516b06657"],
+  "app_db": {
+    "read": ["cards", "taps", "requests", "scenes"],
+    "write": ["cards", "scenes"],
+    "delete": ["scenes/", "cards/ops~test~"],
+    "files_under": "out",
+    "typed_from": "out/send"
+  },
   "widget": {
     "url": "https://claude.ai/artifact/EXAMPLE3a2627b40813629",
     "file": "out/widget/data.json",
     "read_actions": ["read", "list_files"],
-    "publish_keys": ["action", "url", "file_path", "root", "label", "base_version"]
+    "publish_keys": ["action", "url", "file_path", "root", "label", "base_version"],
+    "slugs": ["00000000-0000-4000-8000-000000000002", "https://claude.ai/artifact/EXAMPLE3a2627b40813629"],
+    "read_files": ["data.json", "SKILL.md"],
+    "publish_as": "data.json"
   },
   "docs_fallback_ids": ["EXAMPLEdocid0000000000"]
 }

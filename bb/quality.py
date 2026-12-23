@@ -39,7 +39,11 @@ def describe(case: str, root: Path, cases_cfg: dict, bar: dict) -> dict:
     stations = {str(e.get("place", {}).get("station", "")).upper() for e in evs} - {""}
     here = _where(asked, cases_cfg)
     here_st = {str(s).upper() for s in here.get("stations", [])}
-    where_he_is = bool(stations & (here_st | {str(s).upper() for s in bar["always_counts_as_away"]}))
+    town, near = here.get("town"), []
+    if town:
+        from bb import watch
+        near = [e for e in evs if (e.get("place") or {}).get("lat") is not None and watch._near(town, e["place"])]
+    where_he_is = bool(near) or bool(stations & (here_st | {str(s).upper() for s in bar["always_counts_as_away"]}))
     non_temp = any(e.get("variable") not in TEMP_VARS for e in evs)
     overnight = bool(evs) and all(e.get("variable") in TEMP_VARS and e.get("statistic") == "min"
                                   and str(e.get("place", {}).get("station", "")).upper() in KVILLE_STATIONS

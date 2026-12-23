@@ -67,23 +67,23 @@ ALERT_FIELDS = ("event", "severity", "urgency", "certainty", "onset", "ends", "e
                 "headline", "messageType", "senderName")
 
 
-def parse_alerts(doc: dict) -> list[dict]:
-    """Active alerts at a point, newest first, with only the fields a card needs."""
+def parse_alerts(doc: dict, text: bool = False) -> list[dict]:
+    """Active alerts at a point, newest first, with only the fields a card needs; `text` adds the office's own words."""
     out = []
     for f in doc.get("features") or []:
         p = f.get("properties") or {}
-        out.append({k: p.get(k) for k in ALERT_FIELDS} | {"id": p.get("id")})
+        out.append({k: p.get(k) for k in ALERT_FIELDS + (("description", "instruction") if text else ())} | {"id": p.get("id")})
     return sorted(out, key=lambda a: a.get("sent") or "", reverse=True)
 
 
 _SECTION = re.compile(r"^\.KEY MESSAGES\.\.\.\s*$(.*?)^&&", re.M | re.S)
-_ITEM = re.compile(r"^\s*(?:\d+\)|[-*])\s+")
+_ITEM = re.compile(r"^\s*(?:\d+\)|\d\.|[-*])\s+")
 _ASOF = re.compile(r"^\s*As of .*\.\.\.\s*$", re.I)
 
 
 def key_messages(text: str) -> list[str]:
     """The numbered or bulleted items under `.KEY MESSAGES...`, wrapped lines joined.
-    Offices differ: Raleigh writes `1) ...`, Boston `- ...`. No section gives an empty list."""
+    Offices differ: Raleigh writes `1) ...`, Boston `- ...`, Gray `1. ...`. No section gives an empty list."""
     m = _SECTION.search(text or "")
     if not m:
         return []
@@ -139,8 +139,8 @@ def forecast(url: str, session: net.Session | None = None) -> dict:
     return parse_forecast(_get(url, session))
 
 
-def alerts(lat: float, lon: float, session: net.Session | None = None) -> list[dict]:
-    return parse_alerts(_get(f"{API}/alerts/active?point={lat:.4f},{lon:.4f}", session))
+def alerts(lat: float, lon: float, session: net.Session | None = None, text: bool = False) -> list[dict]:
+    return parse_alerts(_get(f"{API}/alerts/active?point={lat:.4f},{lon:.4f}", session), text)
 
 
 def afd(wfo: str, session: net.Session | None = None, keep_sections: bool = False) -> dict:

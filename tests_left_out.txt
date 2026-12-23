@@ -43,3 +43,7 @@ bb/tests/test_evalrun.py  # reads the private evals
 bb/tests/test_kville_config.py  # reads a policy file that is not in this copy
 bb/tests/test_page_v2.py::test_built_page_is_current  # the page is built, not kept here
 bb/tests/test_proof.py::test_wrong_trips_and_k_ville_nights_are_misses_and_a_sentence_is_one  # reads a receipt set up by hand, which is not in this copy
+bb/tests/test_snapshot.py::test_places_add_valid_plans_only  # these three read forecasts recorded for the bases before a home had its own town
+bb/tests/test_snapshot.py::test_write_two_places_shares_nothing_and_counts_gaps
+bb/tests/test_snapshot.py::test_afd_fetched_once_per_office
+bb/tests/test_page_longsky.py::test_longsky_in_browser  # its browser tests draw the private sample cards

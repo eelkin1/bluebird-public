@@ -194,25 +194,30 @@ function seriesWords(plan) {
 }
 const hourWord = (t, tz) => clock(new Date(t), tz).replace(":00", "");
 
-/** The stacked picture: temperature, chance of rain or snow, gusts, cloud, on one time axis. */
+/** The stacked picture: temperature, chance of rain or snow, gusts, cloud, on one time axis. `span`: "2d" and "7d" run from
+ *  now; "day" is one day, any day, exactly the steps it is given, with the clock under it as in "2d". */
 function meteogram(p, span) {
-  const tz = p.tz, now = Date.now(), end = span === "2d" ? now + 48 * HOUR : Infinity;
+  const tz = p.tz, now = Date.now(), byClock = span === "2d" || span === "day", end = span === "2d" ? now + 48 * HOUR : Infinity;
   const st = p.steps.map((s) => ({ t: Date.parse(s[0]), tk: s[1], g: s[2], cl: s[3], wet: s[4], sn: s[5] })).filter((s) => s.t <= end + 3 * HOUR);
-  const hr = span === "2d" && p.hourly ? arr(p.hourly.rows).map((r) => ({ t: Date.parse(r[0]), k: r[1], g: r[2], cl: r[3], rain: r[4], snow: r[5] })).filter((r) => r.t >= now - HOUR && r.t <= end) : [];
+  const hr = byClock && p.hourly ? arr(p.hourly.rows).map((r) => ({ t: Date.parse(r[0]), k: r[1], g: r[2], cl: r[3], rain: r[4], snow: r[5] })).filter((r) => r.t >= now - HOUR && r.t <= end) : [];
   const hourly = hr.length >= 12;
-  const W = wide() ? 640 : 326, L = 30, R = 10, t0 = Math.min(st[0].t - 3 * HOUR, hourly ? hr[0].t : Infinity), t1 = st[st.length - 1].t;
+  const W = wide() ? 640 : 326, L = 34, R = 10, t0 = Math.min(st[0].t - 3 * HOUR, hourly ? hr[0].t : Infinity), t1 = st[st.length - 1].t;
   const x = (t) => L + (t - t0) / (t1 - t0) * (W - L - R);
-  const P = { t: [22, 96], w: [148, 60], g: [238, 54], c: [322, 12] }, H = 362;
+  // each picture has its own name, its own room and its own hours, so it reads by itself
+  const P = { t: [54, 130], w: [246, 78], g: [386, 78], c: [526, 16] }, H = 566, panels = Object.values(P);
   const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart meteo", role: "img", "aria-label": "Hour by hour in " + p.title + ": temperature, chance of rain or snow, wind gusts and cloud" });
   // days: a line at each local midnight, its name at the top
   const mids = dayTicks(t0, t1, tz, x, 1e9);
-  for (const m of mids) svg.append(svgEl("line", { x1: m.x, x2: m.x, y1: 14, y2: H - 18, class: "day" }));
+  for (const m of mids) for (const [top, ht] of panels) svg.append(svgEl("line", { x1: m.x, x2: m.x, y1: top, y2: top + ht, class: "day" }));
   const edges = [t0].concat(mids.map((m) => m.t), [t1]);
   for (let i = 0; i < edges.length - 1; i++) if (x(edges[i + 1]) - x(edges[i]) > 38) svg.append(svgText((x(edges[i]) + x(edges[i + 1])) / 2, 10, zoned(new Date((edges[i] + edges[i + 1]) / 2), tz, { weekday: "short", day: "numeric" }).replace(",", ""), "dayname"));
-  const every = span === "2d" ? 6 : 12;
+  const every = byClock ? 6 : 12;
   for (let t = Math.ceil(t0 / HOUR) * HOUR; t <= t1; t += HOUR) {
     const hh = +zoned(new Date(t), tz, { hour: "2-digit", hourCycle: "h23" });
-    if (hh % every === 0 && (span === "2d" || hh === 12) && x(t) > L + 8 && x(t) < W - R - 8) svg.append(svgText(x(t), H - 4, hourWord(t, tz).replace(/ ([ap])m$/, "$1")));
+    if (hh % every === 0 && (byClock || hh === 12) && x(t) > L + 8 && x(t) < W - R - 8) {
+      const day = !byClock || hh === 0, word = day ? zoned(new Date(t), tz, { weekday: "short" }) : hourWord(t, tz).replace(/ ([ap])m$/, "$1");      // midnight is named for the day it starts
+      for (const [top, ht] of panels) svg.append(svgText(x(t), top + ht + 16, word, day ? "dayname" : ""));
+    }
   }
   const band = (pts, y) => svgEl("path", { class: "band", d: "M" + pts.map((q) => x(q.t).toFixed(1) + " " + y(q.v[2]).toFixed(1)).join(" L") + " L" + pts.slice().reverse().map((q) => x(q.t).toFixed(1) + " " + y(q.v[0]).toFixed(1)).join(" L") + " Z" });
   const line = (pts, y, cls) => svgEl("path", { class: cls, d: pathOf(pts.map((q) => [x(q.t), y(q.v)])) });
@@ -223,12 +228,15 @@ function meteogram(p, span) {
   const grid = (s, by, unit) => { for (let v = s.lo; v <= s.hi + 1e-9; v += by) svg.append(svgEl("line", { x1: L, x2: W - R, y1: s.y(v), y2: s.y(v), class: "grid" }), svgText(L - 5, s.y(v) + 4, v + unit, "tick", "end")); };
   // temperature
   const tb = st.map((s) => ({ t: s.t, v: s.tk.map(kToF) })), th = hr.map((r) => ({ t: r.t, v: kToF(r.k) }));
-  const tv = tb.flatMap((q) => q.v).concat(th.map((q) => q.v)), tby = Math.max(...tv) - Math.min(...tv) > 40 ? 20 : 10, ts = scale(P.t, tv, tby);
+  const tv = tb.flatMap((q) => q.v).concat(th.map((q) => q.v)), tby = Math.max(...tv) - Math.min(...tv) > 50 ? 20 : 10, ts = scale(P.t, tv, tby);
   grid(ts, tby, "°");
   svg.append(band(tb, ts.y));
   if (ts.lo < 32 && ts.hi > 32) svg.append(svgEl("line", { x1: L, x2: W - R, y1: ts.y(32), y2: ts.y(32), class: "freeze" }));
   svg.append(hourly ? line(th, ts.y, "ln hrrr") : line(tb.map((q) => ({ t: q.t, v: q.v[1] })), ts.y, "ln"));
-  if (ts.lo < 32 && ts.hi > 32) svg.append(svgText(W - R - 2, ts.y(32) - 4, "freezing", "tick halo", "end"));      // over the line, with its own edge
+  if (ts.lo < 32 && ts.hi > 32) {                                                  // named at the end where the temperature is farther from it
+    const off = (q) => Math.min(...q.map((s) => Math.abs(s.v[1] - 32))), n = Math.ceil(tb.length / 6), left = off(tb.slice(0, n)) > off(tb.slice(-n));
+    svg.append(svgText(left ? L + 2 : W - R - 2, ts.y(32) - 4, "freezing", "tick halo", left ? "start" : "end"));
+  }
   // rain or snow: a bar for each step, over the hours it covers
   const yw = (v) => P.w[0] + (1 - v) * P.w[1];
   for (const v of [0, 0.5, 1]) svg.append(svgEl("line", { x1: L, x2: W - R, y1: yw(v), y2: yw(v), class: v ? "grid" : "axis" }), svgText(L - 5, yw(v) + 4, v * 100 + (v === 1 ? "%" : ""), "tick", "end"));
@@ -246,10 +254,11 @@ function meteogram(p, span) {
   }
   // cloud: a strip, darker for more
   svg.append(svgEl("rect", { x: L, y: P.c[0], width: W - L - R, height: P.c[1], class: "sky" }));
-  const cloud = hourly ? hr.map((r, i) => ({ t: r.t, from: i ? hr[i - 1].t : r.t - HOUR, c: r.cl })) : st.map((s, i) => ({ t: s.t, from: i ? st[i - 1].t : s.t - 3 * HOUR, c: s.cl }));
+  const last = hourly ? hr[hr.length - 1].t : -Infinity, steps = st.map((s, i) => ({ t: s.t, from: Math.max(last, i ? st[i - 1].t : s.t - 3 * HOUR), c: s.cl })).filter((c) => c.t > last);
+  const cloud = (hourly ? hr.map((r, i) => ({ t: r.t, from: i ? hr[i - 1].t : r.t - HOUR, c: r.cl })) : []).concat(steps);      // where HRRR's hours end, the models' own steps go on
   for (const c of cloud) if (isNum(c.c) && x(c.t) > L) { const a = Math.max(L, x(c.from)); svg.append(svgEl("rect", { x: a.toFixed(1), y: P.c[0], width: Math.max(0, x(c.t) - a).toFixed(1), height: P.c[1], class: "cloud", opacity: (c.c / 100 * 0.75).toFixed(2) })); }
-  svg.append(svgText(L, P.t[0] - 0 + P.t[1] + 24, "Chance of rain or snow", "ptitle", "start"), svgText(L, P.g[0] - 8, "Wind gusts, mph", "ptitle", "start"), svgText(L, P.c[0] - 7, "Cloud", "ptitle", "start"));
-  svg.append(svgEl("line", { class: "cursor", y1: 14, y2: H - 18, x1: 0, x2: 0 }));
+  for (const [[top], words] of [[P.t, "Temperature, °F"], [P.w, "Chance of rain or snow"], [P.g, "Wind gusts, mph"], [P.c, "Cloud (darker is cloudier)"]]) svg.append(svgText(0, top - 14, words, "ptitle", "start"));
+  svg.append(svgEl("line", { class: "cursor", y1: P.t[0], y2: P.c[0] + P.c[1], x1: 0, x2: 0 }));
 
   const near = (t) => st.reduce((a, b) => (Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a), st[0]);
   const cover = (t) => st.find((s) => s.t >= t) || st[st.length - 1];          // the block those hours belong to
@@ -318,7 +327,7 @@ VIEWS.hours = (id) => {
   root.append(h("h1.title-xl", p.title), placeChips(p.place));
   if (isHere) root.append(h("p.hours-now", h("b", wx.temp), " now" + (wx.sky ? ", " + wx.sky : ""), h("span.small", [wx.feels ? "feels like " + wx.feels : "", wx.wind ? "wind " + wx.wind : "", wx.gust ? "gusts " + wx.gust : ""].filter(Boolean).map((s) => " · " + s).join(""))));
   root.append(segment("two", [["2d", "Next 2 days"], ["6d", "6 days"]], pic.span, (v) => { pic.span = v; }),
-    h("div.card.meteo-card", m.node, chartKey(m), h("p.small", "The real temperature can land outside the range; the models aren't corrected for this spot."
+    h("div.card.meteo-card", chartKey(m), m.node, h("p.small", "The real temperature can land outside the range; the models aren't corrected for this spot."
       + (m.ice ? " Ice isn't shown apart: rain at or below freezing could be ice." : ""))));
   const md = modelDay(p);
   if (md) root.append(h("div.card", md));

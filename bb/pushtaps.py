@@ -12,8 +12,7 @@ from bb import config
 OUT_DIR = "out/taps"
 APPSTATE = "out/appstate.json"
 LIST = {"do": "list_taps", "out_dir": OUT_DIR,
-        "say": "ArtifactData: action list, url APP, collection taps, out_dir out/taps (repeat with the cursor into the "
-               "same out_dir while it says there are more pages). Then call next --taps listed (or --taps failed if "
+        "say": "Read the app's taps as 'Reading a collection' in ops/run-steps/app-tools.md says. Then call next --taps listed (or --taps failed if "
                "the call failed)."}
 
 

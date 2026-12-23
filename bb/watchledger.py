@@ -4,18 +4,6 @@ Replan addendum 5.3: "The Scorekeeper scores every number the desk issues ... St
 and fizzles ... WeatherNext is scored as its own issuer." Review 4.5 S9: WPC's snow odds are kept
 as shown so they can be scored beside NBM and GEFS.
 
-One morning screen (watch/runs/m*.json) gives these prediction lines:
-- `watch_screen`: the screen's odds for each place, day and hazard (what the wire compared with its
-  line), and `nbm` / `gefs`: the source behind it, so a source can be scored on its own.
-  Event `watch:<place>:<date>:<group>`, frame `screen_day` (verified by the replay's own truth:
-  bb.tripreplay.truth_span and events, the truth the lines were tuned on).
-- `wpc`: WPC snow and ice odds per 24-hour period (framed events; ice is always unverified).
-- `wn3_shown`: WeatherNext's daily high and low (median and the outer percentile it shows),
-  event `wn3:<place>:<date>:high|low`, frame `screen_day` group high/low, scored on the
-  official daily maximum and minimum.
-- `watch_card`: each Standing Watch card (a case): its level and peak odds, event
-  `card:<id>`; the case verifies if any of its days met the hazard (a fizzle if none).
-
     python -m bb.watchledger --run RUN --screen watch/runs/mX.json [--root ledger] [--dry-run]
 """
 
@@ -27,7 +15,7 @@ import sys
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from bb import cards, config, ledger
+from bb import cards, config, ledger, watch
 
 GROUP_TRUTH = {"ice_hi": "ice"}         # ice_hi shares the freezing-rain truth proxy (JC-37)
 
@@ -48,21 +36,37 @@ def lines(rec: dict) -> list[dict]:
             frame = {**frame, "at": at[frame["place"]]}
         ln = {"kind": "prediction", "issuer": issuer, "event": event, "made_utc": made,
               "screen_run": rec["run"], "frame": frame, **extra}
-        if p is None and "quantiles" not in extra:
+        if p is None and "quantiles" not in extra and "said" not in extra:
             return {**ln, "status": "gap"}
         return {**ln, "status": "ok", **({} if p is None else {"p_raw": round(float(p), 4)})}
 
-    for w in rec.get("wires", []) + rec.get("shown", []):
+    twice = {q["id"] for q in rec.get("places", []) if isinstance(q, dict) and q.get("covered_by")}   # scored at its home base
+    words = watch.wind_words(rec)
+    unseen = rec.get("station_wires", [])
+    for w in rec.get("wires", []) + rec.get("shown", []) + unseen:
+        if w["place"] in twice:
+            continue
         g = w["group"]
         frame = {"type": "screen_day", "place": w["place"], "date": w["date"], "group": GROUP_TRUTH.get(g, g)}
         ev = f"watch:{w['place']}:{w['date']}:{g}"
         lead = _lead(rec, w["date"])
-        out.append(pred("watch_screen", ev, frame, w.get("p"), lead_days=lead, line=w.get("line"),
-                        source=w.get("source"), tuned=w.get("line") is not None))
+        if g != "wind" or (w["place"], w["date"]) not in words:
+            out.append(pred("watch_screen", ev, frame, w.get("p"), lead_days=lead, line=w.get("line"),
+                            source=w.get("source"), tuned=w.get("line") is not None, **({"on_screen": False} if w in unseen else {})))
         if w.get("nbm_p") is not None:
             out.append(pred("nbm", ev, frame, w["nbm_p"], lead_days=lead))
         if w.get("source") == "gefs" and w.get("p") is not None:
             out.append(pred("gefs", ev, frame, w["p"], lead_days=lead))
+    in_town = watch.towns(rec) - twice
+
+    def windy(place: str, d: str) -> tuple:
+        return f"watch:{place}:{d}:wind", {"type": "screen_day", "place": place, "date": d, "group": "wind"}
+    asked = {(p, d) for p, ds in (rec.get("nws_gusts") or {}).items() for d in ds} | set(words)
+    for place, d in sorted(k for k in asked if k[0] in in_town):
+        said = (place, d) in words
+        out.append(pred("nws_wind", *windy(place, d), lead_days=_lead(rec, d), said=said, **({"words": words[(place, d)]} if said else {})))
+    for x in rec.get("airport_wind") or []:
+        out.append(pred("airports_wind", *windy(x["place"], x["date"]), x["p"], lead_days=_lead(rec, x["date"]), said=x["said"]))
     from bb import snowstart, tripscore
     for b in rec.get("blend_days", []):
         for hz in ("snow_lo", "snow_hi"):
@@ -114,6 +118,7 @@ def lines(rec: dict) -> list[dict]:
     for place, doc in (rec.get("wn3") or {}).items():
         if not isinstance(doc, dict):                  # the "label" entry
             continue
+        place = doc.get("station") or place             # scored where it was read
         for d in doc.get("days", []):
             if d.get("hours", 0) < 24:                  # a partial day isn't the day's extreme
                 continue

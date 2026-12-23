@@ -2,7 +2,8 @@
 url: https://claude.ai/artifact/EXAMPLE3a2627b40813629
 out_file: out/widget/data.json
 out_dir: ops/runs/widget    # one small record a day of what was published
-max_items: 4                # the answer on top, then what else is on watch
+max_items: 4                # what is on watch, the first in worth at the top
+points: 3                   # of the Dashboard's highlights, how many the largest size may show
 near_tie: 10                # points: a heads-up this close under a likelier item still goes above it
 days: 7                     # days of odds under an answer
 plan_ahead_days: 10         # a plan starting later than this isn't on the widget yet

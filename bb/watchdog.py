@@ -485,6 +485,9 @@ def _why(f: dict, took: dict | None, wcfg: dict) -> str:
 
 def step_start(st: dict, now: datetime, refs) -> None:
     wcfg = settings()
+    if st.get("early"):      # bb.earlyrun: only the scheduled run judges, takes over and reports other runs
+        st.update(checked_utc=cards.utc_text(now), first_today=False, health=[], step="cards", took_over=None)
+        return
     found = check(now, refs, wcfg)
     st["findings"] = [dict(f.as_dict(), key=f.key) for f in found]
     st["checked_utc"] = cards.utc_text(now)
@@ -646,7 +649,8 @@ def step_models(st: dict, now: datetime) -> None:
     from bb import modelcheck
     new = sorted(m for m, r in res.items() if r.get("status") == "new")
     st["models"] = {"result": modelcheck.summary_line(res), "new": new,
-                    "status": {m: r.get("status") for m, r in res.items()}}
+                    "status": {m: r.get("status") for m, r in res.items()},
+                    "why": {m: str(r.get("detail"))[:200] for m, r in res.items() if r.get("status") in ("gap", "late")}}
 
 
 OFFICIALS = None        # tests set a fake: fn(now, run) -> {"ok", "path", "lines", "errors"} or {"skipped"}; None = bb.officiallog
@@ -720,7 +724,7 @@ def step_minute(st: dict, now: datetime) -> dict | None:
     """The minute alerts' hourly exchange (bb.minutelink"""
     from bb import minutelink, pushtaps
     fn = MINUTE
-    if fn is None and (st.get("no_commit") or not minutelink.cfg().get("host")):
+    if st.get("early") or fn is None and (st.get("no_commit") or not minutelink.cfg().get("host")):
         st["minute_done"] = True
         return None
     if st.get("taps") is None:
@@ -928,7 +932,7 @@ def step_refresh(st: dict, now: datetime) -> dict | None:
         return None
     st["refresh"] = dict(out, result="skipped" if out.get("skipped") else
                          "changed" if out.get("changed") else "no change")
-    if (settings().get("now_refresh") or {}).get("warning_push", True):
+    if (settings().get("now_refresh") or {}).get("warning_push", True) and not st.get("early"):
         st["refresh_push"] = {"record": out["record"] if out.get("changed") else None, "i": 0, "results": []}
     if out.get("batch"):
         defer(st, "refresh", _root() / out["batch"])
@@ -987,7 +991,8 @@ def step_sweep(st: dict, now: datetime) -> dict | None:
             return None
         from bb import sweep
         def fn(now, run, root, batch, no_commit, findings=None):  # noqa: E306
-            return sweep.run(now, run, root, batch, no_commit=no_commit, no_fire=no_commit, findings=findings)
+            return sweep.run(now, run, root, batch, no_commit=no_commit, no_fire=no_commit, findings=findings,
+                             act=not st.get("early"))
     try:
         out = fn(now, st["run"], _root(), _root() / "out" / SWEEP_BATCH, bool(st.get("no_commit")),
                  findings=st.get("findings") or [])
@@ -1034,8 +1039,11 @@ def _plan_found(st: dict, now: datetime) -> list[dict]:
     """"""
     from bb import plans, watchpush as wp
     try:
-        told = {i for h in wp.history(_root()) if h.get("kind") == "plan_found" and h.get("status") != "failed"
-                for i in h.get("plans") or []}
+        told: dict[str, str] = {}
+        for h in wp.history(_root()):
+            if h.get("kind") == "plan_found" and h.get("status") != "failed":
+                at = str(h.get("sent_utc") or h.get("sending_utc") or h.get("shadow_utc") or "")
+                told.update({i: max(at, told.get(i, "")) for i in h.get("plans") or []})
         p = plans.ask_push(told, now, _root())
     except Exception as e:  # noqa: BLE001
         st["requests"]["plan_found"] = f"failed: {type(e).__name__}: {str(e)[:100]}"
@@ -1058,6 +1066,9 @@ def _step_requests(st: dict, now: datetime) -> dict | None:
     """Requests that didn't come back (step 3 C1"""
     from bb import pushtable, pushtaps, requestwatch as rw, watchpush as wp
     rq = st.setdefault("requests", {"results": []})
+    if st.get("early"):
+        rq["result"], rq["done"] = "left to the scheduled run", True
+        return None
     if "pushes" not in rq:
         if "listing" not in rq:
             if not rw.cfg().get("overdue_push", False):
@@ -1071,8 +1082,7 @@ def _step_requests(st: dict, now: datetime) -> dict | None:
                 return None
             st["step"] = "requests_listed"
             return {"do": "list_requests", "out_dir": REQUESTS_DIR,
-                    "say": "ArtifactData: action list, url APP, collection requests, out_dir out/requests (repeat with "
-                           "the cursor into the same out_dir while it says there are more pages). Then call next "
+                    "say": "Read the app's requests as 'Reading a collection' in ops/run-steps/app-tools.md says. Then call next "
                            "--requests listed (or --requests failed if the call failed)."}
         if rq["listing"] != "listed":
             rq["result"], rq["done"] = "requests list failed", True
@@ -1144,8 +1154,9 @@ def step_charts(st: dict, now: datetime) -> dict | None:
             return None
 
         def fn(run, t):
-            from bb import pictures, watch
-            return pictures.build(watch.places(t, _root())[0], t, run, _root())
+            from bb import pictures, planpage, watch
+            screened = watch.places(t, _root())[0]
+            return pictures.build(screened + planpage.own_places(t, _root(), screened), t, run, _root())
     try:
         from bb import pictures
         had = _charts_written(now)
@@ -1179,6 +1190,7 @@ def _charts_written(now: datetime) -> dict[str, str]:
     return out
 
 
+LAND = None            # tests set a fake: fn(run, now) -> bb.land.due's result; None = bb.land.due
 COLUMN = None          # tests set a fake: fn(run, now) -> bb.columnrun.bake's result; None = bb.columnrun.bake
 
 
@@ -1200,6 +1212,17 @@ def step_column(st: dict, now: datetime) -> dict | None:
     except Exception as e:  # noqa: BLE001 - the Column never breaks the watchdog
         st["column"] = {"result": f"failed: {type(e).__name__}: {str(e)[:120]}"}
         return None
+    if not res.get("docs"):         # an hour without a new sky: the land under any new place (bb.land), so neither waits on the other
+        try:
+            if LAND is not None or COLUMN is None:
+                from bb import land
+                docs, errs = (LAND or (lambda run, t: land.due(t, _root() / "out" / "land" / run, _root())))(st["run"], now)
+                if docs:
+                    res.update(docs=docs, land=[d["doc_id"] for d in docs])
+                if errs:
+                    res["land_errors"] = errs
+        except Exception as e:  # noqa: BLE001 - a drawing never breaks the watchdog
+            res["land_errors"] = [f"{type(e).__name__}: {str(e)[:120]}"]
     st["column"] = {"res": res, "wrote": {}, "result": "nothing due" if not res.get("docs") else "baked"}
     if not res.get("docs") and res.get("batch"):        # a re-check only: the card again, with the new checks
         st["column"]["result"] = "re-checked"
@@ -1212,10 +1235,13 @@ def step_column(st: dict, now: datetime) -> dict | None:
         _column_finish(st, now)
         return None
     st["step"] = "column_parts"
-    return {"do": "write_scenes", "docs": [{"doc_id": d["doc_id"], "file_path": d["file"]} for d in res["docs"]],
-            "say": "For each doc in order: ArtifactData action set, url APP, collection scenes, doc_id and file_path as "
-                   "printed (never paste a file's content). Then call next --scenes written (or --scenes failed if "
-                   "any write failed)."}
+    docs = [{"doc_id": d["doc_id"], "file_path": d["file"]} for d in res["docs"]]
+    p = _root() / "out" / "scenes.json"                       # what `python -m bb.appdb calls` reads
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(docs, indent=1) + "\n")
+    return {"do": "write_scenes", "docs": docs,
+            "say": "Write each file to the app as the run step's `write_scenes` says (never open or paste a file's "
+                   "content). Then call next --scenes written (or --scenes failed if any write failed)."}
 
 
 def _column_finish(st: dict, now: datetime) -> None:
@@ -1231,7 +1257,11 @@ def _column_finish(st: dict, now: datetime) -> None:
         again = ", ".join(r["key"] for r in res["rechecked"])
         c["result"] = (f"3D sky checks updated for {again}" if wrote.get("cards") == "written"
                        else f"3D sky checks for {again} not written")
-    if not st.get("no_commit") and (res.get("baked") or res.get("errors") or res.get("rechecked")):
+    if res.get("land") or res.get("land_errors"):
+        said = (f"land for {len(res['land'])} new place(s) " + ("on the page" if wrote.get("parts") == "written" else "not written")) if res.get("land") else ""
+        said = "; ".join(x for x in (said, "land failed: " + "; ".join(res["land_errors"])[:160] if res.get("land_errors") else "") if x)
+        c["result"] = said if c["result"] in ("baked", "nothing due") else f"{c['result']}; {said}"
+    if not st.get("no_commit") and (res.get("baked") or res.get("errors") or res.get("rechecked") or res.get("land")):
         from bb import columnrun
         columnrun.record(st["run"], now, res, wrote)
         c["record"] = True
@@ -1274,8 +1304,12 @@ def step_dashboard(st: dict, now: datetime, agents: dict[str, str]) -> dict | No
             d["agent_id"] = aid
             if top is None and d["state"] == "spawned" and aid:
                 d.update(state="resumed", problems=probs)
+                try:                                    # the second try is happening anyway: the plans' words get theirs too
+                    more = dashboard.plan_problems(st["run"], aid, root)
+                except Exception:  # noqa: BLE001
+                    more = []
                 return {"do": "resume", "seats": [{"seat": dashboard.SEAT, "agent_id": aid,
-                                                   "message": dashboard.RESUME.format(problems="; ".join(probs)[:800])}],
+                                                   "message": dashboard.RESUME.format(problems="; ".join(probs)[:800] + ("; and in plans: " + "; ".join(more)[:600] if more else ""))}],
                         "say": "SendMessage the Dashboard Editor its message, wait for its reply, then call next "
                                f"with --agent dashboard-editor={aid}."}
             if top is None:
@@ -1288,6 +1322,14 @@ def step_dashboard(st: dict, now: datetime, agents: dict[str, str]) -> dict | No
             return None
         batch.unlink(missing_ok=True)
         cards.add_to_batch(batch, dashboard.card(st["run"], now, top, st["run"]))
+        if d["state"] in ("editor", "code") and d.get("agent_id"):       # its words on each plan's own page (bb.planpage)
+            try:
+                pages, d["plan_problems"] = dashboard.plan_cards(st["run"], d["agent_id"], now, root, sweep_batch)
+                for c in pages:
+                    cards.add_to_batch(batch, c)
+                d["plans_worded"] = len(pages)
+            except Exception as e:  # noqa: BLE001 - code's words are already on those pages
+                d["plan_problems"] = [f"{type(e).__name__}: {str(e)[:120]}"]
         d["headline"] = top["headline"]
         defer(st, "dashboard", batch)
         return None
@@ -1368,7 +1410,7 @@ def _refresh_note(st: dict) -> str:
     if w:
         out += f" · sweep: {w.get('result')}" + (f", settled {len(w['settled'])}" if w.get("settled") else "")
     rq = st.get("requests") or {}
-    if rq.get("result") not in (None, "off", "not run (rehearsal)", "none overdue", "skipped (quiet hours or paused)"):
+    if rq.get("result") not in (None, "off", "not run (rehearsal)", "none overdue", "skipped (quiet hours or paused)", "left to the scheduled run"):
         out += f" · requests: {rq['result']}"
     col = st.get("column") or {}
     if col.get("result") not in (None, "off", "nothing due", "not run (rehearsal)"):
@@ -1533,7 +1575,8 @@ def next_instruction(run: str, *, took_over: str | None = None, taps: str | None
             c = st["column"]
             c["wrote"]["parts"] = "written" if scenes == "written" else "failed"
             scenes = None
-            if c["wrote"]["parts"] == "written" and (c.get("res") or {}).get("batch"):
+            res = c.get("res") or {}
+            if (c["wrote"]["parts"] == "written" or res.get("land")) and res.get("batch"):      # new land isn't part of the card: a failed one doesn't hold it
                 st["step"] = "column_cards"
                 ins = {"do": "write_cards", "batch": str(Path(c["res"]["batch"]).relative_to(_root())),
                        "say": "Write this batch to the app as the run step's 'Writing cards to the app' says, then "
@@ -1547,8 +1590,7 @@ def next_instruction(run: str, *, took_over: str | None = None, taps: str | None
             if c["wrote"]["cards"] == "written" and (c.get("res") or {}).get("deletes"):
                 st["step"] = "column_deletes"
                 ins = {"do": "delete_scenes", "batch": str(Path(c["res"]["deletes"]).relative_to(_root())),
-                       "say": "Read the batch; ArtifactData once: action batch, url APP, writes = its writes array "
-                              "exactly. Then call next --scenes written (or --scenes failed)."}
+                       "say": "Delete the batch's documents as the run step's `delete_scenes` says. Then call next --scenes written (or --scenes failed)."}
             else:
                 _column_finish(st, clock)
         elif s == "column_deletes":
@@ -1615,6 +1657,10 @@ def main(argv: list[str] | None = None) -> int:
         if not NEXT_RE.match(a.run):
             print(json.dumps({"ok": False, "error": f"run id {a.run!r} is not wYYYYMMDDTHHMMSSZ"}))
             return 1
+        st = load(a.run)
+        if st["step"] == "start" and not (st.get("early") or a.now or a.no_fetch or a.no_commit):
+            from bb import earlyrun
+            earlyrun.wait_clear()
         ins = next_instruction(a.run, took_over=a.took_over, taps=a.taps, cards_result=a.cards, pushed=a.pushed,
                                scenes=a.scenes, requests_listed=a.requests, widget=a.widget, files=a.files,
                                now=now if a.now else None, no_commit=a.no_commit,

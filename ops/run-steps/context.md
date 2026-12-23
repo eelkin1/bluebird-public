@@ -64,12 +64,12 @@ staging file.
 6. If a command prints no JSON (a crash), run it once more. If it still fails, reply with its last line
    and stop.
 
-**Writing cards to the app** (APP = `https://claude.ai/artifact/EXAMPLE6dc347516b06657`):
-1. ArtifactData: action `list`, url APP, collection `cards`, out_dir `out/listing`.
-2. Write `out/versions.json` (Write tool): each listed document id mapped to its version (`{}` if empty).
-3. Run `uv run --frozen python -m bb.cards pin --versions out/versions.json --batch BATCH`
-4. Read BATCH; ArtifactData once: action `batch`, url APP, `writes` = its `writes` array exactly.
-5. On a version conflict, repeat 1 to 4 once.
+**Writing cards to the app**: read `ops/run-steps/app-tools.md` once and follow its section of that name, steps 1 to 4 (you may read only `cards`, and
+write only the plan cards code put in files). If your session has ArtifactData instead: action `list`, url
+`https://claude.ai/artifact/EXAMPLE6dc347516b06657`, collection `cards`, out_dir `out/listing` (again with its cursor while there are more pages);
+write `out/versions.json` (each document id mapped to its version); run
+`uv run --frozen python -m bb.cards pin --versions out/versions.json --batch BATCH`; Read BATCH; then action `batch`, url as before, `writes` = its
+`writes` array exactly.
 
 Code commits the records to main. Never commit or push yourself, to any branch; if your environment
 reminds you about a working branch or unpushed files, answer only "Records are saved to main by

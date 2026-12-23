@@ -1,7 +1,5 @@
 """What the Home Screen widget shows (step 4 V3): one small file the hourly run publishes to the widget's own artifact.
 
-The widget works nothing out: every number and phrase here is the one the app, the briefing and the pushes already use.
-
     python -m bb.widgetfeed [--now UTC] [--card FILE ...] [--out FILE]
 """
 
@@ -14,10 +12,10 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from bb import config, planpush, plans, pushwords, render, units, wants, watch, watchpush, whereabouts
+from bb import config, dashboard, planpush, plans, pushwords, render, units, wants, watch, watchpush, whereabouts
 
 UTC = timezone.utc
-WEATHER, MINUTES = "now/weather/here", "now/minute/here"
+WEATHER, MINUTES, READ = "now/weather/here", "now/minute/here", "now/dashboard/top"
 
 
 def cfg() -> dict:
@@ -126,7 +124,10 @@ def watch_items(rec: dict, now: datetime, c: dict, with_answer: set[str]) -> lis
         p = w.get("p_max") if one is None else one
         if not ev.get("threshold") or w.get("p_max") is None:
             if not w.get("official"):            # storms, heat or a model shift: named, since no single chance says it
-                out.append({"kind": "open", "rank": 3, "title": _cap(str(w.get("why") or "").removeprefix("SPC ")) or watchpush.WHAT.get(w["group"], "On watch"),
+                near = next((x["airport"] for x in rec.get("airport_wind") or [] if w["group"] == "wind" and x["said"] and x["place"] == w["place"]
+                             and x["date"] == w["first"]), None)
+                title = f"Strong wind likely at {near}, nearby" if near else _cap(str(w.get("why") or "").removeprefix("SPC "))
+                out.append({"kind": "open", "rank": 3, "title": title or watchpush.WHAT.get(w["group"], "On watch"),
                             "brief": watchpush.WHAT.get(w["group"], "On watch"), **base, **blank})
             continue
         out.append({"kind": "watch", "rank": 2, "heads_up": w.get("level") == "heads_up", "title": _cap(pushwords.phrase(ev)), "brief": brief(w["group"]),
@@ -152,14 +153,53 @@ def _card(cards_in: list[dict], card_id: str) -> dict:
     return next((x.get("payload") or {} for x in reversed(cards_in) if x.get("card_id") == card_id), {})
 
 
-def temperature(wx: dict) -> dict | None:
-    """The newest of the station's reading and the model's, as the app's weather line shows; never an old reading."""
-    obs, cur = wx.get("obs") or {}, (wx.get("model") or {}).get("current") or {}
-    t, at = (cur.get("temp_c"), cur.get("t_utc")) if cur.get("temp_c") is not None else \
-        (obs.get("temp_c"), obs.get("obs_utc")) if not obs.get("old") else (None, None)
+SKY = {"SKC": "clear", "CLR": "clear", "NSC": "clear", "CAV": "clear", "FEW": "mostly clear", "SCT": "partly cloudy", "BKN": "mostly cloudy",
+       "OVC": "overcast", "VV": "fog"}               # the app's own words (app/src/js/20-data.js METAR_COVER)
+KIND = {**dict.fromkeys((71, 73, 75, 77, 85, 86), "Snow"), **dict.fromkeys((56, 57, 66, 67), "Ice"), **dict.fromkeys((95, 96, 99), "Storms")}
+
+
+def temperature(wx: dict, now: datetime | None = None, tz: str = "America/New_York") -> dict | None:
+    """The Dashboard's weather line: the station's reading unless it is old, else the model's; the sky in the app's words;
+    and what comes next, the likeliest hour of rain or snow from 20% up, or gusts from 20 mph (model.weatherNow)."""
+    obs, model = wx.get("obs") or {}, wx.get("model") or {}
+    cur = model.get("current") or {}
+    use = obs.get("temp_c") is not None and not obs.get("old")
+    t, at = (obs["temp_c"], obs.get("obs_utc")) if use else (cur.get("temp_c"), cur.get("t_utc"))
     if t is None or not at:
         return None
-    return {"text": units.render(float(t) + 273.15, "temperature", 0), "at": at, "where": pushwords.place(wx.get("place"))}
+    cover = str(obs.get("cover") or "").upper()
+    sky = (SKY.get(cover[:3]) or SKY.get(cover[:2]) or "") if use else ""
+    nxt, best = None, None
+    for h in model.get("hours") or []:
+        p, start = h.get("precip_prob"), wants._parse(h.get("t_utc"))
+        if p is None or p < 20 or start is None or (now and start + timedelta(hours=1) <= now) or (best and p <= best[0]):
+            continue
+        best = (p, start, KIND.get(h.get("code"), "Rain"))
+    gust = obs.get("gust_ms") if use and obs.get("gust_ms") is not None else cur.get("gust_ms")
+    if best:
+        loc = best[1].astimezone(ZoneInfo(tz))
+        nxt = f"{best[2]} {loc.hour % 12 or 12} {'am' if loc.hour < 12 else 'pm'} {round(best[0])}%"
+    elif gust is not None and units.from_si(float(gust), "speed", "mph") >= 20:
+        nxt = f"Gusts {units.from_si(float(gust), 'speed', 'mph'):.0f} mph"
+    return {"text": units.render(float(t) + 273.15, "temperature", 0), "at": at, "where": pushwords.place(wx.get("place")), "sky": sky, "next": nxt}
+
+
+def read_of(cards_in: list[dict], root: Path) -> dict | None:
+    """Today's read as the Dashboard has it: this hour's card, or the Editor's last top when this hour wrote none.
+    {at, headline, tone, points: the highlights' words}. The words are the Editor's, already checked by bb.dashboard."""
+    card = next((x for x in reversed(cards_in) if x.get("card_id") == READ), None)
+    if card:
+        top, at = card.get("payload") or {}, (card.get("payload") or {}).get("updated_utc") or card.get("issued_utc")
+    else:
+        try:
+            last = json.loads((root / dashboard.LAST).read_text())
+            top, at = last.get("top") or {}, last.get("at_utc")
+        except (OSError, ValueError, AttributeError):
+            return None
+    if not top.get("headline") or not at:
+        return None
+    return {"at": at, "headline": top["headline"], "tone": top.get("tone") or "calm",
+            "points": [h["text"] for h in top.get("highlights") or [] if h.get("text")][:int(cfg()["points"])]}
 
 
 def minutes(card: dict) -> dict | None:
@@ -180,7 +220,9 @@ def build(now: datetime, root: Path | None = None, cards_in: list[dict] = ()) ->
     rec = planpush.newest(now, root)
     items = plan_items(rec, now, root, c)
     if rec:
-        items += watch_items(rec, now, c, {i["plan"] for i in items})
+        seen = watch_items(rec, now, c, {i["plan"] for i in items})
+        best = {(i["where"], i["brief"]): i["p"] for i in seen if i["p"] is not None}
+        items = [i for i in items if best.get((i["where"], i["brief"]), -1) < i["p"]] + seen
     items.sort(key=lambda i: (i["rank"], -((i["p"] or 0) + (int(c["near_tie"]) if i.get("heads_up") else 0)), i["last"]))
     q = quiet_item(rec, c) if rec else None
     if q and (not items or all(i["rank"] == 9 for i in items)):
@@ -189,7 +231,7 @@ def build(now: datetime, root: Path | None = None, cards_in: list[dict] = ()) ->
         items.append(q)
     here = whereabouts.at(now, root=root)
     out = {"v": 1, "at": pushwords.utc_text(now), "numbersAt": rec["at_utc"] if rec else None, "tz": here["tz"],
-           "place": pushwords.place(here["place"]), "temp": temperature(_card(cards_in, WEATHER)),
+           "place": pushwords.place(here["place"]), "read": read_of(cards_in, root), "temp": temperature(_card(cards_in, WEATHER), now, here["tz"]),
            "minutes": minutes(_card(cards_in, MINUTES)),
            "items": [{k: v for k, v in i.items() if k not in ("rank", "plan", "heads_up")} for i in items[:int(c["max_items"])]]}
     if len(json.dumps(out, ensure_ascii=False).encode()) > int(c["max_bytes"]):

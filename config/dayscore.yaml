@@ -16,7 +16,7 @@ high_hours: [7, 20]                # 7 am to 8 pm
 low_hours: [19, 9]                 # 7 pm the evening before to 9 am
 names:
   nws: Weather Service
-  shown: What Bluebird showed
+  shown: WeatherNext, as shown
   blend: National Blend
   openmeteo: Open-Meteo (free app feed)
   ecmwf: Raw European model

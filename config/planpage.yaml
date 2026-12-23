@@ -1,0 +1,31 @@
+reach_days: 6             # the Weather Service's daily forecast covers a date from this many days before it
+chart_days: 10            # a plan this close gets model rows and an hour-by-hour chart for its own spot
+same_spot_km: 3           # unless a place Bluebird already pulls is this near
+notes_days: 3             # the forecast office's own notes show once a plan is this close
+text_max: 3000            # a warning's own text is cut here
+notes_max: 6
+page_stale_h: 3
+# Weather worth naming when code writes the judgement itself (SI). A day that meets none of these is an ordinary day.
+rough:
+  pop: 0.55               # chance of rain or snow
+  gust_ms: 17.8           # 40 mph
+  cold_k: 260.9           # 10 F
+  heat_k: 308.2           # 95 F
+last_good_h: 6            # a read that fails shows the last good one this long, with its time
+# The Editor's words are dropped when a day's number moves this far from the one they were written on.
+moved: {temp_k: 4, pop: 0.3, gust_ms: 4.5}
+# The Dashboard Editor writes the judgement for the nearest plans in the run it already makes; code checks it.
+judged_plans: 4
+headline_max: 80
+point_max: 180
+points_max: 3
+hold_h: 9                 # the Editor's words stand this long (overnight) while the warnings and each day's words are the same
+tones: [calm, heads_up, alert]
+# Advice the forecast doesn't give is refused, as on the Dashboard; these words of its list are plain nouns on a trip ("a calm stay").
+nouns_ok: [stay, travel, drive]
+advice_re: "\\b(?:stay (?:home|inside|indoors|safe|warm|dry|off|away|put|alert)|(?:drive|travel) (?:early|earlier|late|later|slow\\w*|careful\\w*|before|after|instead|only)|should|must|don't|do not)\\b"
+# A briefing files itself under a plan when it is about that spot and those dates (bb.subjects.plan_of), named or not.
+attach:
+  km: 25
+  overlap: 0.5            # at least this share of the question's window, or of the plan, is shared
+  span_x: 3               # and a question much longer than the plan (this many times, 36 h at least) is about more than the plan

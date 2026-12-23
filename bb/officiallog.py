@@ -379,7 +379,9 @@ def main(argv: list[str] | None = None) -> int:
             if not a.force and not daily_due(now):
                 print(json.dumps({"ok": True, "skipped": "not due"}))
                 return 0
-            path, n, bad = write("daily", a.run, now, daily_places(now))
+            from bb import skillq                 # the standing questions' places, logged but not counted as home
+            places = daily_places(now)
+            path, n, bad = write("daily", a.run, now, places + skillq.standing_places(places))
     except (OSError, ValueError, KeyError) as e:
         print(json.dumps({"ok": False, "error": f"{type(e).__name__}: {str(e)[:160]}"}))
         return 2

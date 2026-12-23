@@ -74,11 +74,12 @@ def test_every_place_he_has_a_stake_in_once_and_never_a_station_for_a_town(monke
     monkeypatch.setattr(watchspots, "active", lambda root=None: [ASPEN])
     names = [p["name"] for p in localcast.places(NOW)]
     assert names[:2] == ["Exampleton", "Aspen, CO"] and "Late, MA" not in names and "Exampleton, CO" not in names
-    assert len(names) == 2 + len(localcast.settings()["always"])
+    c = localcast.settings()
+    assert len(names) == 2 + len(c["always"]) + 1 and names[-1] == c["towns"]["kbos"]["name"]     # Durham shares K-ville's
     monkeypatch.setattr(localcast, "FETCH", fake)
     got = localcast.build(NOW, RUN, version="t")
     assert len({c["card_id"] for c in got}) == len(names) and not any(cards.retired(c["card_id"]) for c in got)
-    assert [c["payload"]["name"] for c in localcast.build(NOW, RUN, version="t", near=[ASPEN])] == ["Aspen, CO"]
+    assert [c["payload"]["name"] for c in localcast.build(NOW, RUN, version="t", only=[ASPEN])] == ["Aspen, CO"]
 
 
 def test_a_question_about_a_town_brings_its_forecast_back_with_the_answer(root):
@@ -107,3 +108,22 @@ def test_the_desk_can_fetch_another_town(root):
     out = chat.local(RUN, "q-aspen001", "Aspen, CO", now=NOW, root=root)
     assert out["ok"] and "high near 28" in out["output"] and len(localcast.saved("q-aspen001", root)) == 1
     assert not chat.local(RUN, "q-nothere1", "Aspen, CO", now=NOW, root=root)["ok"]
+
+
+def test_an_airport_is_marked_and_the_town_it_stands_in_for_has_its_own_point(monkeypatch):
+    air, town = config.place("kbos"), localcast.settings()["towns"]["kbos"]
+    monkeypatch.setattr(whereabouts, "here", lambda now, root=None: {"place": "Boston", "lat": air["lat"], "lon": air["lon"]})
+    monkeypatch.setattr(plans, "watch_places", lambda now, root=None: [
+        {"name": air["name"], "lat": air["lat"], "lon": air["lon"], "start": "2030-01-18T00:00:00Z"}])
+    monkeypatch.setattr(watchspots, "active", lambda root=None: [])
+    got = localcast.places(NOW)
+    assert got[0] == {k: town[k] for k in ("name", "lat", "lon")}
+    assert [p["name"] for p in got if p.get("station")] == [air["name"]]
+    monkeypatch.setattr(nwsapi, "points", lambda *a, **k: {"forecast_url": "x"})
+    monkeypatch.setattr(localcast, "_nws", lambda p, now, session=None: {"source": "s"})
+    assert localcast.fetch(got[1], NOW)["station"] is True and "station" not in localcast.fetch(got[0], NOW)
+
+
+def test_the_page_uses_the_same_distances():
+    js = (config.ROOT / "app" / "assist.js").read_text()
+    assert f"SAME_KM = {localcast.near('same_spot_km'):g}, NAME_KM = {localcast.near('same_name_km'):g};" in js

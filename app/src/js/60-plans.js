@@ -8,7 +8,7 @@ function wantLine(want) {
   return want.prefer === "no" ? "you want no " + w : "you want " + w;
 }
 function planWhen(plan) {
-  const s = ymdOf(plan.start, ET), e = ymdOf(plan.end, ET);
+  const s = ymdOf(plan.start, ET), e = ymdOf(isFinite(Date.parse(plan.end)) ? iso(new Date(Date.parse(plan.end) - 1000)) : plan.end, ET);      // an end at midnight is the day before
   if (!s) return "";
   return s === e || !e ? dateLabel(s) : dateLabel(s) + " – " + dateLabel(e);
 }
@@ -161,6 +161,8 @@ function townForecast(plan) {
   return h("div.town-fc", h("p.small", h("b", "The forecast for " + str(p.name))),
     ...[...days].map(([k, d]) => h("p.plan-hours", h("b", dateLabel(k) + ": "), [d.words, d.bits.join(", "), d.p ? d.p + "% chance of rain or snow" : ""].filter(Boolean).join(", ") + ".")),
     ...arr(p.alerts).map((a) => h("p.plan-hours", h("b", "In effect: "), str(a.event) + ".")),
+    [...days.values()].some((d) => d.p) && plan.answer && str(plan.answer.shown) && isNum(plan.answer.line_m)
+      ? h("p.small", `These are ${p.source === "National Weather Service" ? "the Weather Service's" : "the models'"} chances of any rain or snow. Bluebird's ${plan.answer.shown} is for ${inchesOf(plan.answer.line_m)} in or more of snow over the stay.`) : null,
     h("p.small", str(p.source) + ", updated " + shortWhen(p.forecast_utc, ET) + " ET"));
 }
 function answerAsk(a, yes) {
@@ -210,61 +212,15 @@ function openPlanTime(plan) {
   } }, h("label", h("span.small", "Starts (Eastern time)"), a), h("label", h("span.small", "Ends (Eastern time)"), b), err,
     h("button.btn.primary", { type: "submit" }, "Save")));
 }
-function planCard(plan) {
-  const tone = planTone(plan), kind = plan.type === "flight" ? "Flight" : plan.type === "trip" ? "Trip" : cap(str(plan.type).replace(/_/g, " ") || "Plan");
-  const f = plan.type === "flight" ? flightParts(plan) : null;
-  const c = h("article.card.plan", { "data-focus": plan.id },
-    h("div.between", h("span.small", [kind, f && f.flight, planWhen(plan)].filter(Boolean).join(" · ")),
-      str(plan.status_line) ? h("span.tag.tone-" + tone, plan.status_line) : null),
-    h("div.between.plan-top", h("h2.title-l.plan-t", planTitle(plan)),
-      /^p-/.test(plan.id) ? null : h("button.icon-btn.plan-menu", { type: "button", "aria-label": "Plan menu: " + planTitle(plan), onclick: (ev) => { ev.preventDefault(); openPlanMenu(plan); } }, icon("dots", 22))));
-  const own = plan.type === "trip" || f;
-  const sub = (own ? [plan.type === "trip" ? str(plan.title).replace(/^Trip:\s*/, "").split(",").slice(0, 2).join(",") : "", wantLine(plan.want)]
-    : [(/\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d.*$/.exec(str(plan.title)) || [""])[0]]).filter(Boolean);
-  if (sub.length) c.append(h("p.small.plan-sub", sub.join(" · ")));
-  if (f) {
-    c.append(h("div.route",
-      h("div", h("div.small", "Departs " + dateLabel(ymdOf(plan.start, ET))), f.fromCode ? h("div.code", f.fromCode) : h("div.code.word", f.from || "—"), h("div.small", f.fromCode ? f.from : "")),
-      h("div.route-line", h("span.dash"), icon("plane", 18), h("span.dash")),
-      h("div.r", h("div.small", "Lands " + clock(plan.end, ET) + " ET"), h("div.code", f.toCode || "—"), h("div.small", f.to))));
-    c.append(...hoursLines(plan));
-    if (plan.meter) c.append(meterBar(plan.meter));
-    const dg = dayGroups(plan);
-    if (dg) c.append(dg);
-  } else if (!own) {
-    c.append(...hoursLines(plan));
-    if (plan.meter) c.append(meterBar(plan.meter));
-    const dg = dayGroups(plan);
-    if (dg) c.append(dg);
-    if (dg && str(plan.measured_at)) c.append(h("p.small", "These chances are for " + plainPlaces(plan.measured_at) + ", the nearest station Bluebird checks."));
-  } else if (arr(plan.days).length) {
-    const one = oneAnswer(plan.answer);
-    if (one) c.append(one);
-    c.append(dayBars(plan, { big: true }));
-    const dots = twentyDots(plan.dots);
-    if (dots) c.append(...[dots, splitDots(plan)].filter(Boolean));
-    const band = startBand(plan.band);
-    if (band) c.append(band);
-    const chg = changedSince(plan.changed, plan.dots && plan.dots.line_m);
-    if (chg) c.append(chg);
-    if (arr(plan.days).some((d) => Object.values(d).some((x) => x && x.untested))) c.append(h("p.small", "Untested here: the snow line hasn't been checked against this place's history yet."));
-  }
-  const fc = plan.type === "trip" && !plan.ended ? townForecast(plan) : null;
-  if (fc) c.append(fc);
-  const sr = obj(plan.series), ln = plan.card && str(sr.what) !== "share of line" ? chanceLine(arr(sr.points).map((p) => [p.at_utc, p.value ?? null]), plan.card.issued_utc, ET, seriesWords(plan)) : null;
-  if (ln) c.append(ln);
-  const reach = model.hours(str(plan.chart)), hl = reach && Date.parse(plan.start) < Date.parse(reach.steps[reach.steps.length - 1][0]) ? hoursLink(reach.place) : null;
-  if (hl) c.append(hl);
-  if (plan.v === 1 && str(plan.status_line)) c.append(h("p", plan.status_line));
-  const col = columnLink({ case: str(plan.case) || str(plan.id), place: str(plan.place) });   // V1: the Column for this plan
-  if (col) c.append(col);
-  if (arr(plan.hours).length) c.append(h("p.small", "Hour-by-hour forecast from the National Weather Service."));
-  if (plan.card && !plan.updating) c.append(h("p.small", freshness(plan.card)));
-  return c;
-}
 function pastCard(plan) {
   const c = h("article.card.plan.past", { "data-focus": plan.id }, h("div.between", h("span.small", planWhen(plan)), h("span.tag.tone-green", "Ended")),
-    h("h3.title-m", planTitle(plan)));
+    h("h3.title-m", h("a.plan-open", { href: "#plan-" + plan.id }, planTitle(plan))));
+  c.append(...pastParts(plan));
+  return c;
+}
+/** What we said and what happened, for a plan that is over: its card in Past plans and its own page. */
+function pastParts(plan) {
+  const c = h("div");
   const days = new Map(arr(plan.days).map((d) => [d.date, d]));
   const rows = h("div.stack", { style: { gap: "6px", marginTop: "8px" } });
   for (const o of arr(plan.outcome)) {
@@ -280,7 +236,7 @@ function pastCard(plan) {
     if (rc.complete === false) box.append(h("p.small", "Still waiting on a weather report; this fills in when it arrives."));
     c.append(box);
   }
-  return c;
+  return [...c.childNodes];
 }
 
 function stopSpot(id, name) {

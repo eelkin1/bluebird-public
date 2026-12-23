@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -18,9 +19,15 @@ ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / "app"
 SRC = APP / "src"
 OUT = APP / "page.html"
+CLASSIC = APP / "page-classic.html"
 
 
 NEXT = APP / "next"
+LONGSKY = APP / "longsky"
+LONGSKY_ABOUT = ("A personal weather desk app. Today is one painted sky you scroll through the week, with a bluebird riding the temperature line over "
+                 "3D land; each plan is a floating island with its own weather. Days, alerts, plans, briefings and a scorecard open behind one tap. "
+                 "Deep blue sky, white light numerals, watercolor birds; on a computer the week runs left to right.")
+LONGSKY_FONT = "https://fonts.googleapis.com/css2?family=Figtree:wght@300;400;500;600;700&display=swap"
 
 
 def _next_facts() -> str:
@@ -33,6 +40,22 @@ def _next_facts() -> str:
     end = max(str(p["end"]) for p in kv["periods"].values())
     return ("const NEXT_KV_SEASON = " + json.dumps({"from": (first - dt.timedelta(days=7)).isoformat(), "to": end[:10]}) + ";\n"
             + "const NEXT_KV_NIGHT = " + json.dumps(kv["night_hours"]) + ";\n")
+
+
+def _longsky_facts() -> str:
+    """What the Long Sky layer needs besides code: its layout (config/longsky.yaml) and the bird drawings."""
+    import re
+    import yaml
+    birds = {}
+    for f in sorted((LONGSKY / "birds").glob("*.svg")):
+        m = re.fullmatch(r'<svg [^>]*viewBox="([^"]+)"[^>]*>(.*)</svg>\s*', f.read_text(), re.S)
+        if not m:
+            raise ValueError(f"{f.name} is not a plain svg with a viewBox")
+        birds[f.stem] = {"box": m.group(1), "art": m.group(2)}
+    facts = yaml.safe_load((ROOT / "config" / "longsky.yaml").read_text())
+    kv = yaml.safe_load((ROOT / "config" / "places.yaml").read_text())["places"]["kville"]
+    facts["kville"] = {"lat": kv["lat"], "lon": kv["lon"]}      # where its island stands
+    return "const LS_FACTS = " + json.dumps(facts) + ";\nconst LS_BIRDS = " + json.dumps(birds) + ";\n"
 
 
 def _facts() -> str:
@@ -56,11 +79,11 @@ def place_words() -> dict:
     return out
 
 
-def build(preview: str = "", nxt: bool = False) -> str:
-    """nxt: the next-phase preview (step 1 F4): app/next/style.css and app/next/js/*.js are layered after the live
-    sources, so the live page itself is unchanged; only ever with a preview build."""
+def build(preview: str = "", nxt: bool = False, classic: bool = False) -> str:
+    """The page"""
     if nxt and not preview:
         raise ValueError("the next-phase layer is preview-only")
+    longsky = not (classic or nxt)
     shell = (SRC / "page.html").read_text()
     css = (SRC / "style.css").read_text()
     parts = [(SRC / "birds.js").read_text()]
@@ -68,11 +91,23 @@ def build(preview: str = "", nxt: bool = False) -> str:
     if nxt:
         css += "\n/* ---- next-phase preview layer (app/next) ---- */\n" + (NEXT / "style.css").read_text()
         parts += [_next_facts()] + [p.read_text() for p in sorted((NEXT / "js").glob("*.js"))]
+    if longsky:
+        css += "\n/* ---- Long Sky (app/longsky) ---- */\n" + (LONGSKY / "style.css").read_text()
+        parts += [_longsky_facts()] + [p.read_text() for p in sorted((LONGSKY / "js").glob("*.js"))]
+        shell = re.sub(r'(<meta name="claude:search" content=")[^"]*', lambda m: m[1] + LONGSKY_ABOUT, shell, count=1)
+        shell = shell.replace("<style>", f'<link rel="stylesheet" href="{LONGSKY_FONT.replace("&", "&amp;")}">\n<style>', 1)
+        if preview:
+            parts.insert(0, (LONGSKY / "copy.js").read_text())
     flag = "const BB_PREVIEW = " + (json.dumps(preview) if preview else "false") + ";\n"
     page_js = "{\n\"use strict\";\n" + flag + _facts() + "\n".join(parts) + "\n}\n"
     assist = (APP / "assist.js").read_text()
     guard = (SRC / "guard.js").read_text()
     column = (SRC / "column3d.js").read_text()     # V1 The Column: its own script block (window.BBColumn)
+    if longsky:
+        for old, new in json.loads((LONGSKY / "column3d.json").read_text())["changes"]:
+            if column.count(old) != 1:
+                raise ValueError("app/longsky/column3d.json: not found exactly once in column3d.js: " + old[:60])
+            column = column.replace(old, new)
     for name, body in (("guard.js", guard), ("assist.js", assist), ("column3d.js", column), ("page", page_js)):
         if "</script" in body.lower():
             raise ValueError(f"{name} contains a closing script tag")
@@ -92,23 +127,26 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--preview", default="", help="day the preview's cards were copied, e.g. '16 Dec'")
     ap.add_argument("--out", default="")
     ap.add_argument("--next", action="store_true", help="add the next-phase preview layer (app/next); needs --preview")
+    ap.add_argument("--classic", action="store_true", help="the page before Long Sky, as a preview; needs --preview")
     a = ap.parse_args(argv)
+    if a.classic and not a.preview:
+        ap.error("--classic needs --preview (a plain build always writes both pages)")
     if a.preview:
         if not a.out:
             ap.error("--preview needs --out (the preview build is never app/page.html)")
-        html = build(a.preview, nxt=a.next)
+        html = build(a.preview, nxt=a.next, classic=a.classic)
         Path(a.out).write_text(html)
         print(f"wrote preview {a.out} ({len(html):,} bytes)")
         return 0
-    html = build()
-    if a.check:
-        if not OUT.is_file() or OUT.read_text() != html:
-            print("app/page.html is out of date: run python -m bb.pagebuild")
-            return 1
-        print("app/page.html is up to date")
-        return 0
-    OUT.write_text(html)
-    print(f"wrote {OUT.relative_to(ROOT)} ({len(html):,} bytes)")
+    for path, html in ((OUT, build()), (CLASSIC, build(classic=True))):
+        if a.check:
+            if not path.is_file() or path.read_text() != html:
+                print(f"{path.relative_to(ROOT)} is out of date: run python -m bb.pagebuild")
+                return 1
+            print(f"{path.relative_to(ROOT)} is up to date")
+            continue
+        path.write_text(html)
+        print(f"wrote {path.relative_to(ROOT)} ({len(html):,} bytes)")
     return 0
 
 

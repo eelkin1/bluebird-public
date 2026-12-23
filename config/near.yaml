@@ -1,0 +1,8 @@
+# How close counts as "near". One rule for every number: a number shown for a place is that place's own, or it names the
+# place it came from. A distance here only says when two points are the same place; it never lends one town another's numbers.
+at_station_km: 3     # a point this close to a listed airport is the airport itself (a flight), not a town near it
+same_town_km: 8
+same_point_km: 3     # two points this close share one set of odds (about one square of the National Blend); further apart, each has its own
+same_spot_km: 1.5    # two points this close share one forecast card, whatever each is called (bb.localcast; app/assist.js SAME_KM)
+same_name_km: 25     # a card with the town's own name answers for it this far off: a saved point is rounded, a namesake is further (NAME_KM)
+airport_point_km: 0.5  # a forecast card this close to a listed airport is the airport's, and never answers for a town

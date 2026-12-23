@@ -76,7 +76,7 @@ def test_rain_gives_the_melting_line():
 
 def test_nothing_falling_with_and_without_cloud():
     temps = [-4, -5, -6, -7, -8, -9, -10, -11, -12, -13, -14, -16, -19, -22, -26, -30, -40, -50]
-    assert _col(temps, {}, cover={})["why"]["line"] == "Nothing falling: no cloud over the spot this hour."
+    assert _col(temps, {}, cover={})["why"]["line"] == "Nothing falling: HRRR has no cloud over the spot this hour."
     unknown = _col(temps, {})                                            # HRRR's cover couldn't be read: never "no cloud"
     assert "thin cloud wasn't looked at" in unknown["why"]["line"]
     cloudy = _col([-4, -5, -6, -7, -8, -9, -10, -11, -12, -13, -14, -16, -19, -22, -26, -30, -40, -50], {},
@@ -178,7 +178,7 @@ def test_thin_high_cloud_with_no_weight_is_said_not_missed():
 
 
 def test_a_trace_of_cover_is_no_cloud():
-    assert _col(CLEAR, {}, cover={400: 0.05})["why"]["line"] == "Nothing falling: no cloud over the spot this hour."
+    assert _col(CLEAR, {}, cover={400: 0.05})["why"]["line"] == "Nothing falling: HRRR has no cloud over the spot this hour."
 
 
 def test_cover_at_the_edge_of_a_drawn_cloud_is_not_a_second_layer():

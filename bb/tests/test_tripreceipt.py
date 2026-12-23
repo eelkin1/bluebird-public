@@ -90,6 +90,17 @@ def test_a_day_s_chance_is_graded_on_that_day(root, monkeypatch):
     assert "likeliest" not in " ".join(r["lines"])
 
 
+def test_every_confident_day_shows_even_when_all_were_false_alarms(root, monkeypatch):
+    record(root, "2038-01-16T22:00:00Z", 0.0, 0.9)
+    p = root / "watch/refresh/w20380116T220000Z.json"
+    d = json.loads(p.read_text())
+    d["wires"] += [d["wires"][0] | {"date": "2038-01-16", "p": 0.4}, d["wires"][0] | {"date": "2038-01-18", "p": 0.8}]
+    p.write_text(json.dumps(d))
+    results(monkeypatch, snow=hap(False, 0.0), rain=hap(False, 0.0))
+    r = tr.build(PLAN, NOW, root, saved=[])
+    assert [x["pct"] for x in r["rows"] if x["group"] == "rain"] == [90, 80]
+
+
 def test_waits_for_a_late_report_then_gives_up(root, monkeypatch):
     record(root, "2038-01-16T22:00:00Z", 0.8, 0.1)
     results(monkeypatch, rain=hap(False, 0.0))

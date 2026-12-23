@@ -144,7 +144,7 @@ def board_line(b: dict | None) -> str:
         out = f"A day ahead, the Weather Service missed by {by['nws']['off_f']:.1f}°F."
     mine = by.get("shown")
     if mine and mine["beside_f"] is not None:
-        return out + f" What Bluebird showed missed by {mine['off_f']:.1f}°F, on {_n(mine['n'], 'high or low', 'highs and lows')}."
+        return out + f" WeatherNext, which Bluebird shows you, missed by {mine['off_f']:.1f}°F; the Weather Service by {mine['beside_f']:.1f}°F on the same days."
     return out + " Bluebird's own aren't scored yet."
 
 
@@ -249,7 +249,7 @@ def trips(root: Path, most: int | None = 8) -> list[dict]:
             continue
         if r.get("ended_utc"):
             out.append({"plan": r["plan_id"], "title": r["title"], "ended_utc": r["ended_utc"], "complete": bool(r.get("complete")),
-                        "rows": [{k: x.get(k) for k in ("what", "pct", "one_day", "happened", "measured", "official", "against_official")} for x in r.get("rows", [])][:8]})
+                        "rows": [{k: x.get(k) for k in ("what", "pct", "one_day", "happened", "measured", "official", "against_official")} for x in r.get("rows", [])]})
     return sorted(out, key=lambda r: r["ended_utc"], reverse=True)[:most]
 
 

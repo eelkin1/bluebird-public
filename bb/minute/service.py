@@ -361,7 +361,9 @@ class Desk:
                 rows += [json.loads(x) for x in f.read_text().splitlines() if x.strip()]
             return rows
         w = self.where(now())
-        return {"health": self.health, "sent": tail("sent")[-60:], "scores": S.summary(tail("forecasts")),
+        # the beat waits for a slow scan; the warnings run on their own thread, so say when they really last ran
+        health = {**self.health, "warnings_at": iso(self.warned_at) if self.warned_at else None}
+        return {"health": health, "sent": tail("sent")[-60:], "scores": S.summary(tail("forecasts")),
                 "strip": self._load("strip.json", None), "sent_today": A.sent_today(self.state, now(), w["tz"]) if w else 0}
 
 
@@ -655,6 +657,10 @@ def main(argv: list[str] | None = None) -> int:
             time.sleep(60)
     for loop in (warn_loop, hrrr_loop):
         threading.Thread(target=loop, daemon=True).start()
+    try:                    # Linux keeps this per thread: reading a dozen scans after a move never slows the warnings
+        os.setpriority(os.PRIO_PROCESS, threading.get_native_id(), 10)
+    except OSError:
+        pass
     while True:
         desk.round(now())
         time.sleep(5)

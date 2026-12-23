@@ -26,6 +26,8 @@ from pathlib import Path
 from bb import config
 
 UTC = timezone.utc
+SHAPES = {"temp_max": ("air_temperature", "max", ">=", "K"), "temp_min": ("air_temperature", "min", "<=", "K"),
+          "gust_max": ("wind_gust", "max", ">=", "m/s"), "snow_total": ("snow_depth_new", "total", ">=", "m")}
 THRESHOLD = 150            # Product Document section 23
 
 
@@ -35,6 +37,8 @@ def _t(s: str) -> datetime:
 
 def _station(q: dict) -> str | None:
     code = q["place"].get("code")
+    if q["place"].get("asos"):
+        return q["place"]["asos"]          # a standing question names its own station
     pl = config.load("places")["places"].get(code or "")
     if pl and pl.get("asos"):
         return pl["asos"]                  # the listed place's own station (as bb.outcomes)
@@ -47,12 +51,20 @@ def _station(q: dict) -> str | None:
 
 
 def event(q: dict, station: str | None) -> dict:
-    """A skill question as an event for bb.outcomes.decide."""
+    """A skill question as an event for bb.outcomes.decide. Standing questions (JC-FR-2) carry their own kind and line."""
+    if q.get("kind", "precip_total") != "precip_total":
+        var, stat, op, unit = SHAPES[q["kind"]]
+        acis = q["place"].get("acis")
+        return {"id": q["id"], "place": {"kind": "point", "name": q["place"]["name"], "lat": q["place"]["lat"],
+                                         "lon": q["place"]["lon"], **({"asos": station} if station else {}),
+                                         **({"snow_station": {"id": acis, "day_ends_h": 24}} if acis else {})},
+                "window": {"start_utc": q["start_utc"], "end_utc": q["end_utc"], "tz": "America/New_York"},
+                "variable": var, "statistic": stat, "threshold": {"op": op, "value": q["line"], "units": unit}}
     return {"id": q["id"], "place": {"kind": "point", "name": q["place"]["name"], "lat": q["place"]["lat"],
                                      "lon": q["place"]["lon"], **({"asos": station} if station else {})},
             "window": {"start_utc": q["start_utc"], "end_utc": q["end_utc"], "tz": "America/New_York"},
             "variable": "precipitation_amount", "statistic": "total",
-            "threshold": {"op": ">=", "value": q["line_m"], "units": "m"}}
+            "threshold": {"op": ">=", "value": q.get("line_m", q.get("line")), "units": "m"}}
 
 
 def recorded(root: Path) -> dict[str, dict]:
@@ -71,7 +83,18 @@ def run(now: datetime, run_id: str, cases: Path, root: Path, dry: bool = False, 
         station=None) -> list[dict]:
     """Decide every settled question not yet recorded. -> the new lines."""
     from bb import outcomes
-    decide = decide or (lambda ev: outcomes.decide(ev, "precip_total", now))
+    if decide is None:
+        from bb import grib
+        kinds = {v[0:2]: k for k, v in SHAPES.items()}
+        got: dict = {}
+
+        def get(url, rng=None):               # one fetch per station and window: rain, high and gust share theirs
+            if (url, rng) not in got:
+                got[(url, rng)] = grib.http_get(url, rng)
+            return got[(url, rng)]
+
+        def decide(ev):
+            return outcomes.decide(ev, kinds.get((ev["variable"], ev["statistic"]), "precip_total"), now, get)
     station = station or _station
     have = recorded(root)
     new = []
@@ -87,7 +110,9 @@ def run(now: datetime, run_id: str, cases: Path, root: Path, dry: bool = False, 
                 continue
             new.append({"key": key, "case": f.parent.name, "q": q["id"], "place": q["place"]["name"],
                         "start_utc": q["start_utc"], "end_utc": q["end_utc"], "status": o["status"],
-                        "hit": o.get("hit"), "value_m": o.get("value"), "source": o.get("source"),
+                        "hit": o.get("hit"), **({"kind": q["kind"], "value": o.get("value"), "units": o.get("units"),
+                                                 "setting": q.get("setting"), "days_ahead": q.get("days_ahead")}
+                                                if q.get("kind") else {"value_m": o.get("value")}), "source": o.get("source"),
                         "reason": o.get("reason"), "recorded_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ")})
     if new and not dry:
         d = root / "skill" / "outcomes"
@@ -99,14 +124,21 @@ def run(now: datetime, run_id: str, cases: Path, root: Path, dry: bool = False, 
 
 
 def seat_answers(case_dir: Path) -> dict[str, dict[str, float]]:
-    """{seat: {question id: p}} from each seat's newest valid memo across the case's runs."""
-    from bb import desk, skillq
+    """{seat: {question id: p}} across the case's runs: each question's newest answer. A seat answers in round one
+    only, so a round-two memo without the list doesn't hide it."""
+    from bb import skillq
     out: dict = {}
     for rdir in sorted((case_dir / "runs").glob("*")):
-        for seat, m in desk.latest_memos(rdir).items():
-            a = skillq.answers(m)
-            if a:
-                out[seat] = a
+        for d in (rdir / "memos" / "r1", rdir / "memos" / "r2", rdir / "challenge"):
+            for f in sorted(d.glob("*.json")):
+                if f.name.endswith(".check.json"):
+                    continue
+                try:
+                    m = json.loads(f.read_text())
+                except ValueError:
+                    continue
+                if isinstance(m, dict) and (a := skillq.answers(m)):
+                    out.setdefault(m.get("seat", f.stem), {}).update(a)
     return out
 
 
@@ -114,8 +146,10 @@ def summary(root: Path, cases: Path) -> dict:
     """Brier per issuer on the verified questions, and the honest case count."""
     from bb import skillq
     outs = {k: r for k, r in recorded(root).items() if r["status"] == "verified" and r["hit"] is not None}
-    scores: dict[str, list[float]] = {}
+    first: dict[str, list[float]] = {}
+    standing: dict[str, dict[str, list[float]]] = {}
     pairs = set()
+    count = 0
     for k, r in outs.items():
         case_dir = cases / r["case"]
         doc = skillq.read(case_dir) or {}
@@ -123,15 +157,23 @@ def summary(root: Path, cases: Path) -> dict:
         if q is None:
             continue
         y = 1.0 if r["hit"] else 0.0
-        iso = _t(q["start_utc"]).isocalendar()
-        pairs.add((round(q["place"]["lat"], 2), round(q["place"]["lon"], 2), iso[0], iso[1]))
-        scores.setdefault("models", []).append((q["p_models"] - y) ** 2)
-        scores.setdefault("weather service", []).append((q["p_nws"] - y) ** 2)
+        if q.get("wording"):                  # standing questions: a table each, never pooled with the others
+            scores = standing.setdefault(f"{q['setting']} | {q['kind']} | day {q['days_ahead']}", {})
+        else:
+            scores, count = first, count + 1
+            iso = _t(q["start_utc"]).isocalendar()
+            pairs.add((round(q["place"]["lat"], 2), round(q["place"]["lon"], 2), iso[0], iso[1]))
+        for who, p in (("models", q["p_models"]), ("weather service", q["p_nws"])):
+            if p is not None:              # a standing question is asked even when a source had no number
+                scores.setdefault(who, []).append((p - y) ** 2)
         for seat, ans in seat_answers(case_dir).items():
             if r["q"] in ans:
                 scores.setdefault(seat, []).append((ans[r["q"]] - y) ** 2)
-    by = {k: {"n": len(v), "brier": round(sum(v) / len(v), 4)} for k, v in scores.items() if v}
-    return {"questions": len(outs), "independent": len(pairs), "threshold": THRESHOLD,
+
+    def table(s):
+        return {k: {"n": len(v), "brier": round(sum(v) / len(v), 4)} for k, v in s.items() if v}
+    by = table(first)
+    return {"standing": {k: table(v) for k, v in sorted(standing.items())}, "questions": count, "independent": len(pairs), "threshold": THRESHOLD,
             "short_by": max(0, THRESHOLD - len(pairs)), "by_issuer": by,
             "note": "independent = distinct place and week; skill-based rules wait for 150 (Product Document section 23)"}
 

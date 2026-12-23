@@ -21,24 +21,25 @@ def test_a_big_batch_goes_out_whole_in_small_pieces(tmp_path):
              [_write("now/big/hours", 40_000), _write("ops/health/now"), _write("replies/q-1/reply")]}
     ids = {w["doc_id"] for w in batch["writes"]}
     out = sendcards.prepare(batch, {"now~place-3~weather": 7}, tmp_path)
-    assert [d["doc_id"] for d in out["docs"]][:2] == ["replies~q-1~reply", "ops~health~now"]
-    assert {d["doc_id"] for d in out["docs"]} == ids
-    assert [d["if_version"] for d in out["docs"] if "if_version" in d] == [7]
+    docs = [f for c in out["calls"] for f in c]
+    assert [d["path"] for d in docs][:2] == ["cards/replies~q-1~reply", "cards/ops~health~now"]
+    assert {d["path"] for d in docs} == {f"cards/{i}" for i in ids} and {d["op"] for d in docs} == {"set"}
+    assert [(d["path"], d["ifVersion"]) for d in docs if "ifVersion" in d] == [("cards/now~place-3~weather", 7)]
     assert len(json.dumps(out)) < 10_000                                      # what the agent has to handle, not 130 KB
-    for d in out["docs"]:
-        assert cards.doc_id(cards.validate_card(json.loads(open(d["file_path"]).read()))["card_id"]) == d["doc_id"]
+    for d in docs:
+        assert "cards/" + cards.doc_id(cards.validate_card(json.loads(open(d["file_path"]).read()))["card_id"]) == d["path"]
     sent = []
     for p in out["parts"]:
-        b = cards.validate_batch(json.loads(open(p).read()))
-        assert len(b["writes"]) == 1 or len(json.dumps(b)) < sendcards.PART_BYTES + 200
-        sent += [w["doc_id"] for w in b["writes"]]
+        b = json.loads(open(p).read())["ops"]
+        assert len(b) == 1 or len(json.dumps(b)) < sendcards.PART_BYTES + 200
+        sent += [w["path"].removeprefix("cards/") for w in b if cards.validate_card(w["data"])]
     assert sorted(sent) == sorted(ids)
 
 
 def test_an_earlier_batch_is_never_left_to_send(tmp_path):
     sendcards.prepare({"writer": "w1", "writes": [_write("now/a/weather")]}, {}, tmp_path)
     out = sendcards.prepare({"writer": "w1", "writes": [_write("now/b/weather"), _write("replies/q-1/reply")]}, {}, tmp_path, only="replies")
-    assert [d["doc_id"] for d in out["docs"]] == ["replies~q-1~reply"]
+    assert [f["path"] for c in out["calls"] for f in c] == ["cards/replies~q-1~reply"]
     assert sorted(p.name for p in (tmp_path / "out/send").iterdir()) == ["part-01.json", "replies_q-1_reply.json"]
 
 

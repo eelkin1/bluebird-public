@@ -457,10 +457,15 @@ def check(now: datetime, root: Path | None = None, get=None, places: list[dict] 
     root = root or config.ROOT
     cfg = settings()
     get = get or _get
+    own: list[dict] = []
     if places is None:
-        from bb import watch
+        from bb import planpage, watch
         places = watch.places(now, root)[0]
-    places = [p for p in places if p.get("lat") is not None]
+        try:
+            own = planpage.own_places(now, root, places)      # a plan's own spot, for its page (Open-Meteo models only)
+        except Exception:  # noqa: BLE001 - the screened places come first
+            own = []
+    screened = [p for p in places if p.get("lat") is not None]
     out_root = out_root or root          # where the records live (a practice run writes elsewhere)
     t0 = time.monotonic()
     res: dict[str, dict] = {}
@@ -470,6 +475,7 @@ def check(now: datetime, root: Path | None = None, get=None, places: list[dict] 
         if time.monotonic() - t0 > float(cfg["time_budget_s"]):
             res[model] = {"status": "late", "detail": "time budget spent; next hour"}
             continue
+        places = screened + (own if spec["via"].startswith("open_meteo") else [])
         if not places:
             res[model] = {"status": "gap", "detail": "no US place to pull for"}
             continue

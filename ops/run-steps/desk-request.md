@@ -141,11 +141,8 @@ If this session is in plan mode, call ExitPlanMode once with a one-line plan and
    - after a full run: `--status working --case CASE --evidence cases/CASE/runs/IRUN/quick_take.md`.
    If `ok` is false, rewrite the answer as its `why` says and run it again. If you can't answer at all, write
    one line saying why and run it with `--status failed`.
-6. If the printed JSON has `files` (a chart he asked for), list first: ArtifactData action `list`, url APP, collection `cards`, out_dir `out/listing`, again with its cursor while it says
-   there are more pages. Each document's version is in the tool's result text, not in the saved files. Then for each file: action `set`, url APP,
-   collection `cards`, `doc_id` and `file_path` exactly as printed, and `if_version` = that document's version (leave it out
-   if it isn't listed). A town asked for before is listed. Never open or paste a file's content. On a version conflict, list again and
-   retry once. If it still isn't written, the chart isn't there, so the answer must say so: put "The chart was drawn but
+6. If the printed JSON has `files` (a chart he asked for), read the app's `cards` as `ops/run-steps/app-tools.md` says, then follow its
+   *Writing files the driver lists* with DOCS = `out/charts.json` and `--versions out/versions.json`. Never open or paste a file's content. If it still isn't written, the chart isn't there, so the answer must say so: put "The chart was drawn but
    couldn't be saved. Try again in a minute." in `out/answer-RUN.md` and run step 5's command with `--status failed`; its batch
    is the one to write. Then follow *Writing cards to the app* with BATCH = the printed `batch`.
 7. Run `uv run --frozen python -m bb.commit -m "Desk request RUN" --branch main --run RUN --slot RUN requests memory ops/runs plans`
@@ -153,14 +150,9 @@ If this session is in plan mode, call ExitPlanMode once with a one-line plan and
 
 Don't call PushNotification: this task's own finish notification sends your last reply to Owner's phone, so the last reply must be the one line he should see.
 
-**Writing cards to the app** (APP = `https://claude.ai/artifact/EXAMPLE6dc347516b06657`):
-1. ArtifactData: action `list`, url APP, collection `cards`, out_dir `out/listing`.
-2. Write `out/versions.json` (Write tool): each listed document id mapped to its version (`{}` if empty).
-3. Run `uv run --frozen python -m bb.cards pin --versions out/versions.json --batch BATCH`
-4. Read BATCH; ArtifactData once: action `batch`, url APP, `writes` = its `writes` array exactly.
-5. On a version conflict (another request is writing the same shared cards), repeat 1 to 4 once. If it conflicts again,
-   repeat 1 to 4 adding `--only replies` in step 3: his answer then goes alone, and the shared cards come with the hourly
-   run. The answer reaching the app is what counts: without its card the app tells him the request didn't come back.
+**Writing cards to the app**: read `ops/run-steps/app-tools.md` once and follow its section of that name.
+His answer (`replies~...`, sent first) is what counts: without it the app tells him the request didn't come back, so keep at it until it
+is written. A shared card that still conflicts comes with the hourly run.
 
 Never commit or push any other way. If your environment reminds you about a working branch or unpushed
 files, answer only "Records are saved to main by bb.commit; nothing to do."

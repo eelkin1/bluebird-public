@@ -84,7 +84,7 @@ VIEWS.dashboard = () => {
   if (top && str(top.foot)) main.append(h("p.small.foot", top.foot));
 
   let items = top ? top.items : [], standIn = false;
-  if (!items.length) {
+  if (!items.length && !(top && top.written)) {        // highlights that were dropped as yesterday's need no stand-in: On watch below says it
     standIn = true;
     // before the Dashboard Editor's first run: the Standing Watch cases stand in as highlights
     items = model.watch().filter((x) => (x.level === "heads_up" || x.level === "watching") && x.title).slice(0, 4)

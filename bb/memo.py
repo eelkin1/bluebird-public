@@ -92,7 +92,7 @@ def _placeholders(path: str, text: str) -> list[str]:
     return []
 
 
-LENIENT_LISTS = ("ratings", "what_would_change", "lessons", "gaps")
+LENIENT_LISTS = ("ratings", "what_would_change", "lessons", "gaps", "skill")
 
 
 def _cut(text: str, n: int) -> str:
@@ -111,6 +111,9 @@ def repair(memo: dict) -> list[str]:
     if memo.get("round") == 1 and memo.get("ratings"):
         memo["ratings"] = []
         done.append("dropped ratings (they come in round two only)")
+    if "skill" in memo and not isinstance(memo["skill"], list):   # logged only: it never costs a memo
+        del memo["skill"]
+        done.append("dropped skill (not a list)")
     for f in LENIENT_LISTS:
         items = memo.get(f)
         if not isinstance(items, list):

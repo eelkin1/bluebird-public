@@ -38,7 +38,8 @@ his plans, his standing preferences, what he asked lately). Follow his standing 
    1-6 for the plan he named (unless `bb.plans list` already has it). One yes from him applies it; he
    should never have to say the plan twice.
 1. If the place or the time is unclear and no plan or home base fits, ask Owner one short
-   question and stop.
+   question and stop. (His home is a town in `config/whereabouts.yaml`: ask about that town, never the
+   airport near it.)
 2. Run `ls cases/`. If an open case (phase not `published`) covers the same event, this is an
    update: read its `phase.json` and latest briefing, skip step 2's framing, set CASE to that id
    and run `uv run --frozen python -m bb.case lock CASE --run RUN`. If the lock is refused
@@ -87,8 +88,8 @@ Then:
 ## 3. The quick take
 
 1. `uv run --frozen python -m bb pull --quick --case CASE` and read its table (note its `ref`).
-   If it says `no snapshot yet` for a place (PLACE = `krdu` for Durham, `kbos` for Boston), run
-   `uv run --frozen python -m bb.snapshot write --run RUN --places krdu` (or `kbos`), then run the
+   If it says `no snapshot yet` for a place (PLACE is the id it names), run
+   `uv run --frozen python -m bb.snapshot write --run RUN --places PLACE`, then run the
    pull again and use the new `ref`.
 2. Write `cases/CASE/runs/RUN/quick_draft.md`: three to five sentences for a smart
    non-meteorologist, leading with the answer and code's number (if you don't cite one, code puts

@@ -91,6 +91,7 @@ name_max_chars: 40        # a place name keeps letters, spaces and . , ' ( ) - o
 max_new_per_day: 5        # section 21 Rate; the rest are proposed again tomorrow
 ask:
   push: true               # one push (kind plan_found, from the next hourly run) naming what is waiting
+  flight_again_days: 5
   hidden_days: 3
 lookahead_days: 60        # plans starting later than this are not stored yet
 flight_max_kmh: 1100

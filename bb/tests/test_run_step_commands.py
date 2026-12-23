@@ -34,3 +34,18 @@ def test_run_step_command_passes_hook(monkeypatch, fname, command):
     monkeypatch.setenv("BLUEBIRD_ROLE", "run")
     verdict = sp.decide({"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(ROOT)})
     assert verdict is None, f"{fname}: {command!r} -> {verdict}"
+
+
+def test_every_app_listing_follows_the_cursor():
+    """"""
+    short, seen = set(), 0
+    for f in FILES:
+        text = " ".join(f.read_text().split())
+        for m in re.finditer(r"action `list`", text):
+            seen += 1
+            near = text[m.end():m.end() + 330]
+            if "cursor" not in near and "the same way" not in near:
+                short.add(f.name)
+    shared = " ".join((ROOT / "ops/run-steps/app-tools.md").read_text().split())
+    assert "While `nextCursor` isn't empty, call it again" in shared and seen
+    assert not short

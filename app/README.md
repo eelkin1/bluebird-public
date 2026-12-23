@@ -1,9 +1,15 @@
 # The Bluebird app
 
-- Page: `app/page.html`, built from `app/src/` by `python -m bb.pagebuild`. `--check` fails when it is out of date; `--preview "<day>" --out PATH` builds the
-  private-preview copy (requests off). Tests: `app/tests/*.test.js`, run by `bb/tests/test_page_v2.py`.
-- Rollback: `app/page-v1.html` is the page before the redesign. To roll back, republish it
-  to the live URL; its cards and taps are the same.
+- Page: `app/page.html`, built by `python -m bb.pagebuild` (never edit the built file by hand) from the shared views in
+  `app/src/` and, over them, Long Sky (`app/longsky/`, the look Owner chose on 22 Dec 2026). Long Sky takes each shared view's own
+  words, numbers and buttons and sets them in the new frame, so a change to what a screen says belongs in `app/src/`.
+  `--check` fails when it is out of date; `--preview "<day>" --out PATH` builds the private-preview copy (requests off).
+  Tests: `app/tests/*.test.js` run on both built pages (`BB_PAGE`), and `app/longsky/tests/` presses the new frame.
+- Rollback: `app/page-classic.html` is the same views in the frame that was live until the switch, built by the same command, so it stays
+  current. To roll back, gate it (`--page app/page-classic.html`) and publish it to the live URL; cards and taps are the same.
+  If one new screen fails on a card, that screen alone falls back to its old view by itself (`app/longsky/js/90-frame.js`).
+- Land: the hourly run bakes the ground under each new place once (`bb/land.py`, `land.per_run` in `config/longsky.yaml`) into `scenes`
+  as `land-<position>`; its record (`ops/runs/column/`, field `land`) says which are on the page. A missing one shows plain hills.
 - Live page: https://claude.ai/artifact/EXAMPLE6dc347516b06657 (private to Owner).
 - Capabilities: `db` with rules `cards` read view / write owner, `taps` read view / write owner, `scenes` read view /
   write owner (V1 The Column, from its first publish), `talk` read view / write owner, `requests` read view / write owner; `sample`,
@@ -23,10 +29,9 @@
   A refused page is fixed and gated again; the live page stays as it was.
 - Card contract: `app/schema.md`; built and checked by `python -m bb.cards`.
 
-Runs reach the database only through `ArtifactData` on this URL (`ops/policy/app.json`).
-An `ArtifactData` read with `out_dir` saves each document's data only; the database
-`version` of each document is in the tool's result text, so the agent copies those into a
-`{doc_id: version}` file for `bb.cards pin`.
+Runs reach the database only through the tools in `ops/run-steps/app-tools.md` on this artifact (`ops/policy/app.json`).
+`python -m bb.appdb save` files a listing (one JSON file per document) and writes each document's
+`version` to a `{doc_id: version}` file, which `bb.sendcards` pins the next write to.
 
 ## Assist module
 

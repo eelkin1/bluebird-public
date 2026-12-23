@@ -5,6 +5,7 @@ every_trip:
   types: [trip]                     # a flight or a dinner has no receipt
   groups: [snow, rain, wind, cold]  # what is checked; the weather you asked about always comes first
   show_from: 0.2                    # weather you didn't ask for is on the receipt from this chance up, or when it happened
+  show_day_from: 0.5                # a day of the trip given this much is shown whether or not the weather came, so no false alarm hides
   first_seen_h: 24                  # a trip added after it began: its first number within this many hours of the start
   settle_h: 12                      # hours after the trip ends before the reports are asked for
   every_h: 3                        # then this often, until every report is in
