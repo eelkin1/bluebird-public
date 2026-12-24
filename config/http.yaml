@@ -99,6 +99,12 @@ hosts:
     rate_per_s: 4
     burst: 8
     max_concurrent: 2
+  nomads:
+    # NOAA's model file server (bb/natens.py's Canadian members). Its own bucket: a refusal here never silences api.weather.gov.
+    match: ["nomads.ncep.noaa.gov"]
+    rate_per_s: 2
+    burst: 4
+    max_concurrent: 2
   nws:
     match: ["api.weather.gov", "*.weather.gov", "*.noaa.gov"]
     rate_per_s: 2

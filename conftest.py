@@ -8,7 +8,7 @@ import pytest
 ROOT = pathlib.Path(__file__).resolve().parent
 LEFT_OUT = ("alerts", "answers", "cases", "data", "docs", "evals", "ledger", "memory", "plans", "reports", "requests",
             "watch", "app/next", "app/tests", "app/looks", "app/page-v1.html", "app/page.html", "app/widget/data.json", "ops/runs", "ops/smoke",
-            "ops/spikes", "ops/testfire", "ops/triage", "ops/prereg", "ops/runbook.md", "ops/policy/approved.txt",
+            "ops/testfire", "ops/triage", "ops/prereg", "ops/runbook.md", "ops/policy/approved.txt",
             "bb/tests/fixtures/officiallog", "bb/tests/fixtures/scout", "bb/tests/fixtures/memo/local-analyst-r2.json", "bb/tests/fixtures/twc", "bb/tests/fixtures/stations", "bb/tests/fixtures/outsidelog",
             "bb/tests/fixtures/kvreplay")
 LISTED = {line.split(" #")[0].strip() for line in (ROOT / "tests_left_out.txt").read_text().splitlines()

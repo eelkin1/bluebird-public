@@ -19,11 +19,11 @@ def run(script, payload, env_key, folder):
 
 
 def test_memo_saved_verbatim_from_last_assistant_message(tmp_path):
-    memo = '{"seat": "test-seat-a", "verdict": "rain"}\n  trailing spaces kept  '
-    code = run(MEMO, {"session_id": "s1", "agent_type": "test-seat-a", "agent_id": "a1",
+    memo = '{"seat": "seat-one", "verdict": "rain"}\n  trailing spaces kept  '
+    code = run(MEMO, {"session_id": "s1", "agent_type": "seat-one", "agent_id": "a1",
                       "last_assistant_message": memo}, "BLUEBIRD_MEMO_DIR", tmp_path)
     assert code == 0
-    saved = (tmp_path / "s1" / "test-seat-a-a1.txt").read_bytes()
+    saved = (tmp_path / "s1" / "seat-one-a1.txt").read_bytes()
     assert saved == memo.encode()
     line = json.loads((tmp_path / "s1" / "index.jsonl").read_text())
     assert line["sha256"] == hashlib.sha256(memo.encode()).hexdigest()
@@ -40,9 +40,9 @@ def test_memo_falls_back_to_transcript_last_assistant_text(tmp_path):
     ]
     tr.write_text("\n".join(json.dumps(e) for e in entries) + "\nnot json\n")
     out = tmp_path / "out"
-    run(MEMO, {"session_id": "s2", "agent_type": "test-seat-b", "agent_id": "b9",
+    run(MEMO, {"session_id": "s2", "agent_type": "seat-two", "agent_id": "b9",
                "agent_transcript_path": str(tr)}, "BLUEBIRD_MEMO_DIR", out)
-    assert (out / "s2" / "test-seat-b-b9.txt").read_text() == "final memo"
+    assert (out / "s2" / "seat-two-b9.txt").read_text() == "final memo"
     assert json.loads((out / "s2" / "index.jsonl").read_text())["source"] == "agent_transcript_path"
 
 
@@ -80,11 +80,11 @@ def test_session_log_model_object_and_bad_input(tmp_path):
 
 
 def test_handback_saved_from_pretooluse(tmp_path):
-    memo = '{"seat": "test-seat-a", "g_blocked": 25}'
-    code = run(MEMO, {"hook_event_name": "PreToolUse", "session_id": "s3", "agent_type": "test-seat-a",
+    memo = '{"seat": "seat-one", "g_blocked": 25}'
+    code = run(MEMO, {"hook_event_name": "PreToolUse", "session_id": "s3", "agent_type": "seat-one",
                       "agent_id": "a7", "tool_name": "SubagentHandback",
                       "tool_input": {"summary": "short", "report": memo}}, "BLUEBIRD_MEMO_DIR", tmp_path)
     assert code == 0
-    assert (tmp_path / "s3" / "test-seat-a-a7.handback.txt").read_text() == memo
+    assert (tmp_path / "s3" / "seat-one-a7.handback.txt").read_text() == memo
     line = json.loads((tmp_path / "s3" / "index.jsonl").read_text())
     assert line["source"] == "handback:report"

@@ -118,6 +118,7 @@ watch:
   refresh:
     out_dir: watch/refresh
     keepalive_h: 6
+    drop_days: 5                 # how far back it looks for its own cards that no check adopted, to take them down
     morning_busy_minutes: 30     # a 7:12 am run claimed this recently and not done: skip (it writes the cards)
   blend_score:
     places: [krdu, kbos, khya, kewr]

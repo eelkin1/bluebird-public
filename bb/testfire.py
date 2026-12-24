@@ -140,40 +140,6 @@ def facts(run: str, since_utc: str | None = None) -> dict:
     return doc
 
 
-PROBE_CARD = "ops/test/delete-probe"
-
-
-def probe_batches(run: str, out_dir: Path, now: datetime | None = None) -> dict:
-    """card-delete test: a harmless card no page view reads (`ops/test/delete-probe`, stale in 30 minutes), as a
-    `set` batch and a `delete` batch for ArtifactData. The page reads no `ops/test/` cards. The document id is the
-    card id with "~" for "/" (cards.doc_id), as every writer stores cards; ArtifactData refuses slashes."""
-    from datetime import timedelta
-    from bb import cards
-    now = now or datetime.now(timezone.utc)
-    card = cards.validate_card({
-        "card_id": PROBE_CARD, "version": cards.CONTRACT_VERSION, "issued_utc": cards.utc_text(now),
-        "stale_after_utc": cards.utc_text(now + timedelta(minutes=30)), "desk_version": "test",
-        "writer": run, "model_runs": [], "payload": {"run": run, "what": "delete probe; safe to remove"}})
-    out_dir.mkdir(parents=True, exist_ok=True)
-    paths = {"set": out_dir / "probe_set.json", "delete": out_dir / "probe_delete.json"}
-    paths["set"].write_text(json.dumps({"writer": run, "writes": [
-        {"op": "set", "collection": "cards", "doc_id": cards.doc_id(PROBE_CARD), "data": card}]}, indent=1))
-    paths["delete"].write_text(json.dumps({"writer": run, "writes": [
-        {"op": "delete", "collection": "cards", "doc_id": cards.doc_id(PROBE_CARD)}]}, indent=1))
-    return {k: str(v) for k, v in paths.items()}
-
-
-def listed(listing_dir: Path, doc_id: str = PROBE_CARD) -> bool:
-    """Whether an ArtifactData `list` saved into `listing_dir` holds `doc_id` (files are named by id or hold it)."""
-    if not listing_dir.is_dir():
-        return False
-    for f in listing_dir.rglob("*"):
-        if f.is_file() and any(x in f.name for x in (doc_id.replace("/", "_"), doc_id.replace("/", "~"))) or \
-                f.is_file() and doc_id in f.read_text(errors="ignore"):
-            return True
-    return False
-
-
 def answer_batch(run: str, out: Path, root: Path = REPO, now: datetime | None = None) -> dict:
     """request-cards test"""
     from bb import cards, requests
@@ -184,32 +150,6 @@ def answer_batch(run: str, out: Path, root: Path = REPO, now: datetime | None = 
     out.unlink(missing_ok=True)
     cards.add_to_batch(out, requests._card(rec, run, now, None))
     return {"batch": str(out), "doc_id": cards.doc_id(f"replies/{rec['id']}/reply")}
-
-
-USAGE_KEYS = ("five_hour", "seven_day", "utilization", "rate_limit", "weekly_limit", "usage_limit")
-
-
-def usage_sources(home: Path | None = None, env: dict | None = None) -> dict:
-    """usage-read test: where, if anywhere, a runtime session can see the account's usage figure. Looks for the
-    rate-limit fields Claude Code keeps (key names only, never values) under ~/.claude, and for environment
-    variable names that mention usage or limits (names only)."""
-    home = home or Path.home() / ".claude"
-    env = os.environ if env is None else env
-    hits: dict[str, list[str]] = {}
-    if home.is_dir():
-        for f in home.rglob("*"):
-            if not f.is_file() or f.stat().st_size > 50_000_000:
-                continue
-            try:
-                text = f.read_text(errors="ignore")
-            except OSError:
-                continue
-            found = [k for k in USAGE_KEYS if f'"{k}' in text]
-            if found:
-                hits[str(f.relative_to(home))] = found
-    names = sorted(k for k in env if re.search(r"USAGE|RATE_?LIMIT|QUOTA", k))
-    return {"files_with_usage_keys": hits, "env_names": names,
-            "verdict": "a source exists" if hits or names else "no usage figure visible to code"}
 
 
 def done(fire_id: str, test: str, status: str, note: str = "") -> Path:
@@ -233,15 +173,8 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--test")
     fa = sub.add_parser("facts")
     fa.add_argument("--run", required=True)
-    pb = sub.add_parser("probe-card")
-    pb.add_argument("--run", required=True)
-    pb.add_argument("--out", type=Path, default=Path("out/probe"))
     ab = sub.add_parser("answer-batch")
     ab.add_argument("--run", required=True)
-    pl = sub.add_parser("probe-listed")
-    pl.add_argument("listing", type=Path)
-    pu = sub.add_parser("probe-usage")
-    pu.add_argument("--run", required=True)
     d = sub.add_parser("done")
     d.add_argument("--fire", required=True)
     d.add_argument("--test", required=True)
@@ -275,19 +208,6 @@ def main(argv: list[str] | None = None) -> int:
         print(f"runtime facts {a.run}: {doc['verdict']} (settings {doc['settings_env_loaded']}, "
               f"hook {doc['session_start_hook']['fresh_record']}, repo {doc['repo_reachable']}, "
               f"network {doc['network']})")
-        return 0
-    if a.cmd == "probe-card":
-        print(json.dumps(probe_batches(a.run, a.out)))
-        return 0
-    if a.cmd == "probe-listed":
-        print("present" if listed(a.listing) else "absent")
-        return 0
-    if a.cmd == "probe-usage":
-        doc = {"run": a.run, "kind": "usage_sources", "measured_utc": _now(), **usage_sources()}
-        OUT.mkdir(parents=True, exist_ok=True)
-        (OUT / f"usage-{a.run}.json").write_text(json.dumps(doc, indent=1, sort_keys=True) + "\n")
-        print(f"usage sources {a.run}: {doc['verdict']} ({len(doc['files_with_usage_keys'])} files, "
-              f"{len(doc['env_names'])} variable names)")
         return 0
     p = done(a.fire, a.test, a.status, a.note)
     print(f"wrote {p.relative_to(REPO)}")

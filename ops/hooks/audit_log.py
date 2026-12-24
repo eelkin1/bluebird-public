@@ -7,7 +7,8 @@ type, tool and decision. One JSON line per tool call goes to a run-unique file,
 not logged: they can hold calendar or email text, and the transcript already keeps them. One
 exception (level 3.4 segment 17, JC-79): a call the hook DENIES to a seat records its shape, the
 path and pattern of a Read/Grep/Glob or the first words of a Bash command, cut to 160 characters,
-so a refused seat call can be diagnosed. Seats cannot reach calendar or email text.
+so a refused seat call can be diagnosed. Seats cannot reach calendar or email text. A call of the app's own tools
+that seat_policy.py let through adds a line "checked" with the names of its fields, never their values.
 
 The log never blocks anything: every error is swallowed and the hook exits 0.
 Standard library only.
@@ -46,6 +47,8 @@ def record(data: object, decision: str, reason: str | None = None) -> dict:
     }
     if reason:
         line["reason"] = reason[:300]
+    if decision == "checked":
+        line["fields"] = field_names(d.get("tool_input"))
     if decision == "denied" and line["tool"] == "Bash" and os.environ.get("BLUEBIRD_ROLE") == "context":
         line["program"] = context_program(d.get("tool_input"))
     if decision == "denied" and line["agent_type"]:
@@ -53,6 +56,17 @@ def record(data: object, decision: str, reason: str | None = None) -> dict:
         if shape:
             line["input"] = shape
     return line
+
+
+def field_names(tool_input: object) -> list[str]:
+    """Names only: the call's own fields, and `files[].x` for the fields of its first file entries."""
+    if not isinstance(tool_input, dict):
+        return []
+    names = {str(k) for k in tool_input}
+    files = tool_input.get("files")
+    for f in files[:50] if isinstance(files, list) else []:
+        names |= {f"files[].{k}" for k in f} if isinstance(f, dict) else set()
+    return sorted(n for n in names if re.fullmatch(r"[A-Za-z_\[\].]{1,40}", n))[:30]
 
 
 CONTEXT_PROGRAMS = ("cd", "git", "ls", "cat", "uv", "python", "python3", "date", "env", "printenv", "echo", "curl")

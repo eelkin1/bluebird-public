@@ -28,7 +28,9 @@ from bb import config
 UTC = timezone.utc
 SHAPES = {"temp_max": ("air_temperature", "max", ">=", "K"), "temp_min": ("air_temperature", "min", "<=", "K"),
           "gust_max": ("wind_gust", "max", ">=", "m/s"), "snow_total": ("snow_depth_new", "total", ">=", "m")}
+MODELS, NWS = "models", "weather service"
 THRESHOLD = 150            # Product Document section 23
+SHOW_FROM = 50             # independent cases before any score is printed (ops/prereg/forecaster-records.md)
 
 
 def _t(s: str) -> datetime:
@@ -112,7 +114,8 @@ def run(now: datetime, run_id: str, cases: Path, root: Path, dry: bool = False, 
                         "start_utc": q["start_utc"], "end_utc": q["end_utc"], "status": o["status"],
                         "hit": o.get("hit"), **({"kind": q["kind"], "value": o.get("value"), "units": o.get("units"),
                                                  "setting": q.get("setting"), "days_ahead": q.get("days_ahead")}
-                                                if q.get("kind") else {"value_m": o.get("value")}), "source": o.get("source"),
+                                                if q.get("kind") else
+                                                {"value_m": o.get("value"), **{k: q[k] for k in ("setting", "days_ahead") if k in q}}), "source": o.get("source"),
                         "reason": o.get("reason"), "recorded_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ")})
     if new and not dry:
         d = root / "skill" / "outcomes"
@@ -142,39 +145,56 @@ def seat_answers(case_dir: Path) -> dict[str, dict[str, float]]:
     return out
 
 
+def _table(rows: list[dict]) -> dict:
+    """One set of questions: each issuer's Brier, every pair compared only on the questions both answered, and how
+    many independent cases (place and week) they come from. `from_shown` is how far a forecaster's chances sit, on
+    average, from the Weather Service's chance it was shown: near 0 is an echo, not skill."""
+    def brier(who, rs):                              # nobody reads a score early: under the threshold, counts only
+        if len({r["case"] for r in rs}) < SHOW_FROM:
+            return None
+        return round(sum((r["p"][who] - r["y"]) ** 2 for r in rs) / len(rs), 4)
+    names = sorted({w for r in rows for w in r["p"]})
+    by, pairs = {}, {}
+    for w in names:
+        rs = [r for r in rows if w in r["p"]]
+        by[w] = {"n": len(rs), "brier": brier(w, rs)}
+        seen = [abs(r["p"][w] - r["p"][NWS]) for r in rs if NWS in r["p"]]
+        if seen and by[w]["brier"] is not None and w not in (NWS, MODELS):
+            by[w]["from_shown"] = round(sum(seen) / len(seen), 4)
+    for i, w in enumerate(names):
+        for v in names[i + 1:]:
+            rs = [r for r in rows if w in r["p"] and v in r["p"]]
+            if rs:
+                pairs[f"{w} vs {v}"] = {"n": len(rs), "independent": len({r["case"] for r in rs}),
+                                        w: brier(w, rs), v: brier(v, rs)}
+    return {"questions": len(rows), "independent": len({r["case"] for r in rows}), "by_issuer": by, "pairs": pairs}
+
+
 def summary(root: Path, cases: Path) -> dict:
-    """Brier per issuer on the verified questions, and the honest case count."""
+    """Brier per issuer on the verified questions, and the honest case count. A disagreement question that covers a
+    standing one counts in both tables: dropping the days the sources disagree would flatter everyone (JC-FR-3)."""
     from bb import skillq
     outs = {k: r for k, r in recorded(root).items() if r["status"] == "verified" and r["hit"] is not None}
-    first: dict[str, list[float]] = {}
-    standing: dict[str, dict[str, list[float]]] = {}
-    pairs = set()
-    count = 0
-    for k, r in outs.items():
+    first: list[dict] = []
+    standing: dict[str, list[dict]] = {}
+    for r in outs.values():
         case_dir = cases / r["case"]
         doc = skillq.read(case_dir) or {}
         q = next((x for x in doc.get("questions") or [] if x["id"] == r["q"]), None)
         if q is None:
             continue
-        y = 1.0 if r["hit"] else 0.0
-        if q.get("wording"):                  # standing questions: a table each, never pooled with the others
-            scores = standing.setdefault(f"{q['setting']} | {q['kind']} | day {q['days_ahead']}", {})
-        else:
-            scores, count = first, count + 1
-            iso = _t(q["start_utc"]).isocalendar()
-            pairs.add((round(q["place"]["lat"], 2), round(q["place"]["lon"], 2), iso[0], iso[1]))
-        for who, p in (("models", q["p_models"]), ("weather service", q["p_nws"])):
-            if p is not None:              # a standing question is asked even when a source had no number
-                scores.setdefault(who, []).append((p - y) ** 2)
-        for seat, ans in seat_answers(case_dir).items():
-            if r["q"] in ans:
-                scores.setdefault(seat, []).append((ans[r["q"]] - y) ** 2)
-
-    def table(s):
-        return {k: {"n": len(v), "brier": round(sum(v) / len(v), 4)} for k, v in s.items() if v}
-    by = table(first)
-    return {"standing": {k: table(v) for k, v in sorted(standing.items())}, "questions": count, "independent": len(pairs), "threshold": THRESHOLD,
-            "short_by": max(0, THRESHOLD - len(pairs)), "by_issuer": by,
+        iso = _t(q["start_utc"]).isocalendar()
+        p = {who: v for who, v in ((MODELS, q["p_models"]), (NWS, q["p_nws"])) if v is not None}
+        p.update({seat: ans[r["q"]] for seat, ans in seat_answers(case_dir).items() if r["q"] in ans})
+        row = {"y": 1.0 if r["hit"] else 0.0, "p": p,
+               "case": (round(q["place"]["lat"], 2), round(q["place"]["lon"], 2), iso[0], iso[1])}
+        if q.get("fixed"):
+            standing.setdefault(f"{q['setting']} | {q.get('kind', 'precip_total')} | day {q['days_ahead']}", []).append(row)
+        if not q.get("wording"):              # asked because the sources disagreed
+            first.append(row)
+    t = _table(first)
+    return {"standing": {k: _table(v) for k, v in sorted(standing.items())}, **t, "threshold": THRESHOLD,
+            "short_by": max(0, THRESHOLD - t["independent"]),
             "note": "independent = distinct place and week; skill-based rules wait for 150 (Product Document section 23)"}
 
 

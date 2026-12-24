@@ -17,7 +17,8 @@ guidance_names:               # the systems a scored case shows beside the team 
   noaa: American model (NOAA)
   ecmwf: European model
   wn3: WeatherNext
-  nws: NWS forecast
+  nws: Weather Service forecast
+  canada: Canadian model
 scorecard:
   hour_local: 9
   cases_max: 40               # newest scored desk events shown
@@ -29,6 +30,22 @@ scorecard:
   same_question_h: 3
   same_place_km: 5            # 42.3601 and 42.36 are one place
   from_now_h: 1               # a window that opened within this long of the asking is "from now": asked again later with the same end,
+  judge: {good: 0.75, poor: 0.5, questions_min: 10, storms_min: 5, heads_ups_min: 5, false_good: 0.2, false_poor: 0.4}
+  models:
+    near_k: 1.6667            # "within 3 degrees F"
+    lean_k: 0.8333            # a model reads warm or cold when it is off the same way by this much (1.5 F) on average
+    within_km: 80             # a place this near is "near you"; further, it is "the nearest place with a record"
+    names: {wn3: WeatherNext, nbm: National Blend, gefs: American model, ecmwf: European model}
+    places: {KBOS: Boston, KRDU: Raleigh-Durham}
+    seasons: {DJF: winter, MAM: spring, JJA: summer, SON: autumn}
+  # What each one does, for the team's page
+  jobs:
+    local-analyst: Knows the ground, the coast and the local office.
+    mesoscale-analyst: Works out timing, bands and rain or snow.
+    ensemble-analyst: Weighs the many model runs against each other.
+    observations-analyst: Checks the models against what is happening now.
+  not_questions: ["Stop watching this place", "Watch this place", "Add this plan", "Yes, add this plan", "No, skip this plan", "Ask me again about this plan",
+                  "Remove this plan", "Drop this plan", "Put this plan back", "Change the time of this plan", "Hour by hour chart"]
   reason_words:
     - {has: "ice accretion", say: "Nobody publishes a free measurement of ice build-up there, so it can't be checked."}
     - {has: "no gust reported", say: "The nearest airport's wind reports weren't enough to tell."}

@@ -68,6 +68,12 @@ wn3_vote:
 snow_families:
   enabled: true
   blend: true
+  valley_line:
+    enabled: true
+    families: [ecmwf]
+    line_c: 1.0
+    rule_m: 100
+    heights: {ecmwf: data/snowcut/heights.npz, geps: data/snowcut/heights_geps.npz, gefs: data/snowcut/heights_gefs.npz}
   short_weight: 0.5
 nbm_snow:
   enabled: true

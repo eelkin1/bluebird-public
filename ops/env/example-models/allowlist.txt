@@ -1,0 +1,7 @@
+# example-models: the WeatherNext download (level WN3; written down 23 Dec 2026 from the live settings).
+# Google's own hosts (storage, bigquery, analyticshub .googleapis.com) come with the environment's two network
+# secrets, not from this list.
+pypi.org
+files.pythonhosted.org
+noaa-gefs-pds.s3.amazonaws.com
+noaa-nbm-grib2-pds.s3.amazonaws.com

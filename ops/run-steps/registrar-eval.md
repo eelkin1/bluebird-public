@@ -19,7 +19,7 @@ copy it into the `suspect` list and carry on.
       Ignore the file's `about` and `expect` fields.
    b. Apply `ops/run-steps/context.md` step 3 b, c and e to those events and emails, with these sources
       standing in for the connectors (read `context.md` for the staging shape). `read` is `ok` for calendar
-      and gmail and `skipped` for sheet. `tools_seen` lists the tools you can see, as in a real run.
+      and gmail and `skipped` for sheet. Leave out `calendars_read` and `mail_read`. `tools_seen` lists the tools you can see, as in a real run.
    c. Write the staging file at the instruction's `staging` path with the Write tool.
    d. Run `uv run --frozen python -m bb.context eval --run RUN --staged written` (or `--staged failed`).
 4. When `do` is `done`, reply with its `closing` text only. The eval is over.

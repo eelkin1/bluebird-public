@@ -6,6 +6,7 @@ models:
   - {id: wn3, label: "WeatherNext 3 (Google)", group: hourly}
   - {id: ecmwf, label: "ECMWF ensemble (European)", group: models}
   - {id: geps, label: "GEPS (Canadian ensemble)", group: models}
+  - {id: wn2, label: "WeatherNext 2 (Google, separate futures)", group: models}
   - {id: gfs, label: "GFS", group: models}
   - {id: hrrr, label: "HRRR", group: models}
   - {id: rrfs, label: "RRFS", group: models}

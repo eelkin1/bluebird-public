@@ -181,12 +181,20 @@ def step_outcomes(st: dict) -> None:
     dn._log(st, "skill questions", code)                # step 3 C3 (JC-S3-22): the forecasters' side numbers
     if code:
         st["partial"].append(f"skill questions: {dn._last(out)}")
+    code, out = dn._run("whatifs", args + (["--dry-run"] if st.get("no_commit") else []))
+    dn._log(st, "what-ifs", code)                       # level P2 (JC-FR-4): did what the Wildcard raised happen
+    if code:
+        st["partial"].append(f"what-ifs: {dn._last(out)}")
     if not st.get("no_commit"):                         # the live scorecard (JC-182)
         code, out = dn._run("scoring", ["--root", str(root / "ledger"), "--cases", str(root / "cases"),
                                         "--out", str(root / "reports" / "scorecard" / "live.json")])
         dn._log(st, "scoring", code)
         if code:
             st["partial"].append(f"scoring: {dn._last(out)}")
+        code, out = dn._run("standings", ["run", "--root", str(root)])     # level P2: the record of everyone, and who is good at what
+        dn._log(st, "forecaster records", code)
+        if code:
+            st["partial"].append(f"forecaster records: {dn._last(out)}")
         code, out = dn._run("misses", ["find"])         # big misses for the next card (JC-186)
         dn._log(st, "misses", code)
         if code:

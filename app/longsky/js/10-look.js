@@ -21,6 +21,7 @@ Object.assign(ICONS, {
   alert: '<path d="M12 4L2.500 20.500h19z"/><path d="M12 10v5M12 17.600v.2"/>',
   sky: '<path d="M2.500 12S6 6 12 6s9.500 6 9.500 6-3.500 6-9.500 6-9.500-6-9.500-6z"/><circle cx="12" cy="12" r="3" fill="currentColor"/>',
   back: '<path d="M15 5.500L8.500 12 15 18.500"/>', chevron: '<path d="M9 5.500l6.500 6.500L9 18.500"/>',
+  play: '<path d="M8 5l11 7-11 7z" fill="currentColor"/>', stop: '<rect x="6.500" y="6.500" width="11" height="11" rx="1.500" fill="currentColor"/>',
 });
 
 function lsStatus(tone, text) { return h("span.ls-stat." + tone, h("span.ls-dot", { "aria-hidden": "true" }), text); }

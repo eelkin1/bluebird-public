@@ -70,7 +70,7 @@ def test_seat_report_counts_runs_moves_and_verdicts(tmp_path):
     rep = {r["seat"]: r for r in scoretab.seat_report(root)}
     la = rep["local-analyst"]
     assert (la["runs"], la["moves"], la["kept"], la["stands"]) == (1, 1, 1, 1)
-    assert la["gut_record"] == "no scored cases yet"
+    assert "gut_record" not in la
     assert rep["red-team"]["models"] == [{"model": "claude-fable-5-2", "runs": 1}]
 
 

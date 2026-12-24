@@ -61,10 +61,13 @@ def lines(rec: dict) -> list[dict]:
 
     def windy(place: str, d: str) -> tuple:
         return f"watch:{place}:{d}:wind", {"type": "screen_day", "place": place, "date": d, "group": "wind"}
+    near = {q["id"] for q in rec.get("places", []) if q["id"] in in_town and watch.wind_airports(q)}
     asked = {(p, d) for p, ds in (rec.get("nws_gusts") or {}).items() for d in ds} | set(words)
     for place, d in sorted(k for k in asked if k[0] in in_town):
         said = (place, d) in words
         out.append(pred("nws_wind", *windy(place, d), lead_days=_lead(rec, d), said=said, **({"words": words[(place, d)]} if said else {})))
+        if place not in near:
+            out.append(pred("airports_wind", *windy(place, d), lead_days=_lead(rec, d), reason="not tested here"))
     for x in rec.get("airport_wind") or []:
         out.append(pred("airports_wind", *windy(x["place"], x["date"]), x["p"], lead_days=_lead(rec, x["date"]), said=x["said"]))
     from bb import snowstart, tripscore
@@ -87,6 +90,10 @@ def lines(rec: dict) -> list[dict]:
                 out.append(pred(f"ens_{c}_split", ev, frame, p, **kw))
             if sp:
                 out.append(pred("ens_avg_split", ev, frame, snowstart.ensemble_mean(v | sp), **kw))
+            for c, ws in (b.get("votes_ways") or {}).items():
+                for w, x in ws.items():
+                    if x.get(hz) is not None:
+                        out.append(pred(f"ens_{c}_{w}", ev, frame, x[hz], **kw))
             sh = (b.get("nbm") or {}).get(hz)
             if sh is not None:
                 out.append(pred("ens_half", ev, frame, snowstart.combine(v, sh)[0], **kw))

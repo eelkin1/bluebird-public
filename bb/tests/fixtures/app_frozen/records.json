@@ -1,0 +1,126 @@
+{
+ "w20261222T212731Z": {
+  "schema": "watchdog.v1",
+  "run": "w20261222T212731Z",
+  "step": "done",
+  "findings": [],
+  "push": "none",
+  "cards": "none",
+  "records": "none",
+  "refresh": {
+   "cards": "written"
+  },
+  "sweep": {
+   "cards": "written"
+  },
+  "dashboard": {
+   "cards": "written"
+  },
+  "minute": {
+   "cards": "written"
+  },
+  "column": {
+   "wrote": {
+    "parts": "written",
+    "cards": "written"
+   }
+  },
+  "widget": {
+   "result": "published"
+  },
+  "taps": "listed"
+ },
+ "w20261222T222741Z": {
+  "schema": "watchdog.v1",
+  "run": "w20261222T222741Z",
+  "step": "done",
+  "findings": [],
+  "push": "none",
+  "cards": "none",
+  "records": "none",
+  "refresh": {
+   "cards": "failed"
+  },
+  "sweep": {
+   "cards": "failed"
+  },
+  "dashboard": {
+   "cards": "failed"
+  },
+  "minute": {
+   "cards": "failed"
+  },
+  "column": {
+   "wrote": {
+    "parts": "written",
+    "cards": "failed"
+   }
+  },
+  "widget": {
+   "result": "failed: the publish call failed"
+  },
+  "taps": "failed"
+ },
+ "w20261222T232731Z": {
+  "schema": "watchdog.v1",
+  "run": "w20261222T232731Z",
+  "step": "done",
+  "findings": [],
+  "push": "none",
+  "cards": "none",
+  "records": "none",
+  "refresh": {
+   "cards": "failed"
+  },
+  "sweep": {
+   "cards": "failed"
+  },
+  "dashboard": {
+   "cards": "failed"
+  },
+  "minute": {
+   "cards": "failed"
+  },
+  "column": {
+   "wrote": {
+    "parts": "written",
+    "cards": "failed"
+   }
+  },
+  "widget": {
+   "result": "failed: the publish call failed"
+  },
+  "taps": "failed"
+ },
+ "w20261223T002730Z": {
+  "schema": "watchdog.v1",
+  "run": "w20261223T002730Z",
+  "step": "done",
+  "findings": [],
+  "push": "none",
+  "cards": "none",
+  "records": "none",
+  "refresh": {
+   "cards": "failed"
+  },
+  "sweep": {
+   "cards": "failed"
+  },
+  "dashboard": {
+   "cards": "failed"
+  },
+  "minute": {
+   "cards": "failed"
+  },
+  "column": {
+   "wrote": {
+    "parts": "written",
+    "cards": "failed"
+   }
+  },
+  "widget": {
+   "result": "failed: the publish call failed"
+  },
+  "taps": "failed"
+ }
+}

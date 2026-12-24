@@ -18,10 +18,12 @@ import argparse
 import fnmatch
 import json
 import re
+import subprocess
 import sys
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
+from time import monotonic
 from zoneinfo import ZoneInfo
 
 if __package__ in (None, ""):
@@ -30,7 +32,7 @@ if __package__ in (None, ""):
 from bb import cards, config, triage  # noqa: E402
 
 MAIN = "origin/main"
-STATUSES = ("missing", "stuck", "failed")
+STATUSES = ("missing", "stuck", "failed", "flagged")
 
 
 def settings() -> dict:
@@ -41,7 +43,7 @@ def settings() -> dict:
 class Finding:
     run: str                  # expected_runs key: watch, afternoon, ladder, ...
     slot: str                 # the date, ladder slot id or WN3 init the run was due for
-    status: str               # missing | stuck | failed
+    status: str               # missing | stuck | failed | flagged (it ran, but its record says something went wrong)
     due_utc: datetime         # slot time + the watchdog's after_minutes
     what: str
     push: bool                # worth a push (still subject to the push table)
@@ -181,17 +183,62 @@ def handled(refs, wcfg: dict) -> set[str]:
     return out
 
 
-def check(now: datetime, refs, wcfg: dict | None = None) -> list[Finding]:
+def _own_status(refs, e) -> str | None:
+    """A run whose record says itself how it went (the 7:05 plans check)"""
+    try:
+        rec = json.loads(refs.read(e.ref, max(e.found)) or "{}")
+    except ValueError:
+        return "its record can't be read"
+    if not isinstance(rec, dict) or rec.get("status") in (None, "ok"):
+        return None
+    read = rec.get("read") if isinstance(rec.get("read"), dict) else {}
+    return ", ".join(f"{k} {v}" for k, v in sorted(read.items()) if v in ("failed", "partial")) or str(rec["status"])
+
+
+def inside(now: datetime, refs, wcfg: dict, since: datetime) -> list[Finding]:
+    """"""
+    fc = triage.settings()["flaws"]
+    out: list[Finding] = []
+    for run, rc in (wcfg.get("inside") or {}).items():
+        recs = []
+        for p in refs.files(MAIN):
+            t = _run_utc(p) if fnmatch.fnmatchcase(p, rc["glob"]) else None
+            if t and since <= t <= now:
+                recs.append((t, p))
+        bad: list[Finding] = []
+        for t, p in sorted(recs):
+            rec = triage._json(refs, MAIN, p)
+            fl = triage.smoke_flaws(rec, f"{MAIN}:{p}", fc) if isinstance(rec, dict) and "pass" in rec else []
+            fl = [f for f in fl if f.severity == "failure"]
+            if not fl:
+                bad = []
+                continue
+            rank = {"failed": 0, "unfinished": 1}
+            f = min(fl, key=lambda x: rank.get(x.kind, 2))
+            status = {"failed": "failed", "unfinished": "stuck"}.get(f.kind, "flagged")
+            rid = p.rsplit("/", 1)[-1][:-5]
+            if status == "flagged":       # it did its job, so an earlier failure is made good
+                bad = []
+            bad.append(Finding(run, rid, status, t, what_for(run, rid, wcfg), bool(rc.get("push")), detail=f.detail[:200]))
+        out += bad
+    return out
+
+
+def check(now: datetime, refs, wcfg: dict | None = None, standing: bool = False) -> list[Finding]:
     """Every run due in the last `window_hours` (at slot + after_minutes) that is missing, stuck or
-    failed, and not already reported by an earlier watchdog run."""
+    failed, and not already reported by an earlier watchdog run. `standing`: every one that is still so and whose
+    card is still up (`card_hide_hours`), reported before or not: what the app's desk status goes by."""
     wcfg = wcfg or settings()
     ecfg = _due_cfg(wcfg)
-    since = now - timedelta(hours=float(wcfg["window_hours"]))
-    seen = handled(refs, wcfg)
+    since = now - timedelta(hours=float(wcfg["card_hide_hours" if standing else "window_hours"]))
+    seen = set() if standing else handled(refs, wcfg)
     out: list[Finding] = []
+    good: dict[str, datetime] = {}       # each run's newest slot that left its record
     for e in triage.expected(now, refs, ecfg):
         if e.due_utc < since:
             continue
+        if e.status == "ok":
+            good[e.run] = max(e.due_utc, good.get(e.run, e.due_utc))
         rc = wcfg["runs"].get(e.run) or {}
         f = Finding(e.run, e.slot, "missing", e.due_utc, what_for(e.run, e.slot, wcfg), bool(rc.get("push")),
                     detail=f"no {e.pattern}" if e.status == "missing" else "")
@@ -210,11 +257,16 @@ def check(now: datetime, refs, wcfg: dict | None = None) -> list[Finding]:
             if status == "failed" and not rc.get("failed_push", True):
                 f.push = False
         elif e.status == "ok":
-            continue
+            got = _own_status(refs, e) if rc.get("own_status") else None
+            if got is None:
+                continue
+            f.status, f.detail = "failed", got
         if f.key in seen:
             continue
         out.append(f)
-    out += [f for f in fired(now, refs, wcfg, since) if f.key not in seen]
+    out += [f for f in fired(now, refs, wcfg, since) + inside(now, refs, wcfg, since) if f.key not in seen]
+    if standing:    # a missed evening update is made good by the next one that came
+        out = [f for f in out if f.status != "missing" or f.due_utc >= good.get(f.run, f.due_utc)]
     return sorted(out, key=lambda f: (f.due_utc, f.run))
 
 
@@ -483,8 +535,19 @@ def _why(f: dict, took: dict | None, wcfg: dict) -> str:
     return wcfg["words"]["why"]
 
 
+def _still(st: dict) -> list[dict]:
+    """What the app's desk status names: this run's findings and the ones reported earlier that still hold, once each."""
+    now_ = st.get("findings") or []
+    keys = {f.get("key") for f in now_}
+    return now_ + [f for f in st.get("standing") or [] if f.get("key") not in keys]
+
+
 def step_start(st: dict, now: datetime, refs) -> None:
     wcfg = settings()
+    try:
+        st["standing"] = [dict(f.as_dict(), key=f.key) for f in check(now, refs, wcfg, standing=True)]
+    except Exception as e:  # noqa: BLE001 - the app's status line never breaks the watchdog
+        st["notes"].append(f"standing: {type(e).__name__}: {str(e)[:120]}")
     if st.get("early"):      # bb.earlyrun: only the scheduled run judges, takes over and reports other runs
         st.update(checked_utc=cards.utc_text(now), first_today=False, health=[], step="cards", took_over=None)
         return
@@ -544,7 +607,8 @@ def push_groups(found: list[dict], took: dict | None, wcfg: dict) -> list[dict]:
     """"""
     hits = [f for f in found if f["push"] and not f.get("recheck")]
     out = []
-    for name, sel in (("kville", lambda f: f["run"] in KVILLE_RUNS), ("other", lambda f: f["run"] not in KVILLE_RUNS)):
+    for name, sel in (("kville", lambda f: f["run"] in KVILLE_RUNS), ("plans", lambda f: f["run"] == "plans"),
+                      ("other", lambda f: f["run"] not in (*KVILLE_RUNS, "plans"))):
         g = [f for f in hits if sel(f)]
         if not g:
             continue
@@ -559,7 +623,10 @@ def push_groups(found: list[dict], took: dict | None, wcfg: dict) -> list[dict]:
                 if m:
                     shift = cards.utc_text(ladder.shift_start(datetime.strptime(m.group(1), "%Y%m%d").date())
                                            .astimezone(timezone.utc))
-        out.append({"kind": kind, "group": name, "keys": [f["key"] for f in g], "line": push_line(g, took, wcfg),
+        line = push_line(g, took, wcfg)
+        if name == "plans":
+            kind, line = "plans_check", wcfg["runs"]["plans"]["push_words"][g[0]["status"]]
+        out.append({"kind": kind, "group": name, "keys": [f["key"] for f in g], "line": line,
                     "shift_start": shift})
     return out
 
@@ -592,7 +659,7 @@ def step_decide(st: dict, now: datetime) -> dict | None:
             return dict(pushtaps.LIST)
         app = pushtaps.load(st["taps"], _root())
         ok, why = pushtable.check(g["kind"], hist, now, _root(), shift_start=shift, appstate=app)
-        aid = f"watchdog-{day:%Y%m%d}" if g["group"] == "other" else f"watchdog-kville-{day:%Y%m%d}"
+        aid = {"other": "watchdog", "plans": "plans-check"}.get(g["group"], "watchdog-kville") + f"-{day:%Y%m%d}"
         family = pushtable.table()[g["kind"]]["family"]
         push = {"ok": ok, "why": why, "kind": g["kind"], "family": family, "mode": mode, "line": g["line"],
                 "alert_id": aid, "local_date": day.isoformat(), "keys": g["keys"]}
@@ -668,7 +735,7 @@ def step_officials(st: dict, now: datetime) -> None:
         def fn(t, run):
             if not officiallog.daily_due(t):
                 return {"skipped": "not due"}
-            path, n, bad = officiallog.write("daily", run, t, officiallog.daily_places(t))
+            path, n, bad = officiallog.write("daily", run, t, officiallog.logged_places(t))
             return {"ok": True, "path": str(path.relative_to(config.ROOT)), "lines": n, "errors": bad}
     try:
         out = fn(now, st["run"])
@@ -724,8 +791,12 @@ def step_minute(st: dict, now: datetime) -> dict | None:
     """The minute alerts' hourly exchange (bb.minutelink"""
     from bb import minutelink, pushtaps
     fn = MINUTE
-    if st.get("early") or fn is None and (st.get("no_commit") or not minutelink.cfg().get("host")):
+    if fn is None and (st.get("no_commit") or not minutelink.cfg().get("host")):
         st["minute_done"] = True
+        return None
+    if st.get("early"):                     # an early run leaves the exchange to the scheduled one, but may bring a fresh sky
+        st["minute_done"] = True
+        _minute_batch(st, step_sky(st, now))
         return None
     if st.get("taps") is None:
         st["step"] = "requests_taps"
@@ -742,13 +813,39 @@ def step_minute(st: dict, now: datetime) -> dict | None:
     made += [hour_card(n, st["run"], now) for n in (out or {}).pop("notices", None) or []]
     if out and (out.get("problem") or str(out.get("result", "")).startswith("failed")):
         made.append(quiet_card(out.get("problem") or "the hourly check of the minute alerts failed", st["run"], now))
-    if made:
-        path = _root() / "out" / "minute_batch.json"
-        path.unlink(missing_ok=True)
-        for c in made:
-            cards.add_to_batch(path, c)
-        defer(st, "minute", path)
+    if out and not str(out.get("result", "")).startswith("failed"):
+        made += step_sky(st, now)
+    _minute_batch(st, made)
     return None
+
+
+SKIES = None            # tests set a fake: fn(now, run) -> bb.minutelink.skies' answer
+
+
+def step_sky(st: dict, now: datetime) -> list[dict]:
+    """The live sky's cards (bb.minutelink.skies), from the alert server. A failure is noted; the app keeps the last one, with its age."""
+    from bb import minutelink
+    if SKIES is None and MINUTE is not None:
+        return []                           # a test of the alerts alone
+    kept = _root() / minutelink.cfg()["out_dir"] / "sky.json"
+    was = kept.read_bytes() if kept.exists() else None
+    try:
+        got, bad = (SKIES or minutelink.skies)(now, st["run"])
+    except Exception as e:  # noqa: BLE001 - a drawing never breaks the watchdog
+        got, bad = [], [f"{type(e).__name__}: {str(e)[:80]}"]
+    st["sky"] = {"result": f"{len(got)} live sky look(s)" + (", failed: " + "; ".join(bad)[:160] if bad else ""),
+                 "written": kept.exists() and kept.read_bytes() != was}
+    return got
+
+
+def _minute_batch(st: dict, made: list[dict]) -> None:
+    if not made:
+        return
+    path = _root() / "out" / "minute_batch.json"
+    path.unlink(missing_ok=True)
+    for c in made:
+        cards.add_to_batch(path, c)
+    defer(st, "minute", path)
 
 
 DAYTRUTH = None         # tests set a fake: fn(now, run) -> [paths written]; None = bb.dayscore and bb.words
@@ -862,7 +959,7 @@ WIDGET_IN_REHEARSAL = False      # tests
 
 
 def step_widget(st: dict, now: datetime) -> dict | None:
-    """Step 4 V3: code writes the Home Screen widget's one data file from this hour's records and cards; the session
+    """Step 4 V3: code writes the Home Screen widget's one data file from this hour's records; the session
     publishes that file, unchanged. Off until config widget.url is set; a rehearsal skips it. Never breaks the run."""
     from bb import widgetfeed
     w = st.setdefault("widget", {})
@@ -871,7 +968,7 @@ def step_widget(st: dict, now: datetime) -> dict | None:
         w["result"] = "off"
         return None
     try:
-        f = widgetfeed.write(now, _root(), [_root() / d["batch"] for d in st.get("deferred") or []])
+        f = widgetfeed.write(now, _root())
     except Exception as e:  # noqa: BLE001 - the widget keeps its last numbers and shows how old they are
         w["result"] = f"failed: {type(e).__name__}: {str(e)[:120]}"
         widget_record(st, now)
@@ -995,7 +1092,7 @@ def step_sweep(st: dict, now: datetime) -> dict | None:
                              act=not st.get("early"))
     try:
         out = fn(now, st["run"], _root(), _root() / "out" / SWEEP_BATCH, bool(st.get("no_commit")),
-                 findings=st.get("findings") or [])
+                 findings=_still(st))
     except Exception as e:  # noqa: BLE001 - the sweep never breaks the watchdog
         st["sweep"] = {"result": f"failed: {type(e).__name__}: {str(e)[:120]}"}
         return None
@@ -1269,6 +1366,98 @@ def _column_finish(st: dict, now: datetime) -> None:
     st["step"] = "records"
 
 
+STORM = None           # tests set a fake: fn(run, now) -> bb.stormrun.bake's result; None = that command in its own process
+_BEGAN = monotonic()      # when this `next` call began (next_instruction sets it)
+
+
+def _storm(run: str, now: datetime) -> dict:
+    """bb.stormrun in its own process, so that a slow or broken read can be cut off and never holds the run's records."""
+    from bb import stormrun
+    p = subprocess.run([sys.executable, "-m", "bb.stormrun", "bake", "--run", run, "--now", cards.utc_text(now)],
+                       cwd=config.ROOT, capture_output=True, text=True, timeout=float(stormrun.settings()["seconds"]))
+    if p.returncode:
+        raise RuntimeError((p.stderr.strip().splitlines() or ["no reason given"])[-1][:120])
+    return json.loads(p.stdout)
+
+
+def step_storm(st: dict, now: datetime) -> dict | None:
+    """"""
+    from bb import stormrun
+    s = stormrun.settings()
+    st["storm_done"] = True
+    if not s.get("enabled"):
+        st["storm"] = {"result": "off"}
+        return None
+    if STORM is None and st.get("no_commit"):
+        st["storm"] = {"result": "not run (rehearsal)"}
+        return None
+    if monotonic() - _BEGAN > float(s["late_s"]):
+        st["storm"] = {"result": "left for the next hour (this one ran late)"}
+        return None
+    st["storm"] = {"result": "failed: cut off before it was done"}
+    save(st)
+    try:
+        res = (STORM or _storm)(st["run"], now)
+    except subprocess.TimeoutExpired:
+        st["storm"] = {"result": f"failed: not done in {s['seconds']} seconds"}
+        return _storm_save(st)
+    except Exception as e:  # noqa: BLE001 - the Storm Table never breaks the watchdog
+        st["storm"] = {"result": f"failed: {type(e).__name__}: {str(e)[:120]}"}
+        return _storm_save(st)
+    st["storm"] = {"res": res, "wrote": {}, "result": res["result"]}
+    return _storm_next(st)
+
+
+def _storm_save(st: dict) -> None:
+    """The storm's own commit: its record and this run's, which was already pushed once without it."""
+    from bb import stormrun
+    from bb.dispatchnext import _run as run_mod
+    st["step"] = "done"
+    save(st)
+    if st.get("no_commit"):
+        return
+    code, _ = run_mod("commit", ["-m", f"Storm table {st['run']}", "--branch", "main", "--run", st["run"], "--slot", st["run"],
+                                 *([str(stormrun.RECORDS) + "/"] if st["storm"].get("record") else []), settings()["out_dir"]])
+    if code:
+        st["storm"]["result"] += f" (its record was not saved: {code})"
+
+
+def _storm_next(st: dict) -> dict | None:
+    """The next thing to write, in an order that never leaves a card pointing at parts that aren't there: the parts, the card,
+    then the old parts' deletes. A failed write ends it; the next hour makes the table again."""
+    c = st["storm"]
+    res, wrote = c["res"], c["wrote"]
+    if "failed" not in wrote.values():
+        if res.get("docs") and "parts" not in wrote:
+            st["step"] = "storm_parts"
+            docs = [{"doc_id": d["doc_id"], "file_path": d["file"]} for d in res["docs"]]
+            p = _root() / "out" / "scenes.json"                       # what `python -m bb.appdb calls` reads
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(json.dumps(docs, indent=1) + "\n")
+            return {"do": "write_scenes", "docs": docs,
+                    "say": "Write each file to the app as the run step's `write_scenes` says (never open or paste a file's "
+                           "content). Then call next --scenes written (or --scenes failed if any write failed)."}
+        if res.get("batch") and "cards" not in wrote:
+            st["step"] = "storm_cards"
+            return {"do": "write_cards", "batch": str(Path(res["batch"]).relative_to(_root())),
+                    "say": "Write this batch to the app as the run step's 'Writing cards to the app' says, then "
+                           "call next --cards written (or --cards failed)."}
+        if res.get("deletes") and "deletes" not in wrote:
+            st["step"] = "storm_deletes"
+            return {"do": "delete_scenes", "batch": str(Path(res["deletes"]).relative_to(_root())),
+                    "say": "Delete the batch's documents as the run step's `delete_scenes` says. Then call next --scenes written (or --scenes failed)."}
+    if "failed" in (wrote.get("parts"), wrote.get("cards")):
+        c["result"] += " (not written; made again next hour)"
+    if not st.get("no_commit"):
+        from bb import stormrun
+        c["record"] = bool(stormrun.record(res, wrote, _root()))
+    c.pop("res")
+    st["step"] = "done"
+    if c.get("record"):
+        _storm_save(st)
+    return None
+
+
 def step_dashboard(st: dict, now: datetime, agents: dict[str, str]) -> dict | None:
     """The Dashboard Editor (bb.dashboard"""
     from bb import dashboard
@@ -1338,6 +1527,76 @@ def step_dashboard(st: dict, now: datetime, agents: dict[str, str]) -> dict | No
         return None
 
 
+def app_writes(st: dict) -> list[str]:
+    """How this run's writes to the app went ("written" | "failed"), one per part that had something to write."""
+    got = [(st.get(k) or {}).get("cards") for k in sorted(set(PARTS.values()))]
+    got.append(((st.get("column") or {}).get("wrote") or {}).get("cards"))
+    got.append(st.get("cards"))
+    return [g for g in got if g in ("written", "failed")]
+
+
+def app_frozen(st: dict) -> bool | None:
+    """True when the run had cards to write and none reached the app"""
+    got = app_writes(st)
+    return None if not got else "written" not in got
+
+
+def last_good_write(run: str, root: Path) -> tuple[int, datetime | None]:
+    """Looking back from this run: (failed runs in a row before it, when the app last took a card)."""
+    failed = 0
+    for p in sorted((root / settings()["out_dir"]).glob("w*.json"), reverse=True):
+        if p.stem >= run:
+            continue
+        try:
+            fr = app_frozen(json.loads(p.read_text()))
+        except (OSError, ValueError, AttributeError):
+            continue
+        if fr is False:
+            return failed, _run_utc(p.stem)
+        failed += fr is True
+    return failed, None
+
+
+def step_frozen(st: dict, now: datetime) -> dict | None:
+    """"""
+    st["frozen_done"] = True
+    if not app_frozen(st):
+        return None
+    st["cards"] = "failed"
+    before, good = last_good_write(st["run"], _root())
+    what = settings()["app"]["what"]
+    st["findings"].append({"run": "app", "slot": st["run"], "key": f"app:{st['run']}", "status": "failed", "push": before > 0,
+                           "due_utc": cards.utc_text(now), "what": what, "state_run": st["run"],
+                           "detail": f"no card reached the app, {before + 1} run(s) in a row"})
+    if not before or st.get("early"):
+        return None
+    try:
+        from bb import pushtable, pushtaps, watchpush as wp
+        kind, day = "app_frozen", _local(now, settings()).date()
+        mode = wp.mode_of(kind, now=now)
+        app = pushtaps.load("listed", _root()) if st.get("taps") == "listed" else None
+        ok, why = pushtable.check(kind, wp.counted(wp.history(_root()), mode), now, _root(), appstate=app)
+        words = settings()["app"]
+        since = _clock(good, settings()) if good else ""
+        if good and _local(good, settings()).date() != day:
+            since += f" on {_local(good, settings()):%A}"
+        line = words["push"].format(since=since) if good else words["push_no_time"]
+        code, msg = wp.record({"ok": ok, "why": why, "kind": kind, "family": pushtable.table()[kind]["family"], "mode": mode,
+                               "line": line, "alert_id": f"app-frozen-{day:%Y%m%d}", "local_date": day.isoformat()},
+                              st["run"], now, _root(), do_commit=not st.get("no_commit"))
+    except Exception as e:  # noqa: BLE001 - never loses the run's records
+        st["frozen"] = f"push check failed: {type(e).__name__}: {str(e)[:120]}"
+        return None
+    if code == wp.SENT and msg.startswith("PUSH: "):
+        st["frozen_alert"] = f"app-frozen-{day:%Y%m%d}"
+        st["step"] = "frozen_pushed"
+        return {"do": "push", "message": f"<routine_summary>{msg[len('PUSH: '):]}</routine_summary>",
+                "status": "proactive", "say": "Call PushNotification once with this message and status, then "
+                                              "call next with --pushed sent (or --pushed failed)."}
+    st["frozen"] = msg
+    return None
+
+
 def step_records(st: dict) -> None:
     st["step"] = "done"
     rr = (st.get("refresh") or {}).get("record")
@@ -1349,7 +1608,7 @@ def step_records(st: dict) -> None:
     dt = (st.get("daytruth") or {}).get("written")
     cr = (st.get("column") or {}).get("record")
     rm = (st.get("requests") or {}).get("marked")
-    mi = (st.get("minute") or {}).get("written")
+    mi = (st.get("minute") or {}).get("written") or (st.get("sky") or {}).get("written")
     wi = (st.get("widget") or {}).get("written")
     ch = (st.get("charts") or {}).get("runs")
     cf = (st.get("requests") or {}).get("framed")
@@ -1399,6 +1658,8 @@ def _refresh_note(st: dict) -> str:
     mi = st.get("minute") or {}
     if mi.get("written") or mi.get("problem") or str(mi.get("result", "")).startswith("failed"):
         out += f" · minute alerts: {mi['result']}" + (f" ({mi['problem']})" if mi.get("problem") else "")
+    if "failed" in str((st.get("sky") or {}).get("result", "")):
+        out += f" · live sky: {st['sky']['result']}"
     wi = str((st.get("widget") or {}).get("result", ""))
     if wi.startswith("failed"):
         out += f" · widget: {wi}"
@@ -1415,6 +1676,9 @@ def _refresh_note(st: dict) -> str:
     col = st.get("column") or {}
     if col.get("result") not in (None, "off", "nothing due", "not run (rehearsal)"):
         out += f" · 3D sky: {col['result']}"
+    so = st.get("storm") or {}
+    if so.get("result") not in (None, "off", "nothing due", "not run (rehearsal)", "in the air", "no storm in reach"):
+        out += f" · storm table: {so['result']}"
     uc = st.get("usercheck") or {}
     if uc.get("result") not in (None, "clean", "off", "no listing"):
         out += f" · as he'd see it: {uc['result']}" + (" (quiet week)" if uc.get("quiet") else "")
@@ -1435,7 +1699,8 @@ def closing(st: dict) -> str:
     tk = st.get("took_over")
     took = f" · took over {tk['run']} {tk['slot']}: {tk.get('result')}" + \
         (f" ({tk['detail']})" if tk and tk.get("detail") else "") if tk else ""
-    return f"{st['run']}: {names}{took} · cards: {st['cards']} · push: {st['push']} · records: {st['records']}"
+    return f"{st['run']}: {names}{took} · cards: {st['cards']} · push: {st['push']}" + \
+        (f" · app not updating: {st['frozen']}" if st.get("frozen") else "") + f" · records: {st['records']}"
 
 
 def next_instruction(run: str, *, took_over: str | None = None, taps: str | None = None,
@@ -1446,7 +1711,9 @@ def next_instruction(run: str, *, took_over: str | None = None, taps: str | None
     st = load(run)
     st["no_commit"] = st.get("no_commit") or no_commit
     clock = now or datetime.now(timezone.utc)
-    for _ in range(20):
+    global _BEGAN
+    _BEGAN = monotonic()
+    for _ in range(24):
         s = st["step"]
         ins = None
         if s == "start":
@@ -1549,8 +1816,23 @@ def next_instruction(run: str, *, took_over: str | None = None, taps: str | None
                 ins = step_charts(st, clock)
             elif not (st.get("widget") or {}).get("done"):
                 ins = step_widget(st, clock)
+            elif not st.get("frozen_done"):
+                ins = step_frozen(st, clock)
             else:
                 step_records(st)
+                st["step"] = "storm"
+        elif s == "storm":
+            if not st.get("storm_done"):
+                ins = step_storm(st, clock)
+            else:
+                st["step"] = "done"
+        elif s == "frozen_pushed":
+            from bb import watchpush as wp
+            res = pushed if pushed in ("sent", "failed") else "failed"
+            pushed = None
+            wp.done(st["run"], st["frozen_alert"], res, clock, _root(), do_commit=not st.get("no_commit"))
+            st["frozen"] = f"{st['frozen_alert']}: {res}"
+            st["step"] = "records"
         elif s == "widget":
             st["widget"]["result"] = "published" if widget == "published" else "failed: the publish call failed"
             widget = None
@@ -1597,6 +1879,11 @@ def next_instruction(run: str, *, took_over: str | None = None, taps: str | None
             st["column"]["wrote"]["deletes"] = "written" if scenes == "written" else "failed"
             scenes = None
             _column_finish(st, clock)
+        elif s in ("storm_parts", "storm_cards", "storm_deletes"):
+            said = cards_result if s == "storm_cards" else scenes
+            st["storm"]["wrote"][s.removeprefix("storm_")] = "written" if said == "written" else "failed"
+            cards_result = scenes = None
+            ins = _storm_next(st)
         elif s == "sweep_cards":
             st["sweep"]["cards"] = "written" if cards_result == "written" else "failed"
             cards_result = None

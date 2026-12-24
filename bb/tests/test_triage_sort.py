@@ -96,6 +96,24 @@ def test_cli_sort_and_mark(tmp_path, monkeypatch):
     assert any(x["event"] == "fixing" for x in triage.read_state(tmp_path))
 
 
+def test_what_the_doctor_finds_goes_to_the_fix_thread(monkeypatch, tmp_path):
+    from bb import doctor
+    from bb.tests.test_triage_expected import Refs
+    fault = doctor.Fault("failure", "config/x.yaml doesn't load", "ScannerError", "Revert the last change.", "R9")
+    monkeypatch.setattr(doctor, "OWN", (lambda **_: [fault],))
+    (f,) = triage.doctor_flaws(T0, Refs({}))
+    tc = triage.triage_settings()
+    assert triage.bin_of(f, T0, tc) == "broken" and triage.root_of(f, tc) == "doctor: config/x.yaml doesn't load"
+    lines, acts = triage.sort([f], [], T0, "t20261222T164500Z")
+    text = triage.brief({"run": "t20261222T164500Z", "now": "2026-12-22T16:45:00Z", **acts}, tmp_path)
+    assert "Doctor suggests: Revert the last change." in text and "bb.doctor" in text
+
+
+def test_checks_the_watcher_already_makes_are_not_filed_twice():
+    from bb import doctor
+    assert not {c.__name__ for c in doctor.OWN} & {"check_runs", "check_pushes", "check_smoke"}     # bb.triage files these itself
+
+
 def test_resolved_finding_on_the_same_old_record_is_not_a_regression():
     """Fix thread t20261212T174717Z"""
     old = triage.Flaw("plans", "failed", "failure", "origin/main:ops/runs/context/c20261211T234141Z.json", "x")

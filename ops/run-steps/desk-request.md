@@ -17,10 +17,6 @@ If this session is in plan mode, call ExitPlanMode once with a one-line plan and
 2. Write the payload block's text, exactly as it is, to `out/request-RUN.txt` with the Write tool.
 3. Run `uv run --frozen python -m bb.requests take --run RUN --file out/request-RUN.txt`. It prints one
    JSON line; act on its `do`:
-   - `spike`: run `uv run --frozen python -m bb.deskspike --run RUN --text 'PAYLOAD'` (PAYLOAD = the payload
-     text with every `'` removed), run
-     `uv run --frozen python -m bb.commit -m "Desk spike RUN" --branch main --run RUN --slot RUN ops/runs/spikes/r1`
-     and reply with its `push` value only. The run is over.
    - `already`: reply with its `closing` only. The run is over.
    - `finish`: go to step 6 (code already did an Undo, a Forget, a Confirm, or a tap on a watched place, a plan or where he is, or drew a chart).
    - `answer`: ID is its `id`. Its `pack` is the core card: what Bluebird knows now. Go to step 4.

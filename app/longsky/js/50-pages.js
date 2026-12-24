@@ -19,10 +19,10 @@ function lsBody(node, drop) { for (const n of node.querySelectorAll(drop.split("
 const lsRow = (k, v, note) => (v == null || v === "" ? null : h("div.ls-row", h("div", k, note ? h("div.note", note) : null), h("b", v)));
 const lsRows = (...rows) => { const r = rows.flat().filter(Boolean); return r.length ? h("div.ls-rows", ...r) : null; };
 
-/** The painted top. sky: {p, t} the place's hourly steps and the moment to paint; land: also its real ground below. */
+/** The painted top. sky: {p, t} the place's hourly steps and the moment to paint; land: also its real ground below; campus: K-ville's, with West Campus on it. */
 function lsHero(o) {
   const key = lsArtKey(o.sky);
-  return h("header.ls-hero" + (o.cls || ""), h("canvas.ls-hero-sky", { "data-art": key, "aria-hidden": "true" }), o.land ? h("canvas.ls-hero-land", { "data-land": o.land, "data-art": key, "aria-hidden": "true" }) : null,
+  return h("header.ls-hero" + (o.cls || ""), h("canvas.ls-hero-sky", { "data-art": key, "aria-hidden": "true" }), o.land ? h("canvas.ls-hero-land" + (o.campus ? ".campus" : ""), { "data-land": o.land, "data-art": key, "aria-hidden": "true" }) : null,
     h("div.ls-hero-top", o.back ? h("a.ls-back", { href: o.back[0] }, icon("back", 22), o.back[1]) : lsWide() ? null : lsBrand(), o.menu || (o.back || lsWide() ? null : lsStatusButton())),
     h("div.ls-hero-main", h("div", o.kind ? h("div.kind", o.kind) : null, h("h1", o.title), o.sub ? h("p.sub", o.sub) : null, o.say ? h("p.say", o.say) : null,
       arr(o.nums).length ? h("div.ls-nums", ...o.nums.slice(0, 3).map((b) => h("span", h("b", b.n), b.u))) : null, o.extra || null), o.art || null));
@@ -63,15 +63,15 @@ function lsPaintArt() {
     cv.parentElement.style.setProperty("--shade", (0.1 + 0.5 * lsClamp((lsShade(small, 0, 0, 1, 1) - 70) / 130, 0, 1)).toFixed(2));      // brighter sky, more shade behind white words
   }
   for (const cv of document.querySelectorAll("canvas.ls-hero-land")) {
-    const s = LS_ART.get(cv.dataset.art), [lat, lon] = cv.dataset.land.split(",").map(Number), w = cv.clientWidth, hh = cv.clientHeight, doc = LSG.off ? null : lsLand(lat, lon);
+    const s = LS_ART.get(cv.dataset.art), [lat, lon] = cv.dataset.land.split(",").map(Number), w = cv.clientWidth, hh = cv.clientHeight, doc = LSG.off ? null : (cv.classList.contains("campus") && lsCampusDoc()) || lsLand(lat, lon);
     if (!s || !doc || !w || !hh) continue;
-    const light = lsLights(lsMoment(s.p, s.t), false)[0][0], snow = cv.dataset.snow === "1" || lsSnowOn(s.p, s.t), W = Math.round(w * d), H = Math.round(hh * d), key = [doc.id, light, snow, W, H, "page"].join("|"), pic = lsPicture(key, () => lsLandscape(doc, { light, snow, az: lat >= 0 ? 205 : 25 }, W, H));
+    const light = lsLights(lsMoment(s.p, s.t), false)[0][0], snow = cv.dataset.snow === "1" || lsSnowOn(s.p, s.t), W = Math.round(w * d), H = Math.round(hh * d), key = [doc.id, light, snow, W, H, "page"].join("|"), look = { light, snow, az: lat >= 0 ? 205 : 25 }, pic = lsPicture(key, () => (doc.campus ? lsCampusTry(() => lsCampusView(doc, look, W, H)) : lsLandscape(doc, look, W, H)));
     if (pic && lsDone.get(cv) !== key) { lsDone.set(cv, key); cv.width = W; cv.height = H; cv.getContext("2d").drawImage(pic, 0, 0); cv.dataset.on = "1"; }
   }
   for (const cv of document.querySelectorAll("canvas.ls-isle")) {
-    const look = obj(LS_LOOKS.get(cv.dataset.isle)), w = cv.clientWidth, hh = cv.clientHeight, doc = LSG.off || !look.at ? null : lsLand(look.at.lat, look.at.lon);
+    const look = obj(LS_LOOKS.get(cv.dataset.isle)), w = cv.clientWidth, hh = cv.clientHeight, doc = LSG.off || !look.at ? null : (look.tents && lsCampusDoc()) || lsLand(look.at.lat, look.at.lon);
     if (!doc || !w || !hh) continue;
-    const W = Math.round(w * d), H = Math.round(hh * d), key = ["isle", doc.id, look.key, W, H].join("|"), pic = lsPicture(key, () => lsIsland(doc, look, W, H));
+    const W = Math.round(w * d), H = Math.round(hh * d), key = ["isle", doc.id, look.key, W, H].join("|"), pic = lsPicture(key, () => (doc.campus ? lsCampusTry(() => lsIsland(doc, look, W, H)) : lsIsland(doc, look, W, H)));
     if (pic && lsDone.get(cv) !== key) { lsDone.set(cv, key); cv.width = W; cv.height = H; cv.getContext("2d").drawImage(pic, 0, 0); cv.dataset.on = "1"; }
   }
 }
@@ -216,7 +216,7 @@ VIEWS.kville = () => {
   const node = lsLiveKville(), k = model.kville(), t = k.tonight, v = lsNightPct(t), gear = node.querySelector(".gear"), best = lsKvilleBest(), s = obj(LS_FACTS.kville); if (gear) gear.remove();
   const eb = node.querySelector(":scope > .kv-eyebrow"), when_ = eb ? eb.textContent.replace(/\s*·\s*/, ", ") : ""; if (eb) eb.remove();
   const p = model.hoursAll().find((x) => lsKm(x, s) < 12);
-  return lsPage("kville", lsHero({ cls: ".tall", back: ["#plans", "Plans"], menu: gear, kind: "Durham, " + (tentingNow() ? "tenting season" : "not tenting"), title: "K-ville", sub: when_, nums: [v != null ? { n: v + "%", u: "chance of grace " + (kvPast(t) ? "last night" : "tonight") } : null, best && best.n !== v ? { n: best.n + "%", u: "chance of grace " + best.day } : null].filter(Boolean), sky: p ? lsSkyAt(p) : lsSkyAt(null, null, Object.assign({ tz: ET, name: "K-ville" }, s)), land: s.lat + "," + s.lon }), lsBody(node, ".masthead"));
+  return lsPage("kville", lsHero({ cls: ".tall", back: ["#plans", "Plans"], menu: gear, kind: "Durham, " + (tentingNow() ? "tenting season" : "not tenting"), title: "K-ville", sub: when_, nums: [v != null ? { n: v + "%", u: "chance of grace " + (kvPast(t) ? "last night" : "tonight") } : null, best && best.n !== v ? { n: best.n + "%", u: "chance of grace " + best.day } : null].filter(Boolean), sky: p ? lsSkyAt(p) : lsSkyAt(null, null, Object.assign({ tz: ET, name: "K-ville" }, s)), land: s.lat + "," + s.lon, campus: true }), lsBody(node, ".masthead"));
 };
 
 // ------------------------------------------------------------------ under the plans on Today, and beside them on the Mac
@@ -232,13 +232,13 @@ function lsNewest(n) {
 function lsAlsoWatching(days) {
   const shown = new Set(days.flatMap((d) => d.watch)), home = model.homeSnow(), on = new Set(days.map((d) => d.ymd)), mine = [str(obj(LSW.p).place), str(here().p.screen)];
   const rest = model.watch().filter((x) => (x.level === "heads_up" || x.level === "watching") && x.title && !shown.has(x) && !(x.pic && on.has(str(x.pic.date)) && mine.includes(str(x.pic.place))));
-  const rows = (home ? [h("div.ls-item", { "data-card": home.id }, h("div", h("div.q", home.title), home.why ? h("div.small", home.why) : null, hoursLink(home.place)))] : []).concat(rest.map(lsWatchRow));
+  const rows = (home ? [h("div.ls-item", { "data-card": home.id }, h("div", h("div.q", home.title), home.why ? h("div.small", home.why) : null, hoursLink(home.place)))] : []).concat(typeof lsStormQuiet === "function" ? [lsStormQuiet()].filter(Boolean) : [], rest.map(lsWatchRow));
   return rows.length ? h("div.ls-list", ...rows) : null;
 }
 function lsNotes() {
   const asks = model.asks(), still = stillThere(), work = lsLiveStrip(), news = newsCard(), pill = (words, body, title) => h("button.ls-note", { type: "button", onclick: () => openSheet(title, body()) }, words, icon("chevron", 16));
-  const out = [still ? pill(still.querySelector("b").textContent, () => stillThere() || h("p", "Thanks, that's saved."), "Where you are") : null,
+  const out = [typeof lsStormNote === "function" ? lsStormNote() : null, still ? pill(still.querySelector("b").textContent, () => stillThere() || h("p", "Thanks, that's saved."), "Where you are") : null,
     asks.length ? pill(asks.length === 1 ? "Add a plan? " + str(asks[0].title).replace(/^\w+:\s*/, "").split(",")[0] : asks.length + " plans to confirm", () => askList(model.asks()), "Found in your calendar") : null,
-    news ? h("div.ls-newswrap", news) : null, work];
+    news ? h("div.ls-newswrap", news, h("button.ls-note.ls-newspill", { type: "button", onclick: () => openNews(inbox()) }, newsCount(inbox().length), icon("chevron", 16))) : null, work];      // the pill: small Mac windows
   return out.some(Boolean) ? h("div.ls-notes", ...out) : null;
 }

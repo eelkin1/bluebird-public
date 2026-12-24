@@ -39,10 +39,11 @@ def _playwright() -> bool:
 
 
 @pytest.mark.skipif(not _playwright(), reason="node or playwright not available")
-def test_longsky_in_browser(tmp_path):
+@pytest.mark.parametrize("name", ["longsky", "sky", "storm"])
+def test_longsky_in_browser(tmp_path, name):
     out = tmp_path / "ls.html"
     pagebuild.main(["--preview", "22 Dec", "--out", str(out)])
-    r = subprocess.run([NODE, "--test", str(APP / "longsky" / "tests" / "longsky.test.js")], capture_output=True, text=True,
+    r = subprocess.run([NODE, "--test", str(APP / "longsky" / "tests" / f"{name}.test.js")], capture_output=True, text=True,
                        env={**os.environ, "LONGSKY_PAGE": str(out)}, timeout=300)
     assert r.returncode == 0, r.stdout[-4000:] + r.stderr[-2000:]
 

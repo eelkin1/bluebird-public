@@ -16,3 +16,6 @@ cert_warn_days: 14            # the web certificate renews itself about 30 days 
 google_trial: {notice_from: 2030-03-01, ends: 2030-03-22, switched: false}
 silent_min: 20               # no radar pass or warning check for this long: the hourly run says so
 out_dir: ops/runs/minute
+sky: {fresh_min: 45, plan_ahead_h: 48, plans: 1, wait_s: 30}
+# A run that Open-Meteo refuses asks through this server (bb/omline.py, JC-AT-9). The switch: false stops it from the next run on.
+open_meteo: true

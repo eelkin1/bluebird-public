@@ -63,9 +63,7 @@ ALL_BB = sorted({s for v in MANUAL_BB.values() for s in v.split()} | {"assemble"
 
 
 def test_roster_matches_manual():
-    roster = {k for k, v in POLICY["seats"].items() if v["stage"] != "test"}
-    assert sorted(roster) == sorted(MANUAL_BB)
-    assert {k for k, v in POLICY["seats"].items() if v["stage"] == "test"} == {"test-seat-a", "test-seat-b", "test-seat-fable"}
+    assert sorted(POLICY["seats"]) == sorted(MANUAL_BB)
     assert POLICY["wn3_member_layer"] is False
 
 
@@ -272,7 +270,7 @@ def test_hook_is_fast():
 
 def test_every_seat_may_hand_back_its_report():
     """Spike S4 run 1: denying SubagentHandback lost both memos."""
-    for seat in ("test-seat-a", "test-seat-b", "scout", "advocate"):
+    for seat in ("standards-editor", "dashboard-editor", "scout", "advocate"):
         assert sp.decide({"agent_type": seat, "tool_name": "SubagentHandback",
                           "tool_input": {"report": "memo"}}) is None
 

@@ -7,7 +7,16 @@ models:
   hrrr:
     cycles: all
     expect_h: 2.0
-    via: open_meteo
+    via: noaa_days             # NOAA's own files (bb.noaadays); Open-Meteo, below, only when they fail: it counts requests per
+    files: https://noaa-hrrr-bdp-pds.s3.amazonaws.com/hrrr.{ymd}/conus/hrrr.t{hh}z.wrfsfcf{f2}.grib2    # address, and a cloud's is shared
+    to_h: {synoptic: 48, other: 18}
+    back_h: 12
+    workers: 8
+    fields:                    # idx variable, level, and what the number covers: the hour's value, the hour's total, or the total since the last 6 h mark
+      t_k: [TMP, "2 m above ground", instant]
+      gust_ms: [GUST, "surface", instant]
+      water_mm: [APCP, "surface", hour_acc]
+      snow_water_mm: [WEASD, "surface", hour_acc]
     om_model: ncep_hrrr_conus
     meta_url: https://api.open-meteo.com/data/ncep_hrrr_conus/static/meta.json
     url: https://api.open-meteo.com/v1/forecast
@@ -16,7 +25,17 @@ models:
   gfs:
     cycles: ["00", "06", "12", "18"]
     expect_h: 6.5
-    via: open_meteo
+    via: noaa_days
+    files: https://noaa-gfs-bdp-pds.s3.amazonaws.com/gfs.{ymd}/{hh}/atmos/gfs.t{hh}z.pgrb2.0p25.f{f3}
+    map: globe
+    to_h: {synoptic: 120, other: 120}
+    back_h: 18
+    workers: 8
+    fields:
+      t_k: [TMP, "2 m above ground", instant]
+      gust_ms: [GUST, "surface", instant]
+      water_mm: [APCP, "surface", six_acc]
+      frozen_pct: [CPOFP, "surface", instant]      # GFS gives no snowfall: the hour's water times the share it calls frozen
     om_model: gfs_global
     meta_url: https://api.open-meteo.com/data/ncep_gfs025/static/meta.json
     url: https://api.open-meteo.com/v1/forecast
@@ -57,6 +76,17 @@ models:
     meta_url: https://ensemble-api.open-meteo.com/data/ncep_gefs025/static/meta.json
     url: https://ensemble-api.open-meteo.com/v1/ensemble
     native: [[3, 240]]
+  wn2:
+    cycles: ["00", "12"]       # summary at a few places, so it has no futures to draw. Shown beside the other three (bb.pictures `beside`), never counted
+    expect_h: 11.0
+    via: open_meteo_ens
+    om_model: google_weathernext2_ensemble
+    meta_url: https://ensemble-api.open-meteo.com/data/google_weathernext2_ensemble/static/meta.json
+    url: https://ensemble-api.open-meteo.com/v1/ensemble
+    vars: [temperature_2m, precipitation]      # it forecasts no gusts and no cloud
+    own_line: true             # a refusal here never silences the counted ensembles (snowfamilies.beside_get)
+    snow: split                # it has no snow of its own: a block's water is snow when the block ends at or below freezing's edge
+    native: [[6, 240]]         # (snowfamilies.SPLIT_T_C). 6-hourly throughout, so a day's high and low come from four readings
   rrfs:
     cycles: ["00", "06", "12", "18"]
     expect_h: 5.5

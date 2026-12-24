@@ -46,7 +46,7 @@ function openWeather(wx) {
   openSheet("Weather now", h("div.stack",
     h("div.row", h("span.num", wx.temp.replace("°", ""), h("span.u", "°F")), h("div", h("div", wx.place + (wx.sky ? ", " + wx.sky : "")),
       h("div.small", [wx.feels ? "Feels like " + wx.feels : "", wx.wind ? "Wind " + wx.wind : "", wx.gust ? "gusts " + wx.gust : ""].filter(Boolean).join(" · ")))),
-    h("p.small", "From the " + wx.from + ". The next 12 hours are Open-Meteo's model: temperature and chance of rain or snow."),
+    h("p.small", "From the " + wx.from + ". The next 12 hours are from " + (wx.source === "National Weather Service" ? "the National Weather Service" : wx.source + "'s model") + ": temperature and chance of rain or snow."),
     hrs, h("p.small", freshness(wx.card))));
 }
 /** Every message of the last 48 hours, seen or not. */

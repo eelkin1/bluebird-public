@@ -135,7 +135,7 @@ def ensemble_blend(ev, now: datetime, families_fn=None, keep_going=None) -> tupl
 
 
 def quick(case_id: str, now: datetime | None = None, session: net.Session | None = None,
-          clock=time.monotonic, history_fn=None, families_fn=None, thunder_fn=None) -> tuple[dict, list[str]]:
+          clock=time.monotonic, history_fn=None, families_fn=None, thunder_fn=None, beside_fn=None) -> tuple[dict, list[str]]:
     cfg = _cfg()
     history_on = bool(config.load("events").get("history", {}).get("enabled"))
     now = now or datetime.now(timezone.utc)
@@ -264,6 +264,18 @@ def quick(case_id: str, now: datetime | None = None, session: net.Session | None
             row["gaps"].append("nws forecast: snapshot copy (no fresh fetch)")
         row["official"] = official_for(ev, fc, al, nws.get("afd"))
         rows.append(row)
+    for ev_json, row in zip(q["events"], rows):
+        left = float(cfg["budget_s"]) - (clock() - t0)
+        if not row.get("votes") or left <= 0:
+            continue
+        try:
+            ev = events.parse(ev_json)
+            side, why = beside_fn(ev, now) if beside_fn else snowfamilies.beside_entries(ev, now, limit_s=left)
+        except Exception as x:  # noqa: BLE001 - it is only a comparison
+            side, why = {}, [f"WeatherNext: {type(x).__name__}: {x}"[:140]]
+        row["gaps"] += why
+        if side:
+            row["beside"] = side
     seconds = round(clock() - t0, 1)
     if seconds > float(cfg["budget_s"]):
         gaps.append(f"over the {cfg['budget_s']} s budget ({seconds} s)")

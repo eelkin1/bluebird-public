@@ -13,6 +13,16 @@ def _no_live_snow_extras(monkeypatch):
     real = snowfamilies.event_entries
     monkeypatch.setattr(snowfamilies, "event_entries",
                         lambda ev, now=None, get=None, **k: real(ev, now, get, **k) if get else ({}, ["offline test"]))
+    side = snowfamilies.beside_entries
+    monkeypatch.setattr(snowfamilies, "beside_entries",
+                        lambda ev, now=None, get=None, **k: side(ev, now, get) if get else ({}, []))
+
+
+@pytest.fixture(autouse=True)
+def _no_live_blend_line(monkeypatch):
+    """"""
+    from bb import skillq
+    monkeypatch.setattr(skillq, "_blend", lambda now, stations: {})
 
 
 @pytest.fixture(autouse=True)
@@ -82,3 +92,10 @@ def _lock_check_offline(monkeypatch):
     a blocked lock set lockstate.CHECK themselves, and test_lockrecord.py runs the real check."""
     from bb import lockstate
     monkeypatch.setattr(lockstate, "CHECK", lambda root: (0, {"status": "match", "mode": "enforce", "changed": []}))
+
+
+@pytest.fixture(autouse=True)
+def _official_alerts_offline(monkeypatch):
+    """A push asks the Weather Service what is out for its places (bb.pushofficial): nothing is, unless a test says so."""
+    from bb import pushofficial
+    monkeypatch.setattr(pushofficial, "READ", lambda lat, lon: [])

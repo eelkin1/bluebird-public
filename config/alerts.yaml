@@ -93,6 +93,10 @@ push_table:
                      on_from: "alerts:watchdog.on_from"}
   watchdog_ladder:  {budget: over, family: watchdog_kville, cap: {n: 1, per: local_day}, quiet: shift_start, mode: "alerts:watchdog.mode",
                      on_from: "alerts:watchdog.on_from"}
+  app_frozen:       {budget: over, family: app_frozen, cap: {n: 1, per: local_day}, quiet: standard, mode: "alerts:watchdog.mode",
+                     on_from: "alerts:watchdog.on_from"}
+  plans_check:      {budget: over, family: plans_check, cap: {n: 1, per: local_day}, quiet: standard, mode: "alerts:watchdog.mode",
+                     on_from: "alerts:watchdog.on_from"}
   drill:            {budget: out, family: drill, cap: {n: 1, per: local_day}, quiet: standard}   # level 5.1 live drill only
   request_overdue:  {budget: in, family: requests, cap: {n: "requests:overdue_push_day_max", per: local_day}, quiet: standard,
                      mode: "requests:overdue_push_mode"}

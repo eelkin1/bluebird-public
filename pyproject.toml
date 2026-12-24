@@ -14,7 +14,10 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["pytest>=8"]
+dev = [
+    "h5py==3.16.0",
+    "pytest>=8",
+]
 
 [tool.uv]
 # Not installed as a package yet; packaging (the `bb` entry point) comes with the first bb command.

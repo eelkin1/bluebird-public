@@ -1,0 +1,30 @@
+# The ensembles' votes from the weather centres' own files, when Open-Meteo refuses (bb/natens.py, JC-AT-8).
+# native: [block hours, to hour]. after_h: hours after the run's start before its files are looked for. least: fewest members for a vote.
+limit_s: 240            # per ensemble and window
+total_s: 540            # for all of one pull's backups together; a full briefing's data pull has 1,500 s
+workers: 4
+ecmwf:
+  cycles: [0, 12]
+  after_h: 7.5
+  max_back_h: 36
+  native: [[3, 144], [6, 360]]
+  params: {precip_total: [tp], gust_max: [10fg, 10fg3]}   # the gust field is 10fg3 from 93 to 144 h
+  least: 25
+geps:
+  url: "https://nomads.ncep.noaa.gov/pub/data/nccf/com/naefs/prod/cmce.{ymd}/{hh}/pgrb2ap5/cmc_{mem}.t{hh}z.pgrb2a.0p50.f{f3}"
+  cycles: [0, 12]
+  after_h: 5.5
+  max_back_h: 36
+  perturbed: 20
+  native: [[6, 384]]
+  slack_h: 3.0          # a 6-hour block counts when at least half of it is inside the window,
+  over_h: 3             # and the blocks together run at most this much longer than the window
+  front_bytes: 240000   # the water is the first field of every file (up to about 170 KB)
+  water: [1, 8, 1]      # GRIB2 category, number, statistic (1 = total, 0 = average)
+  least: 11
+gefs:
+  cycles: [0, 6, 12, 18]
+  after_h: 5
+  max_back_h: 24
+  native: [[3, 240]]
+  least: 16

@@ -48,8 +48,8 @@ def header(path):
     return dict(line.split(": ", 1) for line in m.group(1).splitlines())
 
 
-def test_two_test_seats_exist():
-    assert {p.stem for p in AGENT_FILES} >= {"test-seat-a", "test-seat-b"}
+def test_every_agent_file_is_a_real_seat():
+    assert AGENT_FILES and not [p.stem for p in AGENT_FILES if p.stem.startswith("test-")]
 
 
 @pytest.mark.parametrize("path", AGENT_FILES, ids=lambda p: p.name)
@@ -67,10 +67,10 @@ def test_agent_header_format(path):
     assert [t.strip() for t in h["tools"].split(",")] == row["tools"]
 
 
-def test_only_red_team_or_its_test_seat_pin_fable():
+def test_only_the_red_team_pins_fable():
     # The hook checks the per-spawn model; this checks the pins in the seat files (S11).
     pinned = {p.stem.removeprefix("kville-v1-") for p in AGENT_FILES if "fable" in header(p)["model"].lower()}
-    assert pinned <= {"red-team", "test-seat-fable"}
+    assert pinned <= {"red-team"}
     for p in AGENT_FILES:
         if "fable" in header(p)["model"].lower():
             assert header(p)["model"] == "claude-fable-5-2"  # the `fable` alias resolves to 5.1

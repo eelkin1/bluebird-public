@@ -20,6 +20,7 @@ bins:
   late_claim: outside         # the scheduler started late
   tool_unlisted: mechanics
   plan_cancelled: broken
+  checkup: broken
   quality: broken
 visible_runs: [morning, afternoon, ladder, alert, desk, brief, kville_night]
 roots:
@@ -70,4 +71,5 @@ reproduce:
   wn3_fetch: "git log origin/wn3-cache (status.npz, arrivals.npz); uv run --frozen python -m bb wn3 point krdu"
   alert: "git show <where>; the run named in the record (run_id) and its state file"
   readings: "uv run --frozen python -m bb.readings context --run <RUN> --now <UTC> on a scratch root"
+  doctor: "uv run --frozen python -m bb.doctor (it reads main; the finding is gone when it no longer prints it)"
   review: "read the reviewer's evidence quote against the card or push it names"

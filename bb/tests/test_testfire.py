@@ -61,29 +61,3 @@ def test_done_writes_one_record(tmp_path, monkeypatch):
 def test_runner_step_treats_the_fire_text_as_a_key():
     text = (testfire.REPO / "ops/run-steps/testfire.md").read_text()
     assert "data" in text and "UNKNOWN TEST" in text and "ops/testfire/tests.yaml" in text
-
-
-def test_probe_batches_set_then_delete_one_harmless_card(tmp_path):
-    from bb import cards
-    paths = testfire.probe_batches("t1", tmp_path)
-    s = json.loads(open(paths["set"]).read())["writes"][0]
-    d = json.loads(open(paths["delete"]).read())["writes"][0]
-    assert s["doc_id"] == d["doc_id"] == "ops~test~delete-probe" and d["op"] == "delete"
-    assert s["data"]["card_id"] == "ops/test/delete-probe"
-    cards.validate_card(s["data"])
-    page = (testfire.REPO / "app" / "page.html").read_text()
-    assert '"ops/test/' not in page and "'ops/test/" not in page
-
-
-def test_listed_finds_the_probe(tmp_path):
-    assert not testfire.listed(tmp_path / "none")
-    (tmp_path / "a.json").write_text('{"card_id": "ops/test/delete-probe"}')
-    assert testfire.listed(tmp_path)
-
-
-def test_usage_sources_reports_names_never_values(tmp_path):
-    (tmp_path / "s.json").write_text('{"rate_limit": {"seven_day": {"utilization": 0.41}}}')
-    doc = testfire.usage_sources(tmp_path, {"CLAUDE_RATE_LIMIT_X": "secret", "PATH": "/bin"})
-    assert doc["files_with_usage_keys"] == {"s.json": ["seven_day", "utilization", "rate_limit"]}
-    assert doc["env_names"] == ["CLAUDE_RATE_LIMIT_X"] and "secret" not in json.dumps(doc) and "0.41" not in json.dumps(doc)
-    assert testfire.usage_sources(tmp_path / "x", {})["verdict"].startswith("no usage")

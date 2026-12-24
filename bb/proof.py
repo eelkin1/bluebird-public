@@ -1,4 +1,4 @@
-"""The Scorecard's first screen (step 4 P1 segment 9, JC-P1-7): how Bluebird is doing in 30 seconds, misses showing.
+"""What the Scorecard says (step 4 P1 segment 9, JC-P1-7). Its first screen is `summary` (bb.judgments); the rest is a tap down.
 
 Every sentence and every figure is made here, so the page only lays them out. Counts are given as counts ("2 of 3"), never as a
 percentage, until there are enough to mean one; a comparison is made only on days both forecasters had.
@@ -23,7 +23,7 @@ WORD_KINDS = {"start": "When it said rain or snow would start", "stop": "When it
               "dry": "Days it called dry", "mostly": "The hours it said most would fall", "amount": "How much it said would fall"}
 TIMING = ("start", "stop", "mostly")
 WEATHER = {"snow": "snow", "ice": "ice", "wind": "strong wind", "cold": "hard cold", "rain": "heavy rain", "storms": "severe storms"}
-MISSES, QUOTES = 6, 12
+MISSES, QUOTES = 30, 30
 FEW = 10                   # fewer scored questions than this say little about the next one
 
 
@@ -179,13 +179,23 @@ def _spells(rows: list[dict]) -> int:
     return n
 
 
+def _storms(rows: list[dict], gap_h: float = 12) -> int:
+    """How many separate storms the timing sentences are about: nine calls on one Monday's snow are one storm."""
+    by: dict[str, list[datetime]] = {}
+    for r in rows:
+        if r.get("from") or r.get("to"):
+            by.setdefault(r.get("place") or "", []).append(_t(r.get("from") or r["to"]))
+    return sum(1 + sum(b - a > timedelta(hours=gap_h) for a, b in zip(sorted(ts), sorted(ts)[1:])) for ts in by.values())
+
+
 def words_line(rows: list[dict]) -> str:
     """Timing and dry days apart: many easy dry days would hide the hours it got wrong."""
     out = []
     for name, ks in (("When rain or snow would start, stop or fall", TIMING), ("How much would fall", ("amount",))):
         got = [r for r in rows if r["kind"] in ks]
         if got:
-            out.append(f"{name}: right {sum(bool(r['right']) for r in got)} of {len(got)}.")
+            n = _storms(got) if ks == TIMING and len(got) > 1 else 0
+            out.append(f"{name}: right {sum(bool(r['right']) for r in got)} of {len(got)}" + ((", all about one storm." if n == 1 else f", over {n} storms.") if n else "."))
     dry = [r for r in rows if r["kind"] == "dry"]
     if dry:
         out.append(f"Dry days: right {sum(bool(r['right']) for r in dry)} of {len(dry)}, about {_n(_spells(dry), 'separate stretch', 'separate stretches')}.")
@@ -325,7 +335,7 @@ def misses(cases: list[dict], w: list[dict], watch: dict, now: datetime, more: l
 
 # ----- the card ----------------------------------------------------------------------------------
 def payload(root: Path, now: datetime) -> dict:
-    from bb import scoretab
+    from bb import judgments, scoretab
     cases = scoretab.record(root, now)["cases"]
     mine = [c for c in cases if not c["auto"] and c.get("quick_basis") != "history"]
     days, said = dayscore.scored(root), words.written(root)
@@ -342,7 +352,12 @@ def payload(root: Path, now: datetime) -> dict:
         qs = questions([c for c in mine if season(c["date"])[0] == k])
         seasons.append({"id": k, "label": keys[k], "questions": question_line(qs), "board": board([r for r in days if season(r["date"])[0] == k])})
     now_b = seasons[0]["board"] if seasons else None
-    return {"tiles": [
+    try:
+        first = judgments.summary(root, now, cases, mine, q, said, wlive)
+    except Exception as e:  # noqa: BLE001 - the page then shows the older first screen; the rest of the card still goes
+        print(f"judgments failed: {type(e).__name__}: {str(e)[:200]}", file=sys.stderr)
+        first = None
+    return {"summary": first, "tiles": [
         {"id": "questions", "label": "Your questions", "line": question_line(q)},
         {"id": "days", "label": "Highs and lows", "line": board_line(now_b), "early": bool(now_b and now_b["early"])},
         {"id": "words", "label": "Its words", "line": wp["line"]},

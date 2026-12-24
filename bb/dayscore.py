@@ -17,7 +17,7 @@ import numpy as np
 
 from bb import config, grib, ledger, modelcheck, obs, officialread, outcomes, units
 
-ENSEMBLES = ("ecmwf", "gefs_om", "geps")
+ENSEMBLES = ("ecmwf", "gefs_om", "geps", "wn2")
 VARS = ("high", "low", "rain", "snow")
 BOOT = {"n": 2000, "seed": 61}
 

@@ -87,6 +87,8 @@ def cases(root: Path) -> list[dict]:
         d, ph = _read(q), _read(q.parent / "phase.json") or {}
         if not d or SKIP_CASE.match(cid) or not _parse(d.get("asked_utc")):
             continue
+        if d.get("night_desk"):   # K-ville night desk: ends at `assembled` by design, its number on the K-ville card,
+            continue
         updated, ask = ph.get("updated_utc") or d["asked_utc"], asked.get(cid, "")
         out.append({"case": cid, "question": str(d.get("question") or ""), "asked_utc": d["asked_utc"], "ask_utc": ask,
                     "tier": ph.get("tier") or d.get("tier") or "", "phase": ph.get("phase") or "framed",
@@ -488,7 +490,7 @@ def health(now: datetime, root: Path, findings: list[dict] | None = None, weathe
     paused = (root / "ops" / "PAUSE").exists()
     add("paused", not paused, "Bluebird is paused" if paused else "Running", "ops/PAUSE is in the repository" if paused else "")
     f = [d for d in findings or []]
-    add("runs", not f, "No scheduled run missed or failed" if not f else f"{len(f)} scheduled run(s) missed or failed",
+    add("runs", not f, "No scheduled run missed or failed" if not f else f"{len(f)} scheduled run{'s' if len(f) != 1 else ''} missed, failed or had a problem",
         "; ".join(str(d.get("what") or d.get("run")) for d in f)[:200])
     mc = root / "cases" / morningbrief.case_id(now)
     local = now.astimezone(ZoneInfo(settings()["tz"]))
@@ -530,7 +532,7 @@ def health(now: datetime, root: Path, findings: list[dict] | None = None, weathe
     if lock:     # the lock (step 2 L1): "K-ville locked", or what changed
         add("lock", not (lock.get("blocked") or lock.get("night_desk_blocked")), lock.get("say", ""))
     if weather_ok is not None:
-        add("weather", weather_ok, "Weather now is current" if weather_ok else "Weather now couldn't be fetched")
+        add("weather", weather_ok, "Weather now is current" if weather_ok else "Weather now has no next hours: the forecast sources didn't answer")
     bad = [i for i in items if not i["ok"]]
     return {"ok": not bad, "pill": "Desk OK" if not bad else f"Desk: {len(bad)} issue{'s' if len(bad) > 1 else ''}",
             "items": items}
@@ -640,7 +642,7 @@ def run(now: datetime, run_id: str, root: Path | None = None, batch: Path | None
             wc = nowwx.card(now, root, WEATHER, version, writer=run_id)
         except Exception:  # noqa: BLE001
             wc = None
-        wok = wc is not None
+        wok = bool(wc and wc["payload"].get("model"))    # the reading alone has no next hours
         if wc:
             cards.add_to_batch(batch, wc)
         from bb import localcast

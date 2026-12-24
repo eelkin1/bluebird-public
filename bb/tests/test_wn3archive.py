@@ -4,7 +4,7 @@ from datetime import date, datetime, timezone
 
 from bb import config, wn3archive
 from bb.tests import wn3_synth as syn
-from bb.tests.test_wn3spike import FakeSession
+from bb.tests.wn3_synth import FakeSession
 
 UTC = timezone.utc
 

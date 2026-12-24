@@ -6,8 +6,9 @@ or posted) and rewrites the Now tab's Standing Watch and WeatherNext cards with 
 
 - push, or count as a screen: the screen gets no previous screen on its footing, so no Heads-up or model
   shift comes from a refresh (the two-screens rule is a two-mornings rule, section 18);
-- close a case: a morning case whose odds fell below its line stays on the Now tab, saying so, until the
-  next 7:12 am check; a wire that rises over its line between checks shows as a new Watching card;
+- close a morning case: one whose odds fell below its line stays on the Now tab, saying so, until the
+  next 7:12 am check. A wire that rises over its line between checks shows as a new Watching card, and that
+  card goes again if it falls back before the check (the check never knew it, so nothing else would remove it);
 - write the ledger or the scores (scored issuances stay the 7:12 am ones).
 
 Inputs that haven't changed cost nothing: GEFS (31 members) is fetched only when a newer run is out, and
@@ -100,11 +101,46 @@ def carry(rec: dict, morning: dict | None, today: date) -> None:
               if (m["place"], m["group"], d) in wires]
         top = max(ps, key=lambda w: w["p"]) if ps else None
         c = dict(m, p_max=top["p"] if top else None, below_line=True)
+        for k in ("airport", "airport_words"):       # said while it holds; then the case would be on the screen itself
+            c.pop(k, None)
         if top and top.get("partial"):
             c["rest_of_day"] = True
         if c.get("shift"):
             c["shift"] = dict(c["shift"], at_check=True)
         rec["cards"].append(c)
+
+
+# a gap in one of these can't hide a case: they only feed the trip lines, the scorecard and WeatherNext's own card
+SAFE_GAPS = ("trip ", "blend ", "wn3 ")
+
+
+def drop(rec: dict, morning: dict | None, now: datetime, root: Path) -> None:
+    """Cases a refresh opened since a morning check that no check adopted and that are off the screen now"""
+    if any(not str(g).startswith(SAFE_GAPS) for g in rec.get("gaps", [])):
+        return
+    first = f"{now.astimezone(timezone.utc) - timedelta(days=int(rcfg()['drop_days'])):%Y%m%d}"
+    d = out_dir(root)
+    mine: dict[str, dict] = {}
+    for p in sorted(d.glob("*.json")) if d.exists() else []:
+        if p.stem[1:9] < first:
+            continue
+        try:
+            old = json.loads(p.read_text())
+        except (OSError, ValueError):
+            continue
+        for c in old.get("cards", []):
+            if c.get("new_since_check"):
+                mine[c["id"]] = c
+            else:
+                mine.pop(c["id"], None)
+        for cid in old.get("dropped", []):
+            mine.pop(cid, None)
+    keep = {c["id"] for c in rec["cards"] + (morning or {}).get("cards", []) + rec.get("left", [])}
+    today = now.astimezone(TZ).date().isoformat()
+    gone = [c for cid, c in sorted(mine.items()) if cid not in keep and c["last"] >= today]
+    if gone:
+        rec["dropped"] = [c["id"] for c in gone]
+        rec["left"] = rec.get("left", []) + gone
 
 
 def _cycles(rec: dict) -> dict:
@@ -232,6 +268,7 @@ def run(now: datetime, run_id: str, root: Path | None = None, batch: Path | None
         return gefs_rows
     src.nbm, src.gefs = nbm, gefs2
     rec = compute(now, run_id, src, root)
+    drop(rec, watch.latest(root), now, root)
     rec["odds_cycles"] = _odds_cycles(nbm_rows[:1]) + _odds_cycles(gefs_rows[:1])
     runs = _cycles(rec)
     _note_runs(root, now, runs)   # bb.datastatus reads this in the same session (the sweep's ops/data/status card)

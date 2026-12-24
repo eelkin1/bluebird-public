@@ -7,6 +7,8 @@ from __future__ import annotations
 import itertools
 import json
 import struct
+import urllib.error
+import urllib.parse
 from datetime import datetime, timezone
 
 import numcodecs
@@ -177,3 +179,38 @@ def getter_for(files, log=None):
         a, b = spec.split("-")
         return data[int(a): int(b) + 1]
     return get
+
+
+class FakeSession:
+    """Google's bucket over a store built here: listings, sizes and byte ranges."""
+
+    def __init__(self, files, created):
+        self.files, self.created = files, created
+
+    def get(self, url, range_header=None, *, cache=True, **kw):
+        if "/storage/v1/b/" in url and "/o/" in url.split("?")[0]:
+            obj = urllib.parse.unquote(url.split("/o/", 1)[1].split("?")[0])
+            key = ROOT[: -len("weathernext_3_0_0_statistics/zarr")] + obj
+            if key not in self.files:
+                raise urllib.error.HTTPError(url, 404, "nf", {}, None)
+            return json.dumps({"size": str(len(self.files[key]))}).encode()
+        if "/storage/v1/b/" in url:
+            q = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
+            prefix, start = q["prefix"][0], q.get("startOffset", [""])[0]
+            names = {k[len(ROOT) - len("weathernext_3_0_0_statistics/zarr"):]
+                     for k in self.files}   # object names inside the bucket
+            subs, items = set(), []
+            for n in sorted(names):
+                if not n.startswith(prefix) or n < start:
+                    continue
+                rest = n[len(prefix):]
+                if "/" in rest:
+                    subs.add(prefix + rest.split("/", 1)[0] + "/")
+                else:
+                    items.append({"name": n, "size": "1", "timeCreated": self.created, "updated": self.created})
+            return json.dumps({"prefixes": sorted(subs), "items": items}).encode()
+        get = getter_for(self.files)
+        try:
+            return get(url, range_header)
+        except FileNotFoundError:
+            raise urllib.error.HTTPError(url, 404, "nf", {}, None)

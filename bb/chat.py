@@ -62,6 +62,8 @@ def quick_summary(case: str, out: str, root: Path) -> str:
             line += "; votes: " + ", ".join(
                 f"{FAMILY_WORD.get(k, k)} {render.display_pct(v)}% ({(e.get('members') or {}).get(k, '?')} members, "
                 f"{str(runs.get(k, ''))[11:13]}Z run)" for k, v in votes.items())
+            line += "".join(f"; {s['label']} {render.display_pct(s['p'])}% ({s['n']} members, {str(s['init_utc'])[11:13]}Z run), "
+                            "shown to compare, not counted" for s in (e.get("beside") or {}).values())
         lines.append(line)
     return "\n".join(lines)
 TURN_RE = re.compile(r"^\s*(?:[-*]\s*)?\**\s*([a-z][a-z-]{1,40})\s*\**\s*:\s*(.*)$")

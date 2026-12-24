@@ -80,6 +80,8 @@ def problems(cs: list[dict], now: datetime, c: dict | None = None) -> list[dict]
             out.append({"key": f"unreadable:{x.get('card_id')}", "kind": "unreadable",
                         "what": f"{x.get('card_id')} fails the card contract: {str(e)[:120]}", "cards": [x.get("card_id")]})
             continue
+        if isinstance(x.get("payload"), dict) and x["payload"].get("ended"):
+            continue                    # a finished trip or flight is history: its card is meant to stop changing
         for pre, h in (c.get("fresh") or {}).items():
             if str(x["card_id"]).startswith(pre):
                 st = _t(x.get("stale_after_utc"))

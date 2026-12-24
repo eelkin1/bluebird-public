@@ -1,19 +1,14 @@
-"""- ECMWF ENS (control + 50) and GEPS (control + 20), native steps (3-hourly, then 6-hourly): a member's window total is the sum of
-  the whole 3-hour blocks inside the window (up to `slack_h` outside at each end), never hours spread inside one;
-- snow is put on the same 10:1 footing as the GEFS recipe (JC-36): Open-Meteo's snowfall is 7 cm per 10 mm of
-  water, so snow (m, 10:1) = snowfall_cm / 100 x 10 / 7;
-- p = share of members meeting the event (Event.hit), with the member quantiles, as bb.snowens reports them.
-
-    entries, gaps = snowfamilies.event_entries(ev, now)    # {"ecmwf": {...}, "geps": {...}}
+"""    entries, gaps = snowfamilies.event_entries(ev, now)    # {"ecmwf": {...}, "geps": {...}}
 """
 
 from __future__ import annotations
 
 import json
+import time
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode
 
-from bb import cards
+from bb import cards, config, valleysnow
 
 UTC = timezone.utc
 OM_SNOW_10TO1 = 10.0 / 7.0          # Open-Meteo snowfall cm (7:1) -> 10:1 depth
@@ -29,14 +24,43 @@ GEFS_OM = {"model": "ncep_gefs025", "label": "American ensemble (GEFS, Open-Mete
            "meta": "https://ensemble-api.open-meteo.com/data/ncep_gefs025/static/meta.json",
            "native": [[3, 240]]}
 QUICK_FAMILIES = {"gefs": GEFS_OM} | FAMILIES
+BESIDE = {"google": {"model": "google_weathernext2_ensemble", "label": "WeatherNext 2 (Google)",
+                     "meta": "https://ensemble-api.open-meteo.com/data/google_weathernext2_ensemble/static/meta.json",
+                     "native": [[6, 360]], "slack_h": 3.0, "snow": "split"}}
+BESIDE_TRY = {"timeout_s": 12, "retries": 0, "throttle_after_429": 1}
 URL = "https://ensemble-api.open-meteo.com/v1/ensemble"
 GUST_FAMILIES = {"gefs": GEFS_OM, **FAMILIES}
 SLACK_H = 1.5
+UNREADABLE = "Open-Meteo run metadata unreadable"
 
 
 def _get(url: str) -> bytes:
-    from bb import grib
-    return grib.http_get(url)
+    from bb import omline
+    return omline.get(url)
+
+
+_BESIDE_NET = None
+
+
+def beside_get(limit_s: float | None = None):
+    """The getter for WeatherNext, on a line of its own"""
+    global _BESIDE_NET
+    if _BESIDE_NET is None:
+        from bb import net
+        cfg = config.load("http")
+        _BESIDE_NET = net.Session(use_cache=False, cfg=cfg | {"defaults": cfg["defaults"] | BESIDE_TRY})
+    end = None if limit_s is None else time.monotonic() + limit_s
+
+    def get(url: str, rng: str | None = None) -> bytes:
+        from bb import omline
+
+        def left() -> float:
+            s = BESIDE_TRY["timeout_s"] if end is None else min(BESIDE_TRY["timeout_s"], end - time.monotonic())
+            if s <= 0:
+                raise OSError("no time left for WeatherNext")
+            return s
+        return omline.through(lambda: _BESIDE_NET.get(url, rng, timeout=left()), url, second=lambda u, _: omline.ask(u, left()))
+    return get
 
 
 def _meta(url: str, get) -> datetime | None:
@@ -195,7 +219,7 @@ def one(fam: str, ev, now: datetime, get=None, families: dict | None = None) -> 
     what = "gusts" if gust else "precipitation" if liquid else "snow"
     before = _meta(f["meta"], get)
     if before is None:
-        return None, [f"{fam} {what}: Open-Meteo run metadata unreadable"]
+        return None, [f"{fam} {what}: {UNREADABLE}"]
     ends = window_ends(before, ev.start, ev.end, f["native"])
     if ends is None:
         return None, [f"{fam} {what}: the window ends past the run's {f['native'][-1][1]} h reach"]
@@ -209,14 +233,22 @@ def one(fam: str, ev, now: datetime, get=None, families: dict | None = None) -> 
     if gust:
         q["wind_speed_unit"] = "ms"
     body = json.loads(get(f"{URL}?{urlencode(q)}").decode())
-    if _meta(f["meta"], get) != before:
+    hourly, ways = (body.get("hourly") or {}), {}
+    if key == "snowfall":
+        hourly, ways = valleysnow.recut(fam, body, q, get)
+    after = _meta(f["meta"], get)
+    if after is None:                    # refused half way: nobody can say it is one run, so the same backup as a refusal
+        return None, [f"{fam} {what}: {UNREADABLE}"]
+    if after != before:
         return None, [f"{fam} {what}: Open-Meteo's run changed during the pull; next pull"]
     if gust:
-        tot = member_max(body.get("hourly") or {}, ends, key)
+        tot = member_max(hourly, ends, key)
     else:
-        raw = member_totals(body.get("hourly") or {}, ends, key)
+        raw = member_totals(hourly, ends, key)
         tot = {m: (v / 1000.0 if liquid else v / 100.0 * OM_SNOW_10TO1) for m, v in raw.items()}
     if not tot:
+        if gust and fam == "geps" and all(v is None for k, col in hourly.items() if k != "time" for v in col):
+            return None, ["geps gusts: no Canadian vote, because the free copy of that model carries no gusts"]
         return None, [f"{fam} {what}: no complete member"]
     vals = sorted(tot.values())
 
@@ -231,26 +263,50 @@ def one(fam: str, ev, now: datetime, get=None, families: dict | None = None) -> 
             "max_member_m": round(vals[-1], 4),
             "product": f"{f['label']} members via Open-Meteo, whole native blocks ({ends[0][1]}-{ends[-1][1]} h)"
                        + (", peak gust at the model's own steps (untested)" if gust else
-                          "" if liquid else ", snow at 10:1 (Open-Meteo snowfall x 10/7)")}, []
+                          "" if liquid else ", snow at 10:1 (Open-Meteo snowfall x 10/7)")
+                       + (f", none counted in hours at {valleysnow.cfg()['line_c']:g} C or warmer at the town's height" if ways else "")}, []
 
 
 def event_entries(ev, now: datetime | None = None, get=None, families: dict | None = None,
-                  keep_going=None) -> tuple[dict, list[str]]:
+                  keep_going=None, own_get=None) -> tuple[dict, list[str]]:
     """{family: entry} for each family (default ECMWF and GEPS); `keep_going()` false stops early (a time budget)."""
     now = now or datetime.now(UTC)
     out, gaps = {}, []
+    backup = keep_going is None and (families is None or families is FAMILIES)      # a full briefing has the minutes for it
     families = families or (GUST_FAMILIES if ev.kind == "gust_max" else FAMILIES)
     for fam in families:
         if keep_going is not None and not keep_going():
             gaps.append(f"{fam}: skipped, out of time")
             continue
+        unread = False
         try:
             e, g = one(fam, ev, now, get, families)
+            unread = e is None and any(UNREADABLE in x for x in g)
         except Exception as x:  # noqa: BLE001 - one family failing is a gap
-            e, g = None, [f"{fam}: {type(x).__name__}: {x}"[:140]]
+            e, g, unread = None, [f"{fam}: {type(x).__name__}: {x}"[:140]], True
+        if unread and backup:                # Open-Meteo refused or is down: the centre's own files (JC-AT-8)
+            from bb import natens
+            e, more = natens.entry(fam, ev, now, families[fam]["label"], own_get)
+            g = [] if e else g + more
         gaps += g
         if e:
             out[fam] = e
+    return out, gaps
+
+
+def beside_entries(ev, now: datetime | None = None, get=None, limit_s: float | None = None) -> tuple[dict, list[str]]:
+    """{"google": {label, p, n, members_hit, init_utc}}: WeatherNext's share of futures meeting a snow or precipitation
+    event, named beside the three ensembles in a briefing and counted in nothing (JC-WN-1)."""
+    if ev.kind not in ("snow_total", "precip_total"):
+        return {}, []
+    got, gaps = windows(ev.lat, ev.lon, [("ev", ev.start, ev.end)], {}, now, get or beside_get(limit_s), fams=BESIDE,
+                        var="precipitation" if ev.kind == "precip_total" else "snowfall")
+    out = {}
+    for fam, e in (got.get("ev") or {}).items():
+        hit = sum(1 for v in e["members"].values() if ev.hit(v))
+        out[fam] = {"label": BESIDE[fam]["label"], "p": hit / e["n"], "n": e["n"], "members_hit": hit, "init_utc": e["init_utc"]}
+    if not out and not gaps:
+        gaps = ["WeatherNext: its run doesn't reach the whole window, or no 6-hour block fits it"]
     return out, gaps
 
 
@@ -286,7 +342,7 @@ def windows(lat: float, lon: float, wins: list[tuple[str, datetime, datetime]], 
             if before is None:
                 refused(fam, f"{fam} snow: Open-Meteo run metadata unreadable")
                 continue
-            by_win = {k: window_ends(before, a, b, f["native"]) for k, a, b in wins}
+            by_win = {k: window_ends(before, a, b, f["native"], f.get("slack_h", SLACK_H)) for k, a, b in wins}
             reach = [k for k, e in by_win.items() if e]
             same = kept(fam, before)
             if reach and all(k in same for k in reach):          # this run is already in hand
@@ -294,15 +350,20 @@ def windows(lat: float, lon: float, wins: list[tuple[str, datetime, datetime]], 
                     out.setdefault(k, {})[fam] = same[k]
                 continue
             days = max(1, min(16, (last.date() - now.date()).days + 2))
-            both = split and fam in FAMILIES
+            both, own_split = split and fam in FAMILIES, f.get("snow") == "split" and var == "snowfall"
             q = {"latitude": f"{lat:.4f}", "longitude": f"{lon:.4f}", "models": f["model"],
-                 "hourly": f"{var},precipitation,temperature_2m" if both else var,
+                 "hourly": "precipitation,temperature_2m" if own_split else f"{var},precipitation,temperature_2m" if both else var,
                  "timezone": "UTC", "forecast_days": days,
                  "past_days": _past_days(min([e[0][0] - timedelta(hours=e[0][1]) for e in by_win.values() if e],
                                              default=now), now)}
-            hourly = json.loads(get(f"{URL}?{urlencode(q)}").decode()).get("hourly") or {}
-            if _meta(f["meta"], get) != before:
-                refused(fam, f"{fam} snow: Open-Meteo's run changed during the pull; next pull")
+            body = json.loads(get(f"{URL}?{urlencode(q)}").decode())
+            hourly, ways = (body.get("hourly") or {}), {}
+            if var == "snowfall" and not own_split:
+                hourly, ways = valleysnow.recut(fam, body, q, get, ways=split)
+            after = _meta(f["meta"], get)
+            if after != before:
+                refused(fam, f"{fam} snow: {UNREADABLE}" if after is None else
+                        f"{fam} snow: Open-Meteo's run changed during the pull; next pull")
                 continue
         except Exception as x:  # noqa: BLE001 - one family failing is a gap
             refused(fam, f"{fam}: {type(x).__name__}: {x}"[:140])
@@ -312,7 +373,7 @@ def windows(lat: float, lon: float, wins: list[tuple[str, datetime, datetime]], 
             if not ends:
                 continue
             scale = 1 / 1000.0 if var == "precipitation" else OM_SNOW_10TO1 / 100.0
-            mt = {m: v * scale for m, v in member_totals(hourly, ends, var).items()}
+            mt = member_split_totals(hourly, ends) if own_split else {m: v * scale for m, v in member_totals(hourly, ends, var).items()}
             tot = list(mt.values())
             if tot:
                 out.setdefault(key, {})[fam] = {hz: sum(1 for v in tot if v >= thr - 1e-9) / len(tot)
@@ -323,6 +384,10 @@ def windows(lat: float, lon: float, wins: list[tuple[str, datetime, datetime]], 
                     if sp:
                         out[key][fam]["split"] = {hz: sum(1 for v in sp if v >= thr - 1e-9) / len(sp)
                                                   for hz, thr in thresholds.items()}
+                if split and ways:
+                    each = {w: [v * scale for v in member_totals(h, ends, var).values()] for w, h in ways.items()}
+                    out[key][fam]["ways"] = {w: {hz: sum(1 for v in vs if v >= thr - 1e-9) / len(vs) for hz, thr in thresholds.items()}
+                                             for w, vs in each.items() if vs}
                 if key in timing_keys:
                     out[key][fam]["timing"] = member_timing(hourly, ends, "snowfall")
                 if keep is not None:

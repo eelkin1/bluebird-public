@@ -1,15 +1,15 @@
 {
- "skill": "f20da9d1.8067e33b",
+ "skill": "f20da9d1.18ecc3be",
  "harness": "1.1",
  "name": "Bluebird",
- "prompt": "The Claude app's Home Screen widget for my weather desk, like my dashboard: all the top information at a glance (today's headline, the weather now, the highlights, what is on watch), hourly, with a strip of the next 2 hours.",
+ "prompt": "The Claude app's Home Screen widget for my weather desk. I'd rather do stuff that I can't see on a normal weather app: every way it could go. Hourly, one mark for each run of each model on the weather that matters most, how far apart they are, with Bluebird's own odds below, over the real land where I am.",
  "look": {
   "level": 3,
-  "style": "Dashboard paper",
-  "idea": "The top of my Bluebird dashboard at a glance",
-  "hero": "Today's headline, in the dashboard's serif",
-  "archetype": "headline",
-  "palette": "pale sky to paper, navy ink, rust and blue edges; dark twin",
+  "style": "Every way it could go",
+  "idea": "How far apart the models are, with Bluebird's odds",
+  "hero": "One streak for each run of each model, against the line that matters",
+  "archetype": "chart",
+  "palette": "the sky at this hour, white marks, one amber line; night ground",
   "type": "default"
  },
  "hosts": [],
@@ -26,14 +26,13 @@
    "when": "every hour",
    "reads": [],
    "most": {
-    "items": 4,
-    "points": 3
+    "items": 3
    }
   },
   {
    "kind": "clock",
    "origin": "inferred",
-   "every": 15
+   "every": 60
   }
  ]
 }

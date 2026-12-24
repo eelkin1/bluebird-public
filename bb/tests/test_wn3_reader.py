@@ -167,3 +167,16 @@ def test_real_layout_reads_selected_leads_only():
     assert len(chunk_reads) == 6            # 2 leads x 3 statistics, one chunk each
     with pytest.raises(LookupError):
         wn3.open_point(g, "krdu", ["station_head_temperature_2m"], leads=[400], stats=["p50"])
+
+
+def test_huge_chunk_is_refused_before_fetching():
+    import pytest
+    from bb import zarr3
+    meta = {"zarr_format": 3, "node_type": "array", "shape": [360, 3600, 7200], "data_type": "float32",
+            "chunk_grid": {"name": "regular", "configuration": {"chunk_shape": [2, 3600, 7200]}},
+            "codecs": [{"name": "bytes"}], "fill_value": "NaN"}
+    calls = []
+    a = zarr3.Array("https://x/a", meta, lambda u, r=None: calls.append(u) or b"")
+    with pytest.raises(zarr3.ZarrError, match="over the"):
+        a.read((0, 10, 10))
+    assert calls == []

@@ -1,5 +1,5 @@
 {
-  "_about": "Run role only. ArtifactData may touch only these app URLs; Claude Docs tools only these doc ids (the S9 fallback), and never delete. The Artifact tool may do two things, both on widget.url only: read it, and publish widget.file as its data.json (step 4 V3). From 22 Dec 2026 the platform offers the mcp__claude-artifacts__ tools instead: app_db is what they may do to the app's database (app_slugs), and widget.slugs, widget.read_files and widget.publish_as what they may do to the widget. Protected path: a run cannot write it.",
+  "_about": "Run role only. ArtifactData may touch only these app URLs; Claude Docs tools only these doc ids (the S9 fallback), and never delete. The Artifact tool may do two things, both on widget.url only: read it, and publish widget.file as its data.json (step 4 V3). From 22 Dec 2026 the platform offers the mcp__claude-artifacts__ tools instead: app_db is what they may do to the app's database (app_slugs): documents go out only from files_from, the folders code writes each collection's files to, and a run may not Write or Edit in code_only. ArtifactData, if it returns, has the same limits. And and widget.slugs, widget.read_files and widget.publish_as what they may do to the widget. Protected path: a run cannot write it.",
   "version": 2,
   "app_urls": ["https://claude.ai/artifact/EXAMPLE6dc347516b06657"],
   "app_slugs": ["00000000-0000-4000-8000-000000000001", "https://claude.ai/artifact/EXAMPLE6dc347516b06657"],
@@ -7,7 +7,8 @@
     "read": ["cards", "taps", "requests", "scenes"],
     "write": ["cards", "scenes"],
     "delete": ["scenes/", "cards/ops~test~"],
-    "files_under": "out",
+    "files_from": {"cards": ["out/send", "out/charts"], "scenes": ["out/column", "out/land"]},
+    "code_only": ["out/send", "out/charts", "out/column", "out/land", "out/widget"],
     "typed_from": "out/send"
   },
   "widget": {

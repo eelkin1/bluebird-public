@@ -269,7 +269,7 @@ def follow_ups(root: Path, all_asks: list[dict]) -> tuple[dict[str, list[str]], 
     framed = {_norm(a["question"]) for a in all_asks}
     cases = {a["case"] for a in all_asks}
     by_case: dict[str, list[str]] = {}
-    loose = []
+    loose, jobs = [], tuple(settings()["not_questions"])
     for f in sorted((root / "requests").glob("*/*.json")):
         r = _read(f) or {}
         text = str(r.get("text") or "").strip()
@@ -277,6 +277,8 @@ def follow_ups(root: Path, all_asks: list[dict]) -> tuple[dict[str, list[str]], 
         if fc.get("case") in cases:                     # a chat question saved as its own forecast (bb.chatcast)
             continue
         if not text or r.get("action", "ask") != "ask" or r.get("case") or text.lower().startswith("live test of"):
+            continue
+        if text.startswith(jobs):
             continue
         links = [x.get("id") for x in r.get("links") or [] if x.get("tab") == "briefings"]
         case = (r.get("target") or {}).get("case") or next((x for x in links if x), None)
@@ -291,7 +293,10 @@ def follow_ups(root: Path, all_asks: list[dict]) -> tuple[dict[str, list[str]], 
 
 
 def cases_card(now: datetime, root: Path, version: str | None = None, writer: str = "scoretab") -> dict:
+    from bb import judgments
     rec = record(root, now)
+    for r in rec["cases"]:
+        r["mark"] = judgments.mark(r)
     rows = [r for r in rec["cases"] if not r["auto"]]
     past = [r for r in rows if r["quick_basis"] == "history"]
     rows = [r for r in rows if r["quick_basis"] != "history"]
@@ -405,17 +410,8 @@ def seat_report(root: Path) -> list[dict]:
             v = str(m.get("red_team") or "")
             if v:
                 r["stands" if v == "stands" else "challenged"] += 1
-    live = _read(root / "reports" / "scorecard" / "live.json") or {}
-    rec = {}
-    for row in live.get("binary", []):
-        iss = str(row.get("issuer") or "")
-        if iss.startswith("judgment:") and row.get("checkpoint") == "start":
-            rec[iss.split(":", 1)[1]] = row
     out = []
     for name, r in sorted(seats.items(), key=lambda kv: -kv[1]["runs"]):
-        j = rec.get(name) or {}
-        r["gut_record"] = (j.get("collecting") or
-                           (f"{j['n_cases']} cases, Brier {j['brier']:.3f}" if "brier" in j else "no scored cases yet"))
         r["models"] = [{"model": k, "runs": v} for k, v in sorted(r["models"].items())]
         out.append(r)
     return out
@@ -425,7 +421,7 @@ def seats_card(now: datetime, root: Path, version: str | None = None, writer: st
     return _card("scorecard/seats/report", {
         "title": "How each forecaster has done", "seats": seat_report(root),
         "note": "Kept and overruled are the Chief's decisions on each move; stands and challenged are the Red "
-                "Team's verdicts. A forecaster's own-estimate record shows from 50 separate cases."}, now, version, writer)
+                "Team's verdicts. How good each one is is above, and follows one rule."}, now, version, writer)
 
 
 # ----- weekly use --------------------------------------------------------------------------------
@@ -470,10 +466,10 @@ def usage_card(now: datetime, root: Path, version: str | None = None, writer: st
 
 def all_cards(now: datetime, root: Path | None = None, version: str | None = None, writer: str = "scoretab") -> list[dict]:
     """Every Scorecard card; one that fails is left out (the others still go)."""
-    from bb import proof
+    from bb import proof, recordcard
     root = root or config.ROOT
     out = []
-    for fn in (proof.card, cases_card, archive_card, kville_card, seats_card, usage_card):
+    for fn in (proof.card, cases_card, archive_card, kville_card, seats_card, recordcard.card, usage_card):
         try:
             c = fn(now, root, version, writer)
         except Exception:  # noqa: BLE001

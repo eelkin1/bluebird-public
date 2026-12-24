@@ -111,18 +111,31 @@ function lsDayBlock(d, i, wide) {
   return h("a.ls-day", { href: "#day-" + d.ymd, "data-ymd": d.ymd, "aria-label": (evening ? "Tonight" : i === 0 ? "Today" : d.name) + ". " + d.text },
     h("h2", evening ? "Tonight" : i === 0 ? "Today" : d.name, icon("chevron", 20)), wide ? show.map((b, j) => lsBig(b, j === 0)) : null, h("p", d.text), hilo ? h("p.hilo", hilo) : null, wide ? null : show.map((b, j) => lsBig(b, j === 0)));
 }
+/** Give every day's sentence at most n lines, ending at a whole sentence where one fits. -> the tallest day, px */
+function lsDayLines(week, blocks, n) {
+  const ps = blocks.map((b) => b.querySelector("p:not(.hilo)")), cut = (p) => p.scrollHeight > p.clientHeight + 1;
+  week.style.setProperty("--day-lines", n);
+  for (const p of ps) p.textContent = p.dataset.full = p.dataset.full || p.textContent;
+  for (const p of ps.filter(cut)) {
+    const says = p.dataset.full.match(/[^.!?]+[.!?]+(?=\s|$)\s*/g) || [];
+    while (says.length > 1 && cut(p)) { says.pop(); p.textContent = says.join("").trim(); }
+    if (cut(p)) p.textContent = p.dataset.full;
+  }
+  return Math.max(...blocks.map((b) => b.offsetHeight));
+}
 function lsMarks(p) {
   const says = LSW.says || new Map(), fits = (ymd, k, up) => { const own = says.get(ymd), v = own && (up ? own.high : own.low); return !isNum(v) || Math.abs(v - k) <= LS_FACTS.sky.label_gap_k; };
   const { t0, t1 } = lsSpan(p), out = [], by = new Map();
   for (const s of p.steps) { const t = Date.parse(s[0]); if (t < t0 + 3 * HOUR || t > t1) continue; const k = lsYmd(t, p.tz); by.set(k, (by.get(k) || []).concat([[t, s[1][1]]])); }
-  for (const [ymd, v] of by) {
-    if (v.length < 4) continue;
+  const whole = [...by].filter(([, v]) => v.length >= 4);
+  for (const [ymd, v] of whole) {
     const hi = v.reduce((a, b) => (b[1] > a[1] ? b : a)), lo = v.reduce((a, b) => (b[1] < a[1] ? b : a));
     if (fits(ymd, hi[1], true)) out.push(Object.assign(hi, { up: true }));
     if (Math.abs(lo[0] - hi[0]) >= 5 * HOUR && fits(ymd, lo[1], false)) out.push(lo);
   }
   out.sort((a, b) => a[0] - b[0]);
-  return out.filter((m, i) => !i || m[0] - out[i - 1][0] >= 5 * HOUR);
+  const kept = out.filter((m, i) => !i || m[0] - out[i - 1][0] >= 5 * HOUR);
+  return new Set(kept.map((m) => lsYmd(m[0], p.tz))).size * 2 < whole.length ? [] : kept;
 }
 function lsLine(p, x, y, down, w, hh, halo) {
   const { t0, t1 } = lsSpan(p), wx = model.weatherNow(), first = lsInterp(t0, p.steps.map((s) => Date.parse(s[0])), p.steps.map((s) => s[1][1]));
@@ -179,10 +192,11 @@ function lsLayout() {
     for (let i = xs.length - 1, right = W; i >= 0; i--) right = xs[i] = Math.min(xs[i], right - pitch0);
     blocks.forEach((b, i) => Object.assign(b.style, { left: xs[i] + "px", width: Math.min(290, (i + 1 < xs.length ? xs[i + 1] : W) - xs[i] - 20) + "px" }));
     // top to bottom: the headline, the line (clear of the headline and the round window), the warnings, the days, the plans. A short window gets a flatter line.
-    const box = (sel) => { const n = root.querySelector(sel); return n ? n.getBoundingClientRect() : null; }, said = [box(".ls-head h1"), box(".ls-lede"), box(".ls-now"), box(".ls-notes")].filter((b) => b && b.height), orb = box(".ls-orb"), strip = root.querySelector(".ls-strip");
-    const headB = Math.max(...said.map((b) => b.bottom)), headR = Math.max(...said.map((b) => b.right)) + 20, tall = Math.max(...blocks.map((b) => b.offsetHeight)), pitch = 40, gap = H * 0.02;
-    const floor = (strip ? strip.getBoundingClientRect().top + parseFloat(getComputedStyle(strip).paddingTop) : H) - tall - pitch * rows - gap - 22;
-    const pts = p.steps.map((x) => [X(Date.parse(x[0])), q(x[1][1])]).filter(([x]) => x > -px && x < W), low = (r) => Math.max(H * 0.47, ...pts.map(([x, k]) => (x < headR ? headB + 84 : orb && x > orb.left - 24 ? orb.bottom + 52 : 124) + k * r));
+    const box = (sel) => { const n = root.querySelector(sel); return n ? n.getBoundingClientRect() : null; }, said = [box(".ls-head h1"), box(".ls-lede"), box(".ls-now"), box(".ls-notes")].filter((b) => b && b.height), orb = box(".ls-orb"), aside = [box(".ls-newswrap")].filter((b) => b && W >= 1200)[0], strip = root.querySelector(".ls-strip");
+    const headB = Math.max(...said.map((b) => b.bottom)), headR = Math.max(...said.map((b) => b.right)) + 20, pitch = 40, gap = H * 0.02, foot = strip ? strip.getBoundingClientRect().top + parseFloat(getComputedStyle(strip).paddingTop) : H;
+    const pts = p.steps.map((x) => [X(Date.parse(x[0])), q(x[1][1])]).filter(([x]) => x > -px && x < W), low = (r) => Math.max(H * 0.47, ...pts.map(([x, k]) => (x < headR ? headB + 84 : aside && x > aside.left - 24 && x < aside.right + 24 ? aside.bottom + 52 : orb && x > orb.left - 24 ? orb.bottom + 52 : 124) + k * r));
+    // the days' sentences get as many lines as leave the line room to rise and fall; two at least
+    let floor = 0; for (let n = 6; n >= 2; n--) { floor = foot - lsDayLines(week, blocks, n) - pitch * rows - gap - 30; if (low(60) <= floor) break; }
     let r = H * 0.16; while (r > 34 && low(r) > floor) r -= 4;
     const y0 = low(r), Y = (k) => y0 - q(k) * r;
     lsPaintWorld(p, { w: W, h: H, px, across: 1 }); LSW.X = X; LSW.Y = Y; LSW.px = px; LSW.W = W; LSW.H = H;
@@ -197,6 +211,9 @@ function lsLayout() {
   const X = (k) => W * (0.675 + 0.225 * q(k));
   LSW.phone = { W, H, ref, topY, px, end, X, t0, t1, landH: H - ref + 50 };
   lsPaintWorld(p, { w: W, h: Math.round(end), top: topY, px });
+  // white words on a bright cloud: the brightest patch behind the heading says how much blue goes between them
+  let lit = 0; for (let i = 0; i < 10; i++) for (let j = 0; j < 4; j++) lit = Math.max(lit, lsShade(LSW.sky, j / 4, i / 10 * head.offsetHeight / end, 1 / 4, head.offsetHeight / 10 / end));
+  root.style.setProperty("--head-h", head.offsetHeight + "px"); root.style.setProperty("--head-shade", lsClamp((lit - 105) / Math.max(1, lit - 45), 0, 0.75).toFixed(2));
   week.style.height = end + "px";
   week.prepend(lsLine(p, X, y, true, W, Math.round(end), true));
   week.querySelector(".ls-linehit").style.cssText = `left:${W * 0.66}px;width:${W * 0.34}px;top:${topY}px;height:${end - topY}px`;
@@ -207,6 +224,8 @@ function lsLayout() {
   items.sort((a, b) => a[1] - b[1]);
   let floor = 0;
   const put = items.map(([n, want, hh]) => { const at = Math.max(want, floor); floor = at + hh + 16; return [n, at, hh]; });
+  let ceil = end - 24;                                  // and none runs past the week's end into the plans below
+  for (let i = put.length - 1; i >= 0 && put[i][1] + put[i][2] > ceil; i--) { put[i][1] = Math.max(topY, ceil - put[i][2]); ceil = put[i][1] - 16; }
   const total = Math.round(end), shade = put.map(([n, at, hh]) => (n.classList.contains("ls-day") ? Math.max(...[0, 1, 2].map((j) => lsShade(LSW.sky, 0.1, (at + hh * j / 3) / total, 0.5, hh / 3 / total))) : 0));
   put.forEach(([n, at], i) => { n.style.top = at + "px"; const bar = n.querySelector("i"); if (bar) bar.style.top = n.dataset.y0 - at + "px"; if (n.classList.contains("ls-day")) n.dataset.ink = shade[i] > 158 ? "dark" : shade[i] > 95 ? "mid" : "light"; });
   lsSizeAir(W, H); lsScroll();
@@ -232,7 +251,9 @@ function lsScrub(t) {
   lsAtMoment(t, LSW.W, lh); lsAhead(LSW.W, lh);
   const x = LSW.X(t), y = LSW.Y(LSW.now.temp);
   LSW.bird.style.transform = `translate(${lsClamp(x, 52, LSW.W - 52) - 46}px,${y - 92}px)`; LSW.bird.style.opacity = LSW.flag.style.opacity = 1;
-  const fw = LSW.flag.offsetWidth; LSW.flag.style.transform = `translate(${x + 56 + fw > LSW.W - 20 ? x - 56 - fw : x + 56}px,${y - 66}px)`;
+  const fw = LSW.flag.offsetWidth, fx = x + 56 + fw > LSW.W - 20 ? x - 56 - fw : x + 56;      // beside the bird, and above the line wherever the line climbs past it
+  let top = y - 24; for (let i = 0; i <= 6; i++) top = Math.min(top, LSW.Y(lsMoment(p, lsClamp(LSW.span.t0 + (fx + fw * i / 6) / LSW.px * HOUR, LSW.span.t0, LSW.span.t1)).temp) - 10);
+  LSW.flag.style.transform = `translate(${fx}px,${top - 42}px)`;
   LSW.beam.style.cssText = `left:${x - 1}px;top:${y + 8}px;height:${LSW.H - y - 120}px`;
   for (const pt of document.querySelectorAll(".ls-line .pt")) pt.style.opacity = Math.abs(+pt.dataset.at - x) < 62 ? 0 : 1;
 }

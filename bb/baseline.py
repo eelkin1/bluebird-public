@@ -333,6 +333,9 @@ def baseline(q: dict, inputs: dict, cfg: dict | None = None) -> dict:
         if fam:
             e["snow_families"] = {k: {x: v.get(x) for x in ("label", "p", "n", "members_hit", "init_utc",
                                                            "total_p50_m", "total_p90_m")} for k, v in fam.items()}
+        side = (inputs.get("snow_beside") or {}).get(e["event"])
+        if side:
+            e["snow_beside"] = side
     for e in evs:
         ns = (inputs.get("nbm_snow") or {}).get(e["event"])
         if ns and ns.get("days"):

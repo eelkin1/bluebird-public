@@ -35,3 +35,44 @@ alerts:
   night_ok: [Tornado Warning, Severe Thunderstorm Warning]
   level_mm_h: {snow: {moderate: 1.0, heavy: 2.5}, rain: {moderate: 2.5, heavy: 7.6}}   # liquid
   round_min: 5
+# The live look at the sky (the Box, plan V5 and V6): bb/minute/sky.py and skydoc.py.
+# Free public files: NOAA's GOES satellites and MRMS radar on AWS, airport reports from aviationweather.gov.
+sky:
+  enabled: true                     # (a bare "on" is read as true/false, not as a name) false, then `bb.minuteserver update`: the alerts run without the live sky
+  most_mb: 480                      # above this the sky waits: a look needs up to about 200 MB, and the program is stopped at 750
+  wait_s: 20                        # how long a request waits behind another look before it gets the kept one
+  satellites:                       # `sees`: the scan angles its 5-minute picture covers (west, east, south, north; radians). `reach_deg`: how slanted is still worth showing
+    - {id: goes19, name: GOES-19, lon: -75.2, lon0: -75.0, sees: [-0.10133, 0.03861, 0.04427, 0.12821], bucket: "https://noaa-goes19.s3.amazonaws.com"}
+    - {id: goes18, name: GOES-18, lon: -137.0, lon0: -137.0, sees: [-0.06997, 0.06997, 0.04427, 0.12821], bucket: "https://noaa-goes18.s3.amazonaws.com"}
+  reach_deg: 72
+  look_back_min: 45                 # how far back a complete scan is looked for
+  grids:                            # km from the place to the edge, and the size of a cell. The satellite's own cloud pixels are 2 km or more
+    near: {half_km: 75, cell_km: 1}
+    far: {half_km: 300, cell_km: 6} # what stands low over the horizon
+  photo: {half_km: 75, cell_km: 0.5, min_sun_deg: 6}   # the red channel by day, its own 0.5 km pixels
+  top_max_m: 18000
+  fill_px: 6                        # a cloudy pixel with no height takes the nearest height within this many pixels
+  over: {km: 4}                     # "over you": cells within this of the place
+  airports: {km: 60, most: 6, max_age_min: 90}
+  loop: {minutes: 60, every: 2}     # the last hour's scans, each kept at every other cell
+  same_km: 6
+  refresh_s: 60
+  keep: {places: 6, minutes: 6}     # looks at other places, asked for one at a time
+  model:                            # the HRRR's sky, in the same form (bb/minute/skymodel.py)
+    hours: 4                        # the hour it is and the next three
+    near: {half_km: 75, cell_km: 3} # the model's own grid is 3 km
+    far: {half_km: 300, cell_km: 6}
+    cover_pct: 50                   # a cell is cloudy when the model covers at least this share of it
+    per_water: 0.15                 # optical depth per g/m2: droplets of 10 microns, ice of 28
+    per_ice: 0.0545
+    veil_thick: 0.4                 # high cloud with too little ice to weigh in the files still shows as a veil
+    veil_m: [1500, 4500, 9000]      # where cloud with no top in the files is drawn (low, middle, high); never quoted as a height
+  deps:                             # the one library the server lacks; checked against its published fingerprint
+    h5py: {url: "https://files.pythonhosted.org/packages/bd/98/ef2b6fe2903e377cbe870c3b2800d62552f1e3dbe81ce49e1923c53d1c5c/h5py-3.16.0-cp313-cp313-manylinux_2_28_x86_64.whl",
+           sha256: 9300ad32dea9dfc5171f94d5f6948e159ed93e4701280b0f508773b3f582f402}
+# Open-Meteo asked from this server's address when a cloud run is refused (bb/minute/meteo.py). Its free allowance is 10,000 a day,
+# counted by size: a pull costs about 20 to 50 and the checks around it next to nothing, so `calls_day` is some 3,000 of it at
+# most. Google's free traffic is 1 GB a month.
+# `most_held_mb`: above this it says no, so the alerts keep their memory (the program is stopped at 750). `enabled: false`, then
+# `bb.minuteserver update`, takes it away; config/minuteserver.yaml's `open_meteo` stops the runs asking, with no update at all.
+meteo: {enabled: true, calls_day: 250, mb_day: 8, most_mb: 3, timeout_s: 15, wait_s: 5, waiting: 3, at_once: 1, most_held_mb: 480}

@@ -37,7 +37,7 @@ if __package__ in (None, ""):
 
 from bb import baseline as bbbase  # noqa: E402
 from bb import case as bbcase  # noqa: E402
-from bb import cards, config, ens, events, grib, nbmthunder, nbmwin, net, output, point, quickpull, runmeta, snowens, snowfamilies, wpc, yrlive  # noqa: E402
+from bb import cards, config, ens, events, grib, nbmthunder, nbmwin, net, omline, output, point, quickpull, runmeta, snowens, snowfamilies, wpc, yrlive  # noqa: E402
 from bb import history as bbhist  # noqa: E402
 from bb.output import atomic_write  # noqa: E402
 
@@ -115,7 +115,8 @@ def members_for(lat: float, lon: float, start: datetime, end: datetime, now: dat
     def one(src: str) -> tuple[dict | None, list[str]]:
         try:
             if src == "geps":
-                raw = ens.pull_geps(place, start, end)
+                raw = ens.pull_geps(place, start, end, getter=lambda u, r=None: omline.get(
+                    u, r, weight=ens._src("geps")["weight"]))
                 return raw, [raw["gap"]] if raw.get("gap") else []
             init = ens.plan_cycle(src, now, end, exists=point.idx_exists)
             if init is None:
@@ -157,7 +158,7 @@ def nbm_entry(ev: events.Event, rows: list[dict]) -> dict | None:
 def pull(case_id: str, run: str, now: datetime | None = None, getter=grib.http_get,
          session: net.Session | None = None, members_fn=None,
          deadline_s: float | None = None, snow_fn=None, history_fn=None, families_fn=None, nbm_snow_fn=None,
-         thunder_fn=None) -> tuple[dict, list[str], list[str]]:
+         thunder_fn=None, beside_fn=None) -> tuple[dict, list[str], list[str]]:
     now = now or datetime.now(timezone.utc)
     fcfg = config.load("snapshot")["full"]
     deadline_s = float(fcfg.get("deadline_s") or 0) if deadline_s is None else deadline_s
@@ -297,6 +298,17 @@ def pull(case_id: str, run: str, now: datetime | None = None, getter=grib.http_g
                 inputs["wpc"][eid] = src | {"p": p}
             else:
                 gaps += [f"{eid} {w}" for w in why]
+    for eid in families:
+        if deadline is not None and time.monotonic() > deadline:
+            gaps.append("WeatherNext: skipped, out of time")
+            break
+        try:
+            side, g = (beside_fn or snowfamilies.beside_entries)(parsed[eid], now)
+        except Exception as x:  # noqa: BLE001 - a failed pull is a gap, not a stop
+            side, g = {}, [f"WeatherNext: {type(x).__name__}: {x}"[:140]]
+        gaps += [f"{eid} {x}" for x in g]
+        if side:
+            inputs.setdefault("snow_beside", {})[eid] = side
     data = {"case": case_id, "run": run, "points": list(points), "pulled_utc": cards.utc_text(now),
             "nbm_cycle_utc": nbm.get("cycle_utc"), "sources": sorted({m["source"] for m in members})}
     return inputs | {"summary": data}, gaps, refs

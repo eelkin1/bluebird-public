@@ -6,5 +6,5 @@ DAYS = $ARGUMENTS if it is a whole number from 0 to 30; otherwise (empty, or any
 
 Read-only: change no file, push nothing, start nothing. Run
 `uv run --frozen python -m bb.doctor --days DAYS` and reply with its output exactly as printed,
-then one line: "Fixes are explained in ops/runbook.md (R1-R10)." If it printed nothing or
+then one line: "Fixes are explained in ops/runbook.md (R1-R11)." If it printed nothing or
 crashed, reply with its last line and "bb doctor itself failed; see ops/runbook.md R9."

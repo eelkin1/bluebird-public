@@ -1,6 +1,6 @@
 """What the Home Screen widget shows (step 4 V3): one small file the hourly run publishes to the widget's own artifact.
 
-    python -m bb.widgetfeed [--now UTC] [--card FILE ...] [--out FILE]
+    python -m bb.widgetfeed [--now UTC] [--out FILE]
 """
 
 from __future__ import annotations
@@ -8,14 +8,13 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from bb import config, dashboard, planpush, plans, pushwords, render, units, wants, watch, watchpush, whereabouts
+from bb import config, land, pictures, planpush, plans, pushwords, render, units, wants, watch, watchpush, whereabouts
 
 UTC = timezone.utc
-WEATHER, MINUTES, READ = "now/weather/here", "now/minute/here", "now/dashboard/top"
 
 
 def cfg() -> dict:
@@ -87,6 +86,7 @@ def plan_items(rec: dict | None, now: datetime, root: Path, c: dict) -> list[dic
             continue
         tz = p.get("tz") or "America/New_York"
         last = (end - timedelta(minutes=1)).astimezone(ZoneInfo(tz)).date().isoformat()
+        stay = start.astimezone(ZoneInfo(tz)).date().isoformat() != last
         down = pushwords.inch_down(planpush.inch(planpush.newest_row(p["id"], now, root), now))
         what = pushwords.phrase({"variable": planpush.SNOW, "threshold": {"op": ">=", "value": a["line_m"]}})
         ch = _chance(a["p"])
@@ -96,7 +96,7 @@ def plan_items(rec: dict | None, now: datetime, root: Path, c: dict) -> list[dic
         out.append({"kind": "trip", "rank": 9 if down else 2, "title": _cap(what), "brief": brief("snow"), "where": pushwords.place((p.get("place") or {}).get("name")),
                     "when": "this trip" if down else pushwords.when(p["start"], p["end"], now, tz), "last": last, **ch,
                     "note": "The models think it has already fallen" if down else _amount(a.get("amount")) if a["p"] >= 0.5 else None,
-                    "days": _days(rec, p["id"], "snow", c) if rec else [], "plan": p["id"]})
+                    "days": _days(rec, p["id"], "snow", c) if rec else [], "plan": p["id"], "stay": stay})
     return out
 
 
@@ -109,7 +109,8 @@ def watch_items(rec: dict, now: datetime, c: dict, with_answer: set[str]) -> lis
     for w in open_cards(rec):
         ev = planpush.card_event(w, rec)
         base = {"where": pushwords.place(ev["place"]["name"]), "when": pushwords.when(ev["window"]["start_utc"], ev["window"]["end_utc"], now),
-                "last": w["last"], "note": None, "plan": None}
+                "last": w["last"], "note": None, "plan": None, "card": w.get("id"),
+                "soon": w["first"] <= (date.fromisoformat(rec["local_date"]) + timedelta(days=int(c["official_days"]))).isoformat()}
         blank = {"pct": None, "p": None, "word": None, "days": []}
         for name in w.get("warnings") or ([w["official"]] if w.get("official") else []):
             if (name, base["where"]) in named:
@@ -124,9 +125,7 @@ def watch_items(rec: dict, now: datetime, c: dict, with_answer: set[str]) -> lis
         p = w.get("p_max") if one is None else one
         if not ev.get("threshold") or w.get("p_max") is None:
             if not w.get("official"):            # storms, heat or a model shift: named, since no single chance says it
-                near = next((x["airport"] for x in rec.get("airport_wind") or [] if w["group"] == "wind" and x["said"] and x["place"] == w["place"]
-                             and x["date"] == w["first"]), None)
-                title = f"Strong wind likely at {near}, nearby" if near else _cap(str(w.get("why") or "").removeprefix("SPC "))
+                title = f"Strong wind likely at {w['airport']}, nearby" if w.get("airport") else _cap(str(w.get("why") or "").removeprefix("SPC "))
                 out.append({"kind": "open", "rank": 3, "title": title or watchpush.WHAT.get(w["group"], "On watch"),
                             "brief": watchpush.WHAT.get(w["group"], "On watch"), **base, **blank})
             continue
@@ -149,123 +148,239 @@ def quiet_item(rec: dict, c: dict) -> dict | None:
             "note": None if open_cards(rec) else "Official warnings not checked" if unchecked else "Nothing on watch"}
 
 
-def _card(cards_in: list[dict], card_id: str) -> dict:
-    return next((x.get("payload") or {} for x in reversed(cards_in) if x.get("card_id") == card_id), {})
+# ----- how far apart the models are ----------------------------------------------------------------------------------
+
+UNIT = {"precip_m": ("length", "inch"), "snow_m": ("length", "inch"), "gust_ms": ("speed", "mph"), "high_k": ("temperature", "degF"), "low_k": ("temperature", "degF")}
+KIND = {"precip_m": "rain", "snow_m": "snow", "gust_ms": "wind", "high_k": "temp", "low_k": "temp"}
+LEAN = {"precip_m": ("wetter", "drier"), "snow_m": ("snowier", "less snowy"), "gust_ms": ("windier", "calmer"), "low_k": ("colder", "milder"), "high_k": ("hotter", "cooler")}
 
 
-SKY = {"SKC": "clear", "CLR": "clear", "NSC": "clear", "CAV": "clear", "FEW": "mostly clear", "SCT": "partly cloudy", "BKN": "mostly cloudy",
-       "OVC": "overcast", "VV": "fog"}               # the app's own words (app/src/js/20-data.js METAR_COVER)
-KIND = {**dict.fromkeys((71, 73, 75, 77, 85, 86), "Snow"), **dict.fromkeys((56, 57, 66, 67), "Ice"), **dict.fromkeys((95, 96, 99), "Storms")}
+def _shown(v: float, q: str) -> float:
+    return units.from_si(v, *UNIT[q])
 
 
-def temperature(wx: dict, now: datetime | None = None, tz: str = "America/New_York") -> dict | None:
-    """The Dashboard's weather line: the station's reading unless it is old, else the model's; the sky in the app's words;
-    and what comes next, the likeliest hour of rain or snow from 20% up, or gusts from 20 mph (model.weatherNow)."""
-    obs, model = wx.get("obs") or {}, wx.get("model") or {}
-    cur = model.get("current") or {}
-    use = obs.get("temp_c") is not None and not obs.get("old")
-    t, at = (obs["temp_c"], obs.get("obs_utc")) if use else (cur.get("temp_c"), cur.get("t_utc"))
-    if t is None or not at:
+def _num(x: float, fine: bool) -> str:
+    return f"{x:.1f}" if fine else str(int(x + 0.5) if x >= 0 else -int(-x + 0.5))
+
+
+NAME = {"precip_m": "rain", "snow_m": "snow", "gust_ms": "gusts", "high_k": "high", "low_k": "low"}
+
+
+def amounts(lo: float, hi: float, q: str) -> tuple[str, str] | None:
+    """('1 to 5 inches of rain', '1 to 5 in'), ('gusts of 37 to 66 mph', '37 to 66 mph'): the lowest and highest of the models'
+    runs, in a sentence and on its own. None when every run says next to nothing."""
+    if KIND[q] in ("wind", "temp"):
+        a, b = _num(lo, False), _num(hi, False)
+        span, unit = a if a == b else f"{a} to {b}", " mph" if q == "gust_ms" else "°F"
+        return {"gust_ms": "gusts of ", "high_k": "a high of ", "low_k": "a low of "}[q] + span + unit, span + unit
+    if hi < 0.1:
         return None
-    cover = str(obs.get("cover") or "").upper()
-    sky = (SKY.get(cover[:3]) or SKY.get(cover[:2]) or "") if use else ""
-    nxt, best = None, None
-    for h in model.get("hours") or []:
-        p, start = h.get("precip_prob"), wants._parse(h.get("t_utc"))
-        if p is None or p < 20 or start is None or (now and start + timedelta(hours=1) <= now) or (best and p <= best[0]):
+    fine = hi < 2
+    a, b = "none" if lo < 0.05 else _num(lo, fine), _num(hi, fine)
+    if not fine and a == "0":
+        a = "under 1"
+    span = b if a == b else f"{a} to {b}"
+    return f"{span} {'inch' if span == '1' else 'inches'} of {KIND[q]}", span + " in"
+
+
+def spread(place: str, day: str, q: str | None, line: float | None, hours: dict[str, dict]) -> dict | None:
+    """How far apart the models are on one quantity on one day at one place, from the app's own hour-by-hour card
+    (bb.pictures): ten evenly spaced runs of each ensemble, and its middle as the app names it. Display units."""
+    card = hours.get(place)
+    row = next((d for d in (card or {}).get("days") or [] if d["date"] == day), None)
+    if not row or not q:
+        return None
+    models = []
+    for m in card["models"]:
+        v = (row["models"].get(m["id"]) or {}).get(q)
+        if m["ensemble"] and isinstance(v, list) and v:
+            v = [_shown(x, q) for x in v]
+            models.append({"name": cfg()["short_names"].get(m["id"], m["label"]), "v": [round(x, 2 if KIND[q] in ("rain", "snow") else 1) for x in v], "mid": v[len(v) // 2]})
+    if len(models) < int(cfg()["min_models"]):
+        return None
+    every = [x for m in models for x in m["v"]]
+    said = amounts(min(every), max(every), q)
+    if not said:
+        return None
+    fine, unit = KIND[q] in ("rain", "snow"), {"rain": " in", "snow": " in", "wind": " mph", "temp": "°F"}[KIND[q]]
+    for m in models:
+        m["mid"] = "none" if fine and m["mid"] < 0.05 else _num(m["mid"], fine) + unit
+    at = date.fromisoformat(day).strftime("%A")
+    home = pushwords.place(card.get("name"))
+    return {"of": KIND[q], "day": day, "where": home, "name": f"{at}'s {NAME[q]}", "headline": f"{at}: {said[0]} across {len(every)} model runs", "short": said[1],
+            "line": None if line is None else round(_shown(line, q), 1), "lineText": None if line is None else f"{round(_shown(line, q), 1):g}{unit}",
+            "under": q == "low_k", "models": models}
+
+
+def lean(p: float | None, s: dict | None, q: str | None) -> str | None:
+    """'Raw models lean wetter', or 'Raw models agree': the share of the models' own runs past the line on that day, against
+    Bluebird's chance for the same day. None when there is nothing to compare."""
+    if p is None or not s or s["line"] is None:
+        return None
+    runs = [x for m in s["models"] for x in m["v"]]
+    raw = sum(x <= s["line"] if s["under"] else x >= s["line"] for x in runs) / len(runs)
+    if abs(raw - p) < float(cfg()["lean_points"]) / 100:
+        return "Raw models agree"
+    return f"Raw models lean {LEAN[q][raw < p]}"
+
+
+def moved(history: list[list], now: datetime) -> dict | None:
+    """{from, at, up}: what the same chance was a day ago, or when it was first tracked if that is later, when the shown
+    number has moved by `move_points` since."""
+    c, since = cfg(), now - timedelta(hours=float(cfg()["move_hours"]))
+    run = []
+    for at, p in history:                       # only the stretch it has been tracked without a break
+        run = [] if p is None else run + [(wants._parse(at), p)]
+    if len(run) < 2:
+        return None
+    before = [x for x in run if x[0] <= since]
+    at, p = (since, before[-1][1]) if before else run[0]
+    a, b = render.display_pct(p), render.display_pct(run[-1][1])
+    return {"from": f"{a}%", "at": pushwords.utc_text(at), "up": b > a} if abs(b - a) >= int(c["move_points"]) else None
+
+
+def ranges(home: dict, hours: dict[str, dict], today: str, had: set, c: dict) -> list[dict]:
+    """"""
+    out = []
+    for d in (hours.get(home["id"]) or {}).get("days") or []:
+        if d.get("partial") or not today < d["date"] <= (date.fromisoformat(today) + timedelta(days=int(c["range_days"]))).isoformat():
             continue
-        best = (p, start, KIND.get(h.get("code"), "Rain"))
-    gust = obs.get("gust_ms") if use and obs.get("gust_ms") is not None else cur.get("gust_ms")
-    if best:
-        loc = best[1].astimezone(ZoneInfo(tz))
-        nxt = f"{best[2]} {loc.hour % 12 or 12} {'am' if loc.hour < 12 else 'pm'} {round(best[0])}%"
-    elif gust is not None and units.from_si(float(gust), "speed", "mph") >= 20:
-        nxt = f"Gusts {units.from_si(float(gust), 'speed', 'mph'):.0f} mph"
-    return {"text": units.render(float(t) + 273.15, "temperature", 0), "at": at, "where": pushwords.place(wx.get("place")), "sky": sky, "next": nxt}
+        for q, wide in c["wide"].items():
+            runs = sorted(x for m in d["models"].values() for x in (m.get(q) if isinstance(m.get(q), list) else []))
+            s = spread(home["id"], d["date"], q, None, hours) if runs and (KIND[q], d["date"]) not in had else None
+            if s:
+                cut = len(runs) // 10
+                out.append(((runs[-1 - cut] - runs[cut]) / float(wide), d["date"], q, s))
+    out.sort(key=lambda x: (-x[0], x[1], x[2]))
+    keep, seen = [], set()
+    for _, day, q, s in out:
+        if day in seen or q in seen:            # one row a day and one a quantity, so three rows say three things
+            continue
+        seen |= {day, q}
+        title = s["name"]
+        keep.append({"kind": "range", "rank": 6, "title": title, "brief": title, "where": pushwords.place(home["name"]), "when": pushwords.day(date.fromisoformat(day)),
+                     "last": day, "pct": None, "p": None, "word": None, "days": [], "note": None, "plan": None, "spread": s})
+    return keep
 
 
-def read_of(cards_in: list[dict], root: Path) -> dict | None:
-    """Today's read as the Dashboard has it: this hour's card, or the Editor's last top when this hour wrote none.
-    {at, headline, tone, points: the highlights' words}. The words are the Editor's, already checked by bb.dashboard."""
-    card = next((x for x in reversed(cards_in) if x.get("card_id") == READ), None)
-    if card:
-        top, at = card.get("payload") or {}, (card.get("payload") or {}).get("updated_utc") or card.get("issued_utc")
-    else:
-        try:
-            last = json.loads((root / dashboard.LAST).read_text())
-            top, at = last.get("top") or {}, last.get("at_utc")
-        except (OSError, ValueError, AttributeError):
-            return None
-    if not top.get("headline") or not at:
+# ----- the sky and the ground behind it ---------------------------------------------------------------------------------
+
+def sky(card: dict | None, now: datetime, c: dict) -> dict | None:
+    """"""
+    rows = [s for s in (card or {}).get("steps") or [] if wants._parse(s[0]) > now - timedelta(hours=3)][:int(c["sky_steps"])]
+    if len(rows) < 2:
         return None
-    return {"at": at, "headline": top["headline"], "tone": top.get("tone") or "calm",
-            "points": [h["text"] for h in top.get("highlights") or [] if h.get("text")][:int(cfg()["points"])]}
+    pc = lambda x: round((x or 0) * 100)
+    return {"times": [r[0] for r in rows], "cloud": [r[3] if r[3] is not None else 0 for r in rows], "rain": [pc(r[4]) for r in rows], "snow": [pc(r[5]) for r in rows]}
 
 
-def minutes(card: dict) -> dict | None:
-    """The next 2 hours for the strip. The server sends a chance for every 2 minutes; a bar here is the highest chance in its slot, named
-    by the slot's last minute, so 2 hours fit the widget's 24 bars and no short shower is averaged away."""
-    if not card.get("minutes"):
+def horizon(lat: float, lon: float, root: Path) -> dict | None:
+    """The real skyline of hills and towers from a place (bb.land), worked out once and kept: land never changes. None
+    when the heights can't be fetched: the widget then draws plain hills."""
+    f = root / cfg()["out_dir"] / "land" / f"{land.doc_id(lat, lon)}.json"
+    try:
+        return json.loads(f.read_text())
+    except (OSError, ValueError):
+        pass
+    try:
+        got = land.horizon((BAKE or land.bake)(lat, lon))
+    except Exception as e:  # noqa: BLE001 - a drawing failing never holds back the numbers
+        print(f"widget land: {type(e).__name__}: {str(e)[:120]}", file=sys.stderr)
         return None
-    step, top = int(cfg()["strip_slot_min"]), {}
-    for m, p in card["minutes"]:
-        k = max(0, (int(m) - 1) // step)
-        top[k] = (int(m), max(p, top[k][1]) if k in top else p)
-    return {"at": card["at_utc"], "where": card.get("place"), "line": card["line"],
-            "bars": [{"m": int(m), "p": render.display_pct(p)} for m, p in top.values()]}
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps(got, separators=(",", ":")) + "\n")
+    return got
 
 
-def build(now: datetime, root: Path | None = None, cards_in: list[dict] = ()) -> dict:
-    root, c, cards_in = root or config.ROOT, cfg(), list(cards_in)
-    rec = planpush.newest(now, root)
+BAKE = None            # tests set a fake; None = bb.land.bake
+
+
+def _trip_day(rec: dict, i: dict) -> str | None:
+    """The day of a trip its snow is likeliest: the one whose models are worth showing."""
+    rows = [x for x in rec.get("trip_days") or [] if x.get("place") == i["plan"] and x.get("date") != "stay" and rec["local_date"] <= str(x["date"]) <= i["last"]]
+    return max(rows, key=lambda x: (x.get("snow_lo") or 0, [-ord(ch) for ch in x["date"]]))["date"] if rows else None
+
+
+def tell(items: list[dict], rec: dict, hours: dict[str, dict], now: datetime, root: Path) -> None:
+    """Give each item its picture: how far apart the models are, which way they lean from Bluebird's chance, and how
+    that chance has moved. A card with both an official product and a chance keeps the picture on its chance."""
+    by, recs = {w["id"]: w for w in rec.get("cards") or [] if w.get("id")}, None
+    chanced = {i["card"] for i in items if i.get("card") and i["p"] is not None}
+    for i in items:
+        w = by.get(i.get("card"))
+        if i["kind"] == "trip" and (d := _trip_day(rec, i)):
+            i["spread"] = spread(i["plan"], d, "snow_m", planpush.group_line("snow"), hours)
+            i["lean"] = None if i["stay"] else lean(i["p"] / 100, i["spread"], "snow_m")
+        elif w and (i["p"] is not None or i["card"] not in chanced):
+            recs = wants.records(root, now) if recs is None else recs
+            pic = pictures.case(w, rec, recs)
+            i["spread"] = spread(w["place"], pic["date"], pic["quantity"], pic["line"], hours)
+            if i["p"] is not None:
+                i["lean"], i["moved"] = lean(i["p"] / 100, i["spread"], pic["quantity"]), moved(pic["history"], now)
+
+
+def here_of(now: datetime, rec: dict | None, root: Path) -> tuple[dict, dict | None]:
+    """"""
+    at = whereabouts.at(now, root=root)
+    rows = (rec or {}).get("places") or []
+    row = next((p for p in rows if at.get("plan_id") and p.get("plan_id") == at["plan_id"]), None)
+    return at, row or next((p for p in rows if p.get("role") == "home"), None)
+
+
+def build(now: datetime, root: Path | None = None) -> dict:
+    root, c = root or config.ROOT, cfg()
+    rec = planpush.newest(now, root, float(c["carry_h"]))
+    if rec:                                         # numbers from just before midnight are read as of today
+        rec = {**rec, "local_date": now.astimezone(planpush.TZ).date().isoformat()}
     items = plan_items(rec, now, root, c)
+    here, home = here_of(now, rec, root)
+    hours = {x["payload"]["place"]: x["payload"] for x in pictures.build(rec.get("places") or [], now, "widget", root, "widget")} if rec else {}
     if rec:
         seen = watch_items(rec, now, c, {i["plan"] for i in items})
         best = {(i["where"], i["brief"]): i["p"] for i in seen if i["p"] is not None}
         items = [i for i in items if best.get((i["where"], i["brief"]), -1) < i["p"]] + seen
+        tell(items, rec, hours, now, root)
     items.sort(key=lambda i: (i["rank"], -((i["p"] or 0) + (int(c["near_tie"]) if i.get("heads_up") else 0)), i["last"]))
     q = quiet_item(rec, c) if rec else None
     if q and (not items or all(i["rank"] == 9 for i in items)):
         items.insert(0, q)
     elif q and not any(i["pct"] for i in items):     # only names so far: the week's snow keeps it company
         items.append(q)
-    here = whereabouts.at(now, root=root)
-    out = {"v": 1, "at": pushwords.utc_text(now), "numbersAt": rec["at_utc"] if rec else None, "tz": here["tz"],
-           "place": pushwords.place(here["place"]), "read": read_of(cards_in, root), "temp": temperature(_card(cards_in, WEATHER), now, here["tz"]),
-           "minutes": minutes(_card(cards_in, MINUTES)),
-           "items": [{k: v for k, v in i.items() if k not in ("rank", "plan", "heads_up")} for i in items[:int(c["max_items"])]]}
+    if home:
+        had = {(i["spread"]["of"], i["spread"]["day"]) for i in items if i.get("spread")}
+        items += ranges(home, hours, rec["local_date"], had, c)
+    more = sum(i["kind"] != "range" for i in items[int(c["max_items"]):])
+    items = items[:int(c["max_items"])]
+    warned, official = ({i.get("card") for i in items if i["kind"] == k and i["soon"]} - {None} for k in ("warning", "official"))
+    pics = [n for n, i in enumerate(items) if i.get("spread")]
+    first = lambda i: 0 if i.get("card") in warned else 1 if (i["p"] or 0) >= int(c["beats_official"]) else 2 if i.get("card") in official else 3
+    lead = min(pics, key=lambda n: (first(items[n]), items[n]["pct"] is None, items[n]["kind"] == "range", n), default=None)
+    # at: when the numbers were made, not when the file was written: the widget says its age from it
+    out = {"v": 2, "at": rec["at_utc"] if rec else pushwords.utc_text(now), "numbersAt": rec["at_utc"] if rec else None, "tz": here["tz"], "place": pushwords.place(here["place"]),
+           "lat": home["lat"] if home else None, "lon": home["lon"] if home else None, "sky": sky(hours.get(home["id"]), now, c) if home else None,
+           "land": horizon(home["lat"], home["lon"], root) if home else None, "lead": lead, "more": more,
+           "items": [{k: v for k, v in i.items() if k not in ("rank", "plan", "heads_up", "card", "stay")} for i in items]}
     if len(json.dumps(out, ensure_ascii=False).encode()) > int(c["max_bytes"]):
         raise ValueError("the widget's data is over its size limit")
     return out
 
 
-def cards_of(batches: list[Path]) -> list[dict]:
-    """The cards inside batch files the run is about to write; a missing or broken batch is no cards."""
-    out = []
-    for b in batches:
-        try:
-            out += [w["data"] for w in json.loads(b.read_text())["writes"] if isinstance(w.get("data"), dict)]
-        except (OSError, ValueError, KeyError, TypeError):
-            continue
-    return out
-
-
-def write(now: datetime, root: Path | None = None, batches: list[Path] = ()) -> Path:
+def write(now: datetime, root: Path | None = None) -> Path:
     root = root or config.ROOT
     f = root / cfg()["out_file"]
-    data = build(now, root, cards_of(list(batches)))
+    data = build(now, root)
     f.parent.mkdir(parents=True, exist_ok=True)
-    f.write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n")
+    f.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n")
     return f
 
 
 def record(run: str, now: datetime, result: str, root: Path | None = None) -> bool:
-    """One line in the day's file when the answer on top changed, a publish failed or it is the day's first; an hour
+    """One line in the day's file when the answer on top changed, a place got its skyline, a publish failed or it is the day's first; an hour
     that repeats the last line writes nothing. -> whether a line was written."""
     root = root or config.ROOT
     data = json.loads((root / cfg()["out_file"]).read_text()) if (root / cfg()["out_file"]).is_file() else {}
     top = (data.get("items") or [None])[0]
-    line = {"result": result, "top": top and {k: top[k] for k in ("kind", "title", "where", "when", "pct")}}
+    line = {"result": result, "top": top and {k: top[k] for k in ("kind", "title", "where", "when", "pct")}, "land": bool(data.get("land"))}
     f = root / cfg()["out_dir"] / f"{now.astimezone(timezone.utc):%Y-%m-%d}.jsonl"
     old = [json.loads(x) for x in f.read_text().splitlines() if x.strip()] if f.is_file() else []
     if old and {k: old[-1].get(k) for k in line} == line:
@@ -279,11 +394,10 @@ def record(run: str, now: datetime, result: str, root: Path | None = None) -> bo
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m bb.widgetfeed")
     ap.add_argument("--now")
-    ap.add_argument("--card", action="append", default=[], help="a file holding one card (weather now, minutes)")
     ap.add_argument("--out")
     a = ap.parse_args(argv)
     now = datetime.fromisoformat(a.now.replace("Z", "+00:00")) if a.now else datetime.now(UTC)
-    text = json.dumps(build(now, cards_in=[json.loads(Path(f).read_text()) for f in a.card]), ensure_ascii=False, indent=1)
+    text = json.dumps(build(now), ensure_ascii=False, indent=1)
     if a.out:
         Path(a.out).parent.mkdir(parents=True, exist_ok=True)
         Path(a.out).write_text(text + "\n")

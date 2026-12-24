@@ -1,8 +1,8 @@
 {
  "level": 3,
  "use": "personal",
- "core": "his Dashboard's top: today's headline, temperature and sky now, the next 2 hours, the highlights, what is on watch with its chance",
- "asked": "shows like my dashboard: all the top information at a glance",
+ "core": "how far apart the models are on the weather that matters most, each model's middle, the line that counts, Bluebird's own chance and how it moved",
+ "asked": "stuff that I can't see on a normal weather app; the painted sky and real land of my app",
  "theme": false,
  "build": "weather",
  "things": [
@@ -15,14 +15,14 @@
  ],
  "ideas": [
   {
-   "name": "Week of gauges",
-   "body": "a row of day tubes that fill with the chance, deep sky blue on white",
-   "holds": "each tube's fill is that day's chance",
-   "detail": "no ticks, no scene",
+   "name": "Every way it could go",
+   "body": "rain streaks under a storm cloud, one for each run; gulls for heat, blown lines for wind, flakes for snow",
+   "holds": "each mark's length or height is one run's amount, bright once past the line",
+   "detail": "no axis, no legend",
    "own": true,
-   "ground": "#FFFFFF #0B1B33 #1F5FBF; dark #0D1626 #F2F6FC #6FA8FF",
-   "type": "rounded",
-   "rows": "day, words, chance at the right",
+   "ground": "#0A1739 #1C3266 #FFFFFF #FFD15C; the same at night",
+   "type": "default",
+   "rows": "words, one gray line, chance at the right",
    "fit": 5,
    "calm": false
   },

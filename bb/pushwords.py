@@ -6,7 +6,7 @@ import re
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from bb import config, render, skeleton, units
+from bb import config, pushofficial, render, skeleton, units
 
 ET = "America/New_York"
 STEPS = ("snow_depth_new", "precip_amount", "ice_accretion", "wind_gust")
@@ -121,9 +121,19 @@ def ago(at_utc: str, now: datetime, tz: str = ET) -> str:
     return "yesterday" if d.date() == today - timedelta(days=1) else f"on {d:%a}"
 
 
+def _same_ask(a: dict, b: dict) -> bool:
+    """The same weather at the same place in windows that overlap: to a reader, one question."""
+    wa, wb = a.get("window") or {}, b.get("window") or {}
+    if not all(w.get(k) for w in (wa, wb) for k in ("start_utc", "end_utc")):
+        return False
+    names = [place((e.get("place") or {}).get("name")) for e in (a, b)]
+    return phrase(a) == phrase(b) and names[0] == names[1] and bool(names[0]) \
+        and _parse(wa["start_utc"]) < _parse(wb["end_utc"]) and _parse(wb["start_utc"]) < _parse(wa["end_utc"])
+
+
 def call(events: list[tuple[dict, float | None]], now: datetime, plan_type: str | None = None,
          starts_utc: str | None = None, before: dict | None = None, also: list[str] = (),
-         prefix: str = "", fallen: dict | None = None) -> dict | None:
+         prefix: str = "", fallen: dict | None = None, official: list[dict] | None = ()) -> dict | None:
     """The call for one question's events"""
     # snow that is already down (JC-S3-26): the number stays the whole stay's, the action is about what is still ahead
     down = inch_down(fallen)
@@ -131,6 +141,8 @@ def call(events: list[tuple[dict, float | None]], now: datetime, plan_type: str 
     a = skeleton.advice(left, plan_type)
     if a is None:
         return None
+    if not a["act"] and (official is None or official):
+        a = {**a, "do": "", "lead": max((i for i, (_, x) in enumerate(events) if x is not None), key=lambda i: (events[i][1], -i))}
     top = a["lead"]
     first = next((i for i, (e, x) in enumerate(events) if x is not None and _implied(e, events[top][0])
                   and events[top][0].get("variable") in STEPS
@@ -148,10 +160,14 @@ def call(events: list[tuple[dict, float | None]], now: datetime, plan_type: str 
             span = f"since {day(began)}"
     head = (f"{name}: {said}" if name else _cap(said)) + (f", {span}" if span and span != "today" else " today" if span else "")
     head += "."
-    others = {i: f"{chance(phrase(events[i][0]), events[i][1])}"
-              + (f" at {place((events[i][0].get('place') or {}).get('name'))}"
-                 if (events[i][0].get("place") or {}).get("name") != (ev.get("place") or {}).get("name") else "")
-              for i in a["over"] if i not in (first, top) and not _implied(events[i][0], ev)}
+    where = lambda i: place((events[i][0].get("place") or {}).get("name"))
+    over = [i for i in a["over"] if i not in (first, top) and not _implied(events[i][0], ev)]
+    twins = {i: j for n, i in enumerate(over) for j in (first, top, *over[:n]) if _same_ask(events[i][0], events[j][0])
+             and render.pct_text(events[i][1]) == render.pct_text(events[j][1])}
+    less = {i for i in over if any(_same_ask(events[i][0], events[j][0]) and events[i][1] < events[j][1]
+                                   and render.pct_text(events[i][1]) != render.pct_text(events[j][1]) for j in (first, top, *over) if j != i)}
+    others = {i: chance(phrase(events[i][0]), events[i][1]) + (f" at {where(i)}" if where(i) and where(i) != name else "")
+              for i in over if i not in twins and i not in less}
     begins = None
     if starts_utc and _parse(starts_utc) > now and p >= 0.5:
         begins = f"Likely starting {clock(starts_utc, tz)}."
@@ -163,8 +179,9 @@ def call(events: list[tuple[dict, float | None]], now: datetime, plan_type: str 
         before = None
     if a["act"] and left[top][1] < 0.5:
         do = f"That's past the level you set, so {do[:1].lower() + do[1:]}"
-    line = fit([prefix, head, do], [*also, moved(p, before, now, tz), begins] + [f"Also {o}." for o in others.values()])
-    said_at = sorted({first, top} | {i for i, o in others.items() if f"Also {o}." in line})
+    line = fit([prefix, head, pushofficial.sentence(official, name), do], [*also, moved(p, before, now, tz), begins] + [f"Also {o}." for o in others.values()])
+    told = {first, top} | {i for i, o in others.items() if f"Also {o}." in line}
+    said_at = sorted(told | {i for i, j in twins.items() if j in told})
     return {"line": line, "lead": first, "p": p, "do": a["do"], "act": a["act"], "said": said_at}
 
 

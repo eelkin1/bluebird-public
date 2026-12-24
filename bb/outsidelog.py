@@ -28,7 +28,7 @@ import urllib.parse
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from bb import config, net
+from bb import config, net, omline
 
 SCHEMA = "outsidelog.v1"
 MONTHS = {m: i for i, m in enumerate(["january", "february", "march", "april", "may", "june", "july", "august",
@@ -120,7 +120,8 @@ def openmeteo_line(doc: dict) -> dict:
 
 def openmeteo_fetch(lat: float, lon: float, session: net.Session, c: dict) -> dict:
     try:
-        return openmeteo_line(json.loads(session.get(openmeteo_url(lat, lon, c), cache=False)))
+        url = openmeteo_url(lat, lon, c)
+        return openmeteo_line(json.loads(omline.through(lambda: session.get(url, cache=False), url)))
     except (OSError, ValueError) as e:
         return {"source": "openmeteo", "error": f"{type(e).__name__}: {str(e)[:120]}"}
 

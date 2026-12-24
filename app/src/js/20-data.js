@@ -54,6 +54,7 @@ const model = {
     const gust = useObs && isNum(obs.gust_ms) ? obs.gust_ms : cur.gust_ms;
     return {
       temp: deg(temp), place: str(p.place) || model.where().place, sky,
+      source: str(m.source) || "Open-Meteo",
       from: useObs ? `${str(obs.name) || str(obs.station)} reading, ${isNum(obs.age_min) ? obs.age_min + " min old" : "latest"}` : "model estimate (the nearest station is old or missing)",
       modelOnly: !useObs, feels: isNum(cur.feels_c) ? deg(cur.feels_c) : null, wind: isNum(cur.wind_ms) ? mph(cur.wind_ms) : null,
       gust: isNum(gust) && msToMph(gust) >= 20 ? mph(gust) : null,

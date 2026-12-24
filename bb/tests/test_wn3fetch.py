@@ -7,7 +7,7 @@ import pytest
 
 from bb import config, wn3, wn3bq, wn3fetch
 from bb.tests import wn3_synth as syn
-from bb.tests.test_wn3spike import FakeSession
+from bb.tests.wn3_synth import FakeSession
 
 @pytest.fixture(autouse=True)
 def _krdu_only(monkeypatch):

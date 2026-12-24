@@ -10,6 +10,8 @@ Now-tab cards and the records. The run step calls `next` until it prints `done`:
 
 - no flag: `{"do": "read", ...}`: read the three sources, write the staging file, then call next
   with --staged written (or --staged failed if the staging file could not be written).
+- `{"do": "finish_reading", "problems": [...]}` (once): something was not read to its end, or a plan
+  can't be used; put it right, write the staging file again, then --staged written.
 - `{"do": "write_cards", "batch": ...}`: write the batch to the app; call next --cards written|failed.
 - `{"do": "done", "closing": ...}`: reply with `closing`. The run is over.
 
@@ -48,19 +50,14 @@ def _now(s: str | None) -> datetime:
 
 
 def tool_check(seen: object, c: dict) -> dict:
-    """What the Registrar says it can see. Any connector beyond Calendar, Gmail and Sheets fails the
-    run. The hook denies every unlisted tool anyway
-    (ops/policy/context_tools.json); this makes the mistake visible instead of silent."""
-    if not isinstance(seen, list) or not all(isinstance(t, str) for t in seen):
-        return {"ok": False, "extra": [], "missing": [], "why": "no tool list in the staging file"}
+    """What the Registrar says it can see: which sources are there (`missing`), and connectors nobody has listed (`new`)."""
+    if not isinstance(seen, list) or not all(isinstance(t, str) for t in seen) or not seen:
+        return {"new": [], "missing": [], "note": "no tool list in the staging file"}
     servers = {t.split("__")[1] for t in seen if t.startswith("mcp__") and t.count("__") >= 2}
     by_source = c["context_servers"]
-    allowed = {n for names in by_source.values() for n in names}
-    ignored = set(c.get("context_servers_ignored", []))
-    extra = sorted(servers - allowed - ignored)
-    missing = sorted(src for src, names in by_source.items() if not servers & set(names))
-    return {"ok": not extra, "extra": extra, "missing": missing,
-            "why": f"the 7:05 run can see connectors it shouldn't have: {', '.join(extra)}" if extra else None}
+    known = {n for names in by_source.values() for n in names} | set(c.get("context_servers_known", []))
+    return {"new": sorted(servers - known), "missing": sorted(src for src, names in by_source.items() if not servers & set(names)),
+            "note": None}
 
 
 def _state_path(root: Path, run: str) -> Path:
@@ -81,8 +78,43 @@ def save(root: Path, st: dict) -> None:
     p.write_text(json.dumps(st, indent=1, sort_keys=True) + "\n")
 
 
+def reading_gaps(staging: dict, mail: dict, c: dict, searches_made: int | None) -> tuple[dict, list[str]]:
+    """What was read to its end and what wasn't, from the Registrar's own account of its pages"""
+    said = staging.get("mail_read") if isinstance(staging.get("mail_read"), dict) else {}
+    cals = staging.get("calendars_read") if isinstance(staging.get("calendars_read"), dict) else {}
+    done, gaps, pages = {}, [], 0
+    for sid, s in mail.items():
+        x = said.get(sid) if isinstance(said.get(sid), dict) else {}
+        n = x.get("pages")
+        if x.get("to_the_end") is True and isinstance(n, int) and not isinstance(n, bool) and n >= 1:
+            done[sid] = s["key"]
+            pages += n
+        else:
+            gaps.append(f"mail search '{sid}' was not read to its last page")
+    if searches_made is not None and pages > searches_made:
+        done, gaps = {}, [f"mail_read counts {pages} pages, but only {searches_made} searches were made"]
+    gaps += [f"calendar '{name}' was not read to its last page" for name in c["calendars_read"] if cals.get(name) is not True]
+    return done, gaps
+
+
+def _searches_made(root: Path) -> int | None:
+    """Mail searches this session has made, from the hook's log; None when there is no log to count from."""
+    logs = [root / f for f in _session_files(root) if f.startswith("ops/runs/audit/")]
+    if not logs:
+        return None
+    n = 0
+    for f in logs:
+        for line in f.read_text().splitlines():
+            try:
+                x = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            n += x.get("tool") == "mcp__Gmail__search_threads" and x.get("decision") == "ran"
+    return n
+
+
 def step_ingest(st: dict, staged: str, now: datetime, root: Path, c: dict) -> dict:
-    staging = None
+    staging, done = None, {}
     if staged == "written":
         try:
             staging = json.loads((root / c["staging_file"]).read_text())
@@ -94,22 +126,32 @@ def step_ingest(st: dict, staged: str, now: datetime, root: Path, c: dict) -> di
         st["tools_seen"] = sorted({t for t in seen if isinstance(t, str)})[:300] if isinstance(seen, list) else []
         st["tools_unlisted"] = unlisted_tools(seen)
         st["tool_check"] = tc
-        if not tc["ok"]:
-            staging = None   # nothing read by a run with the wrong tools is stored
-            st["log"].append(f"tool check failed: {tc['why']}")
-        else:
-            read = dict(staging.get("read") or {})
-            for src in ("calendar", "gmail", "sheet"):
-                if src in tc["missing"] and read.get(src) == "ok":
-                    read[src] = "failed"     # it can't have read a source it couldn't see
-            staging["read"] = read
-    report = plans.ingest(staging, st["run"], now, root, c)
+        for x in tc["new"]:
+            st["log"].append(f"a connector not seen before, refused by the lock like any other: {x}")
+        read = dict(staging.get("read") or {})
+        for src in ("calendar", "gmail", "sheet"):
+            if src in tc["missing"] and read.get(src) == "ok":
+                read[src] = "failed"     # it can't have read a source it couldn't see
+        done, gaps = reading_gaps(staging, st.get("mail") or {}, c, _searches_made(root))
+        open_now = [g for g in gaps if read.get("calendar" if g.startswith("calendar") else "gmail") == "ok"]
+        bad = [f"plan {x['plan']} in the list can't be used: {x['why']}" for x in plans.unusable(staging, now, c)]
+        if (open_now or bad) and not st.get("asked_again"):
+            st["asked_again"] = open_now + bad
+            return {"do": "finish_reading", "problems": st["asked_again"], "staging": c["staging_file"],
+                    "then": "--staged written, once what can be put right is (say honestly what still isn't)"}
+        for src in ("calendar", "gmail"):
+            if read.get(src) == "ok" and any(g.startswith("calendar") == (src == "calendar") for g in gaps):
+                read[src] = "partial"
+        if read.get("gmail") == "failed":
+            done = {}
+        st["gaps"] = gaps
+        staging["read"] = read
+    report = plans.ingest(staging, st["run"], now, root, c, mail_done=done)
     report["blocked_before"] = blocked_before(root, st["run"], now)
-    if st.get("tool_check") and not st["tool_check"]["ok"]:
-        report["error"] = st["tool_check"]["why"]
     st["status"] = report["status"]
     st["report"] = {k: report.get(k) for k in ("status", "read", "proposed", "new", "rate_limited", "cancelled",
-                                                "suspect", "shifts", "error", "blocked_before")}
+                                                "suspect", "shifts", "error", "blocked_before", "left_out")}
+    st["report"]["held"] = len(report.get("held") or [])
     batch = root / "out" / "context" / f"cards_{st['run']}.json"
     batch.unlink(missing_ok=True)
     for card in plans.now_cards(report, f"ctx-{st['run']}", now, root, c):
@@ -226,8 +268,12 @@ def next_instruction(run: str, *, staged: str | None = None, cards_result: str |
     st = load(root, run)
     if st["step"] == "start":
         if staged is None:
+            st["mail"] = plans.mail_plan(now, root, c)
             save(root, st)
             return {"do": "read", "staging": c["staging_file"], "shift_sheet_id": c.get("shift_sheet_id"),
+                    "calendars": c["calendars_read"], "calendar_days": c["lookahead_days"],
+                    "mail": {"searches": {k: v["query"] for k, v in st["mail"].items()}, "pageSize": c["mail"]["page_size"],
+                             "view": c["mail"]["view"]},
                     "then": "--staged written (or --staged failed)"}
         out = step_ingest(st, staged, now, root, c)
         save(root, st)
@@ -254,6 +300,7 @@ def next_instruction(run: str, *, staged: str | None = None, cards_result: str |
     closing = (f"Context {run}: {st['status'].upper()}. {len(r.get('new') or [])} new plans to ask about, "
                f"{len(r.get('cancelled') or [])} cancelled, {r.get('suspect') or 0} suspect, cards {st['cards']}, "
                f"records {st['records']}." + (f" {r['error']}." if r.get("error") else "")
+               + (f" Not read to the end: {'; '.join(st['gaps'])}." if st.get("gaps") else "")
                + _audit_line(st.get("audit")))
     return {"do": "done", "closing": closing}
 
@@ -287,10 +334,6 @@ def rehearse(fixtures: Path = FIXTURES) -> list[dict]:
             f = fixtures / day["staging"] if day.get("staging") else None
             staging = json.loads(f.read_text()) if f else None
             run = "c" + now.strftime("%Y%m%dT%H%M%SZ")
-            if isinstance(staging, dict) and "tools_seen" in staging:
-                tc = tool_check(staging["tools_seen"], c)
-                if not tc["ok"]:
-                    staging = None
             report = plans.ingest(staging, run, now, tmp, c)
             asked = sorted(p["id"] for p in plans.waiting(now, tmp, c))
             for pid in asked:

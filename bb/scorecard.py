@@ -96,7 +96,9 @@ def live_summary(path: Path) -> list[dict]:
     if not path.is_file():
         return []
     s = json.loads(path.read_text())
-    return [r for r in s.get("binary", []) if r.get("checkpoint") in ("24h", "start", "afternoon", "evening")]
+    # a forecaster's own odds are judged by bb.standings alone, from 50 spells (ops/prereg/forecaster-records.md)
+    return [r for r in s.get("binary", []) if r.get("checkpoint") in ("24h", "start", "afternoon", "evening")
+            and not str(r.get("issuer")).startswith("judgment:")]
 
 
 def _fmt(b: dict) -> str:

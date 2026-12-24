@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timedelta, timezone
+from functools import partial
 from pathlib import Path
 
 from bb import alert, config, plans, pushtable, pushwords, whereabouts
@@ -173,6 +174,68 @@ def strip_card(s: dict | None, tz: str, now: datetime, run: str) -> dict | None:
         "desk_version": cards.desk_version(), "writer": run, "model_runs": [],
         "payload": {"place": s["place"], "at_utc": _z(at), "kind": s.get("kind"), "line": strip_line(s, tz),
                     "minutes": [[m["min"], m["p"]] for m in s["minutes"]]}})
+
+
+def sky_card(look: dict, run: str, now: datetime) -> dict | None:
+    """The app's stored look at one sky (card now/sky/<spot>): the newest scan and the model's hours. The last hour and the
+    daylight picture's fine detail come only live; they would double what the page loads. A place the satellites don't see gets
+    a card that says so, or the page would promise a look that never comes."""
+    from bb import cards, land
+    if not look.get("near") and not look.get("none"):
+        return None
+    if now - datetime.fromisoformat(look["at"].replace("Z", "+00:00")) > timedelta(minutes=cfg()["sky"]["fresh_min"]):
+        return None
+    keep = {k: v for k, v in look.items() if k not in ("photo", "loop")}
+    if keep.get("model"):
+        keep["model"] = {**keep["model"], "frames": [{k: v for k, v in f.items() if k != "far"} for f in keep["model"]["frames"]]}
+    runs = [{"model": "hrrr", "cycle_utc": look["model"]["run"]}] if look.get("model") else []
+    return cards.validate_card({
+        "card_id": "now/sky/" + land.doc_id(look["lat"], look["lon"])[5:], "version": cards.CONTRACT_VERSION, "issued_utc": _z(now),
+        "stale_after_utc": _z(now + timedelta(minutes=90)), "desk_version": cards.desk_version(), "writer": run, "model_runs": runs,
+        "payload": {"place": look["place"], "lat": look["lat"], "lon": look["lon"], "tz": look["tz"], "at": look["at"], "line": look["words"]["line"], "look": keep}})
+
+
+def left(got: list[dict], now: datetime, run: str, root: Path) -> list[dict]:
+    """The page loads every card when it opens, so the sky of a place not looked at for a day is emptied. The list of stored
+    ones is kept in the server's records (sky.json: card id -> last stored)."""
+    from bb import cards
+    f = root / cfg()["out_dir"] / "sky.json"
+    had = json.loads(f.read_text()) if f.exists() else {}
+    old = [k for k, t in had.items() if k not in {c["card_id"] for c in got} and t < _z(now - timedelta(hours=24))]
+    new = {k: t for k, t in had.items() if k not in old} | {c["card_id"]: _z(now) for c in got if had.get(c["card_id"], "") < _z(now - timedelta(hours=6))}
+    if new != had:                          # four times a day at most: a record that changes hourly is noise
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps(new, indent=1, sort_keys=True) + "\n")
+    return [cards.validate_card({"card_id": k, "version": cards.CONTRACT_VERSION, "issued_utc": _z(now), "stale_after_utc": _z(now + timedelta(minutes=1)), "desk_version": cards.desk_version(),
+                                 "writer": run, "model_runs": [], "payload": {"gone": True}}) for k in old]
+
+
+def skies(now: datetime, run: str, root: Path | None = None, call=None) -> tuple[list[dict], list[str]]:
+    """The live sky's cards for this hour, and what went wrong"""
+    from bb import plans as P
+    root, c, out, bad = root or config.ROOT, cfg(), [], []
+    if call is None:
+        from bb import minuteserver
+        call = partial(minuteserver.call, timeout=c["sky"]["wait_s"])       # a drawing never holds the hour up
+    asks = [{}]
+    try:
+        soon = [p for p in P.upcoming(now, root) if P._parse_utc(p["start"]) <= now + timedelta(hours=c["sky"]["plan_ahead_h"])]
+        spots = [x for p in soon for x in [p.get("to") or p.get("place") or {}] if x.get("lat") is not None]
+        asks += [{"lat": x["lat"], "lon": x["lon"], "tz": x.get("tz") or "America/New_York", "place": str(x.get("name") or "")[:60]} for x in spots[:c["sky"]["plans"]]]
+    except Exception as e:  # noqa: BLE001
+        bad.append(f"plans: {type(e).__name__}")
+    for a in asks:
+        try:
+            card = sky_card(call(c["host"], "/minute/sky", json.dumps(a).encode()), run, now)
+            if card and card["card_id"] not in {x["card_id"] for x in out}:
+                out.append(card)
+        except Exception as e:  # noqa: BLE001 - a drawing never breaks the hourly run
+            bad.append(f"{type(e).__name__}: {str(e)[:80]}")
+    try:
+        out += left(out, now, run, root)
+    except Exception as e:  # noqa: BLE001
+        bad.append(f"old looks: {type(e).__name__}")
+    return out, bad
 
 
 def sync(now: datetime, run: str, root: Path | None = None, call=None, appstate: dict | None = None) -> dict | None:

@@ -56,7 +56,11 @@ runs:
   plans:
     what: "7:05 am plans check"
     run_step: ops/run-steps/context.md            # the routine's prompt points here (doctor checks it is on main, B13)
-    push: false
+    push: true
+    own_status: true
+    push_words:              # at most 178 characters (config/alerts.yaml max_chars)
+      missing: "This morning's check of your calendar and email didn't run, so a new plan could be missing. To run it: Claude's scheduled tasks, bluebird-context, Run now."
+      failed: "This morning's check couldn't read all your calendar and email, so a new plan could be missing. To retry: Claude's scheduled tasks, bluebird-context, Run now."
   smoke:
     what: "daily smoke check"
     run_step: ops/run-steps/smoke.md            # the routine's prompt points here (doctor checks it is on main, B13)
@@ -69,11 +73,20 @@ runs:
     what: "hourly watchdog"
     run_step: ops/run-steps/watchdog.md            # the routine's prompt points here (doctor checks it is on main, B13)
     push: false
+  watcher:
+    what: "daily check of its own records"
+    push: false
+inside:
+  smoke: {glob: "ops/smoke/d*.json", push: false}
 fired:
   task: desk-briefing
   due_minutes: 60
   what: "briefing you asked for"
   push: true
+app:
+  what: "update of the app"
+  push: "Your Bluebird app hasn't updated since {since}, so its numbers are old. Bluebird keeps trying every hour."
+  push_no_time: "Your Bluebird app has stopped updating, so its numbers are old. Bluebird keeps trying every hour."
 health:                      # standing conditions shown once a local day as a Now card, never pushed
   paused_title: "Bluebird is paused"
   paused_why: "ops/PAUSE is in the repository: runs show the model's numbers only, the team doesn't meet and nothing is pushed. Delete the file to resume."
@@ -88,10 +101,11 @@ words:
   missing: "Bluebird missed its {what}"
   stuck: "Bluebird's {what} didn't finish"
   failed: "Bluebird's {what} failed"
+  flagged: "Bluebird's {what} ran, but not everything in it worked"
   why: "What you see from it may be out of date."
   rerun_ok: "The watchdog ran it late at {at}; the cards are up to date."
   rerun_failed: "The watchdog tried it again at {at} and that failed too. What you see may be out of date."
   rerun_skipped: "At {at} another run of it was still going, so the watchdog left it; the next hourly check looks again."
   and_more: " (and {n} more)"
-  push_tail: "check the Now tab"
+  push_tail: "check Today in the app"
   push_rerun: "ran it late at {at}"

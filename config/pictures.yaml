@@ -2,6 +2,9 @@ ensembles:
   - {id: gefs_om, label: American}
   - {id: ecmwf, label: European}
   - {id: geps, label: Canadian}
+# Shown in the same rows, and counted in nothing: no chance, middle or range includes it. Scored daily (bb.dayscore) so it can earn a share.
+beside:
+  - {id: wn2, label: WeatherNext, every_h: 6, lacks: [gust_ms]}      # one reading every six hours; the quantities it doesn't forecast
 singles:
   - {id: hrrr, label: "HRRR (American, short range)"}
   - {id: gfs, label: "GFS (American)"}

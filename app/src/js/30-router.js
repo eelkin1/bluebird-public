@@ -1,14 +1,16 @@
 const TABS = ["dashboard", "plans", "briefings", "kville", "scorecard"];
 const VIEWS = {};          // name -> () => Node   (each tab file registers its views)
-const SUB_TAB = { plan: "plans", column: "dashboard", hours: "dashboard", knows: "dashboard", team: "briefings", briefing: "briefings", room: "briefings" };
+const SUB_TAB = { plan: "plans", column: "dashboard", sky: "dashboard", storm: "dashboard", hours: "dashboard", knows: "dashboard", team: "briefings", briefing: "briefings", room: "briefings", score: "scorecard" };
 const OLD_TALK = ["chat", "argue", "cross", "conference"];
 
 function parseHash(hash) {
   const raw = String(hash || "").replace(/^#/, "").toLowerCase();
   if (TABS.includes(raw)) return { tab: raw, sub: null, arg: null };
   if (raw === "knows") return { tab: "dashboard", sub: raw, arg: null };
+  if (raw === "sky" || raw === "storm") return { tab: "dashboard", sub: raw, arg: "" };
   if (raw === "team") return { tab: "dashboard", sub: "team", arg: "" };
-  const m = /^(plan|briefing|room|chat|argue|cross|conference|team|column|hours)-(.+)$/.exec(raw);
+  if (/^scorecard-[a-z]+$/.test(raw)) return { tab: "scorecard", sub: "score", arg: raw.slice(10) };
+  const m = /^(plan|briefing|room|chat|argue|cross|conference|team|column|sky|storm|hours)-(.+)$/.exec(raw);
   if (m && /^[a-z0-9-]+$/.test(m[2])) {
     const arg = m[2].replace(/^-/, "").replace(/^.*--/, "");
     if (OLD_TALK.includes(m[1])) return { tab: "briefings", sub: "team", arg };
@@ -21,7 +23,7 @@ function readHash() {
   if (/^#data$/i.test(location.hash)) { state.openStatus = true; history.replaceState(null, "", "#dashboard"); }
   return parseHash(location.hash);
 }
-function hashOf(r) { return r.sub ? (r.sub === "knows" || (r.sub === "team" && !r.arg) ? r.sub : r.sub + "-" + r.arg) : r.tab; }
+function hashOf(r) { return r.sub === "score" ? "scorecard-" + r.arg : r.sub ? (r.sub === "knows" || (["team", "sky", "storm"].includes(r.sub) && !r.arg) ? r.sub : r.sub + "-" + r.arg) : r.tab; }
 function go(name) {
   const h2 = "#" + name;
   if (location.hash !== h2) location.hash = h2; else route();
@@ -106,6 +108,7 @@ VIEWS.missing = () => h("div", masthead(), h("p.empty", "Nothing here. ", h("a",
 
 /** The page title follows the screen (screen readers announce it; the tab shows it on desktop). */
 function viewTitle(r) {
+  if (r.sub === "score") return "Scorecard, " + (SC_PAGES[r.arg] || SC_PAGES.how).toLowerCase();
   const names = { dashboard: "Dashboard", briefings: "Briefings", kville: "K-ville", plans: "Plans", scorecard: "Scorecard", knows: "What Bluebird knows",
     plan: "Plan", briefing: "Briefing", room: "Desk room", team: "Ask Bluebird", hours: "Hour by hour" };
   return names[r.sub || r.tab] || "Bluebird";

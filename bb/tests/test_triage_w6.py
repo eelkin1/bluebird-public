@@ -39,7 +39,7 @@ def test_every_command_in_the_steps_parses(monkeypatch):
 def test_the_steps_keep_the_rules_owner_set():
     w, c = WATCHER.read_text(), COORD.read_text()
     assert "review comes first" in w and "WATCHER RUN" in w and "never start threads" in w
-    assert "Never two fix threads" in c and "7:47 am" in c and "12:47 pm" in c
+    assert "Never two fix threads" in c and "7:47 am" in c and "12:47 pm" not in c
     assert "Read ops/triage/watcher.md" in c and "You are a Bluebird fix thread. Read <brief path>" in c
     assert "not shy about pinging me" in c
 

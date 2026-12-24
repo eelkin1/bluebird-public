@@ -253,6 +253,12 @@ def smoke_flaws(rec: dict, where: str, fc: dict) -> list[Flaw]:
     return out
 
 
+def frozen_flaws(st: dict, where: str) -> list[Flaw]:
+    """An hourly run that got no card into the app (bb.watchdog step_frozen)."""
+    return [Flaw("watchdog", "cards_failed", "failure", where, "cards could not be written to the app", f.get("slot"))
+            for f in st.get("findings") or [] if f.get("run") == "app"]
+
+
 def state_flaws(st: dict, where: str, run: str, fc: dict) -> list[Flaw]:
     """Afternoon and ladder driver state (bb.dispatchnext / bb.laddernext)."""
     out, slot = [], st.get("slot")
@@ -350,6 +356,8 @@ def flaws(now: datetime, refs, cfg: dict | None = None) -> list[Flaw]:
             st = _json(refs, main, p)
             if isinstance(st, dict):
                 out += state_flaws(st, where, "afternoon", fc)
+        elif re.match(r"^ops/runs/watchdog/w\d{8}T\d{6}Z\.json$", p) and recent(p):
+            out += frozen_flaws(_json(refs, main, p) or {}, where)
         elif re.match(r"^ops/runs/ladder/a\d{8}T\d{6}Z\.json$", p) and recent(p):
             st = _json(refs, main, p)
             if isinstance(st, dict):
@@ -408,8 +416,8 @@ def plans_flaws(now, refs, ref, files, since) -> list[Flaw]:
             out.append(Flaw("plans", "failed", "failure", where,
                             "plans not refreshed: " + str((st.get("report") or {}).get("error") or "read failed")[:160]))
         elif st.get("status") == "partial":
-            bad = [k for k, v in ((st.get("report") or {}).get("read") or {}).items() if v == "failed"]
-            out.append(Flaw("plans", "partial", "flaw", where, f"plans partly refreshed: {', '.join(bad)} read failed"))
+            bad = [k for k, v in ((st.get("report") or {}).get("read") or {}).items() if v in ("failed", "partial")]
+            out.append(Flaw("plans", "partial", "flaw", where, f"plans partly refreshed: {', '.join(bad)} read failed or incomplete"))
         if st.get("step") != "done" and (now - t).total_seconds() > 3600:
             out.append(Flaw("plans", "unfinished", "failure", where, f"run stopped at step {st.get('step')}"))
         a = st.get("audit")
@@ -428,6 +436,10 @@ def plans_flaws(now, refs, ref, files, since) -> list[Flaw]:
         if gone:
             out.append(Flaw("plans", "plan_cancelled", "notice", where,
                             f"{len(gone)} plan(s) cancelled (gone from two calendar reads): " + ", ".join(gone)[:160]))
+        new = (st.get("tool_check") or {}).get("new")
+        if new:
+            out.append(Flaw("plans", "connector_new", "notice", where,
+                            "a connector nobody listed was attached (its tools are refused): " + ", ".join(new)[:160]))
         if st.get("tools_unlisted"):
             out.append(Flaw("plans", "tool_unlisted", "flaw", where,
                             "Google tools neither allowed nor in the settings deny list: "
@@ -512,6 +524,17 @@ def missing_as_flaws(rows: list[Expect]) -> list[Flaw]:
     return [Flaw(e.run, "missing", "failure", f"{e.ref}:{e.pattern}",
                  f"no record from the {e.run} run due {cards.utc_text(e.due_utc)}", e.slot)
             for e in rows if e.status == "missing"]
+
+
+def doctor_flaws(now: datetime, refs, root: Path | None = None) -> list[Flaw]:
+    """"""
+    from bb import doctor
+    out = []
+    for f in doctor.run(now, refs, root, checks=doctor.OWN):
+        fl = Flaw("doctor", "checkup", f.severity, "uv run --frozen python -m bb.doctor", f"{f.title}: {f.detail}"[:300])
+        fl.extra = {"fix": f"{f.fix} (ops/runbook.md {f.runbook})", "title": f.title}
+        out.append(fl)
+    return out
 
 
 INTENT_PACK = "evals/watcher/intent.md"
@@ -657,6 +680,8 @@ def root_of(f: Flaw | dict, tc: dict) -> str:
     """Step 1 F3: the root cause a finding belongs to, the same across days."""
     run, kind, detail = (f["run"], f["kind"], f["detail"]) if isinstance(f, dict) else (f.run, f.kind, f.detail)
     text = f"{run}:{kind} {detail}"
+    if run == "doctor":            # each is its own cause
+        return "doctor: " + detail.split(":")[0]
     for r in tc.get("roots") or []:
         if re.search(r["match"], text):
             return r["id"]
@@ -826,7 +851,7 @@ def brief(report: dict, state: Path, tc: dict | None = None) -> str | None:
         if ex.get("evidence"):
             lines.append(f"- Reviewer evidence: \"{str(ex['evidence'])[:400]}\"")
         if ex.get("fix"):
-            lines.append(f"- Reviewer suggests: {str(ex['fix'])[:300]}")
+            lines.append(f"- {'Doctor' if f['run'] == 'doctor' else 'Reviewer'} suggests: {str(ex['fix'])[:300]}")
         if ex.get("first_try"):
             lines.append("- First lint try refused: " + "; ".join(str(x) for x in ex["first_try"])[:600])
         lines.append("")
@@ -1297,6 +1322,8 @@ def main(argv: list[str] | None = None) -> int:
         found = missing_as_flaws(expected(now, refs, cfg)) + flaws(now, refs, cfg)
         if a.plant:                                   # the drill carries only the planted finding
             found = [f for f in found if _key(f) not in bkeys]
+        else:
+            found += doctor_flaws(now, refs)
         rejected: list[dict] = []
         if a.reviewer and a.reviewer.is_file():
             if not a.bundle:

@@ -93,6 +93,23 @@ def _wn3_why(gaps: list[str]) -> str:
     return "it has not been tested for this kind of question"
 
 
+def _left_out(basis: str, votes: dict | None) -> str | None:
+    """Which of the three ensembles isn't in the average, in one sentence (JC-AT-8): the reader is told by code, every time."""
+    if not basis.startswith(("snow_members", "precip_members", "gust_families")) or (not votes and basis.startswith("gust")):
+        return None
+    votes = votes or {"noaa": None}          # no blend at all: the American ensemble stood alone
+    names = {"noaa": "American", "ecmwf": "European", "canada": "Canadian"}
+    gone = [k for k in names if k not in votes]
+    if not gone:
+        return None
+    if gone == ["canada"] and basis.startswith("gust_families"):
+        return "The Canadian ensemble is missing from this number, because its free files carry no gusts."
+    who = " and ".join(names[k] for k in gone)
+    many = len(gone) > 1
+    return (f"The {who} ensemble{'s are' if many else ' is'} missing from this number, because no usable numbers came from "
+            f"{'them' if many else 'it'} for this window.")
+
+
 def _basis_lines(eid: str, b: dict) -> list[str]:
     basis = b.get("basis") or ""
     out = []
@@ -107,18 +124,24 @@ def _basis_lines(eid: str, b: dict) -> list[str]:
         others = [f"the {names.get(k, k)} ensemble's {ref(f'base-{eid}.snow_blend.votes.{k}', 'pct')}"
                   for k in bl["votes"] if k != "noaa"]
         out.append(f"That share is averaged, one equal vote each, with {' and '.join(others)} at this spot; the "
-                   f"American ensemble alone gave {ref(f'base-{eid}.snow_blend.p_gefs', 'pct')}. Averaging the three "
+                   f"American ensemble alone gave {ref(f'base-{eid}.snow_blend.p_gefs', 'pct')}. Averaging them "
                    "is new and has not been tested against past storms.")
     short = [n for k, n in (("nbm", "the National Blend's"), ("wpc", "WPC's")) if f"+{k}" in basis]
     if short and (basis.startswith("snow_members") or basis.startswith("precip_members")
                   or basis.startswith("gust_families")):
         out.append(f"Close in, {' and '.join(short)} odds reach this window, so they count for half the number and "
                    "the ensembles for the other half.")
+    if (b.get("snow_beside") or {}).get("google"):
+        out.append(f"Google's WeatherNext 2 gives this {ref(f'base-{eid}.snow_beside.google.p', 'pct')}; it is here to compare "
+                   "and isn't counted.")
     if basis.startswith("gust_families") and bl.get("votes"):
         names = {"noaa": "American", "ecmwf": "European", "canada": "Canadian"}
         parts = [f"the {names.get(k, k)} {ref(f'base-{eid}.snow_blend.votes.{k}', 'pct')}" for k in bl["votes"]]
         out.insert(0, f"Baseline: the share of each ensemble's members with gusts this strong at their own model "
                       f"steps, one equal vote each ({', '.join(parts)}). This is new and has not been tested.")
+    left = _left_out(basis, bl.get("votes"))
+    if left:
+        out.append(left)
     if basis == "snow_members+history":
         out.append(f"This number joins two pieces: the members up to "
                    f"{_et_clock(b.get('snow_split_end_utc')) or 'the end of their reach'} at "

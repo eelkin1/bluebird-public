@@ -29,7 +29,7 @@ class Fault:
     title: str
     detail: str
     fix: str
-    runbook: str           # R1..R10 in ops/runbook.md
+    runbook: str           # R1..R11 in ops/runbook.md
     at_utc: str = ""
 
     def line(self) -> str:
@@ -227,8 +227,21 @@ def check_season_facts(root: Path, now: datetime, **_) -> list[Fault]:
                   "prints it); the builder sets each value in config/kville.yaml.", "R9")]
 
 
+def check_inventory(root: Path, refs, wcfg: dict, now: datetime, **_) -> list[Fault]:
+    """Level Q5: what should exist outside the repository, against the code and the last look at the account."""
+    from bb import inventory
+    inv = inventory.load(root)
+    if inv is None:
+        return []
+    said = {rc.get("run_step") for rc in wcfg["runs"].values()}       # check_run_steps speaks for these
+    return [Fault(f["severity"], f["title"], f["detail"], f["fix"], f["runbook"])
+            for f in inventory.check(inv, root, on_main=set(refs.files(MAIN)) | said) + inventory.from_records(inv, refs, MAIN, now)]
+
+
 CHECKS = (check_pause, check_config, check_run_steps, check_runs, check_pushes, check_smoke, check_wn3, check_integrity,
-          check_watchdog, check_season_facts)
+          check_watchdog, check_season_facts, check_inventory)
+
+OWN = (check_config, check_run_steps, check_integrity, check_inventory)
 
 FIXES = {
     "R1": "Open claude.ai/code/routines: is the routine on, and its last run there? A GitHub disconnect skips runs "
@@ -249,14 +262,16 @@ FIXES = {
     "R9": "A code or config change broke something. Find the last commit to the named path and revert it; "
           "a build thread fixes it properly.",
     "R10": "Bluebird is paused on purpose. Delete ops/PAUSE to resume.",
+    "R11": "The alert server is down or its password leaked: a build thread reads it with `python -m bb.minuteserver` and "
+           "takes Owner through anything he has to do.",
 }
 
 
-def run(now: datetime, refs, root: Path | None = None, days: int = 2) -> list[Fault]:
+def run(now: datetime, refs, root: Path | None = None, days: int = 2, checks=None) -> list[Fault]:
     root = root or config.ROOT
     wcfg = settings()
     out: list[Fault] = []
-    for chk in CHECKS:
+    for chk in checks or CHECKS:
         try:
             out += chk(root=root, refs=refs, wcfg=wcfg, now=now, days=days)
         except Exception as e:  # noqa: BLE001 - one broken check never hides the others

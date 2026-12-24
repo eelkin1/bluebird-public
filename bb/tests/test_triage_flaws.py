@@ -137,5 +137,6 @@ def test_plans_run_flaws():
     assert flaws(st(audit={"files": 1, "outside_list": ["mcp__Gmail__send_message"]})) == [("plans", "tool_outside_list")]
     assert flaws(st(audit={"files": 0, "outside_list": []})) == [("hooks", "hooks_not_live")]
     assert flaws(st(audit={"files": 1, "outside_list": [], "blocked": ["mcp__Gmail__send_message"]})) == [("plans", "tool_blocked")]
+    assert flaws(st(tool_check={"new": ["brand_new"], "missing": [], "note": None})) == [("plans", "connector_new")]
     assert flaws(st(tools_unlisted=["mcp__Gmail__new_writer"])) == [("plans", "tool_unlisted")]
     assert flaws(st(report={"read": {"calendar": "ok"}, "cancelled": ["ev-20261227-kbos"]})) == [("plans", "plan_cancelled")]

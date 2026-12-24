@@ -8,8 +8,17 @@
 - Rollback: `app/page-classic.html` is the same views in the frame that was live until the switch, built by the same command, so it stays
   current. To roll back, gate it (`--page app/page-classic.html`) and publish it to the live URL; cards and taps are the same.
   If one new screen fails on a card, that screen alone falls back to its old view by itself (`app/longsky/js/90-frame.js`).
+- Live sky (`#sky`, `#sky-<spot>`): `app/longsky/js/81-sky.js` (page) and `82-livesky3d.js` (drawing). It opens the stored card
+  `now/sky/<spot>`, then asks the alert server for a newer look through the connector named exactly "Bluebird sky" (tool
+  `look_at_sky`), every 5 minutes while open. No connector: the hourly look. The land under it from above is `scenes/box-<spot>`.
+- The Storm Table (`#storm`, `#storm-<spot>`): `app/longsky/js/84-storm.js` (page) and `83-storm3d.js` (drawing), from the card
+  `now/storm/<spot>` and its parts in `scenes`. The hourly run makes it last, after everything else (`bb/stormrun.py`; switch, time limits
+  and all settings in `config/stormtable.yaml`; records in `ops/runs/storm/`). The storm glides between the models' six-hour steps; every printed number is from a real step. The map comes from `data/world/`, for any place on Earth.
 - Land: the hourly run bakes the ground under each new place once (`bb/land.py`, `land.per_run` in `config/longsky.yaml`) into `scenes`
   as `land-<position>`; its record (`ops/runs/column/`, field `land`) says which are on the page. A missing one shows plain hills.
+- K-ville's island is Duke's West Campus (`app/longsky/js/26-campus.js`), from `app/longsky/campus/duke-west.json`: real footprints,
+  streets, fields and tree cover, built into the page. `campus/bake.py` made it by hand, once (its libraries are not the desk's); its spot,
+  size and turn are `campus` in `config/longsky.yaml`. If it can't draw, Durham's own hills show instead.
 - Live page: https://claude.ai/artifact/EXAMPLE6dc347516b06657 (private to Owner).
 - Capabilities: `db` with rules `cards` read view / write owner, `taps` read view / write owner, `scenes` read view /
   write owner (V1 The Column, from its first publish), `talk` read view / write owner, `requests` read view / write owner; `sample`,

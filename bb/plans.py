@@ -207,11 +207,13 @@ def minimise(raw: object, c: dict, now: datetime) -> tuple[dict | None, str | No
     if start > now + timedelta(days=int(c["lookahead_days"])) and raw["source"] != "chat":
         return None, "beyond_lookahead"
     frm, to = _place(raw.get("place"), c), _place(raw.get("to"), c) if raw.get("to") is not None else None
-    if frm is None:
-        return None, "bad_place"
+    if frm is None or (raw["type"] == "trip" and to is None and raw.get("to") is not None):
+        return None, "bad_place"         # a stay with a destination nobody can place is not a stay where it starts
     ends = [p for p in (frm, to) if p is not None and in_us(p["lat"], p["lon"], c)]
     if not ends:
         return None, "outside_us"
+    if raw["type"] == "trip" and to is not None and to not in ends:
+        return None, "outside_us"        # a stay is where it goes, not where it leaves from
     if to is not None and len(ends) == 2:
         frm, to = ends
     else:
@@ -299,6 +301,20 @@ def _same(a: dict, b: dict, c: dict) -> bool:
     return _alike(a, b, c) or ("was" in a and _alike({**a, **a["was"]}, b, c))
 
 
+def _apart(a: dict, b: dict) -> float:
+    """Seconds between two starts"""
+    starts = [a["start"]] + ([a["was"]["start"]] if a.get("was", {}).get("start") else [])
+    return min(abs((_parse_utc(x) - _parse_utc(b["start"])).total_seconds()) for x in starts)
+
+
+def _refused(a: dict, b: dict, c: dict) -> bool:
+    """"""
+    if _same(a, b, c):
+        return True
+    return not {a["type"], b["type"]} & {"flight", "train"} and distance_m(a["place"], b["place"]) <= float(c["dedupe"]["place_within_m"]) \
+        and _apart(a, b) <= 3600
+
+
 def _alike(a: dict, b: dict, c: dict) -> bool:
     if _kind(a) != _kind(b):
         return False
@@ -365,8 +381,90 @@ def _fingerprint(p: dict) -> str:
     return json.dumps(keep, sort_keys=True)
 
 
-def ingest(staging: object, run_id: str, now: datetime, root: Path | None = None, c: dict | None = None) -> dict:
-    """Apply one Registrar staging file. Returns the run report (also written to runs_dir)."""
+def _reports(root: Path, c: dict) -> list[dict]:
+    """The run reports, newest first (a run id starts with its UTC time)."""
+    d = root / c["runs_dir"]
+    out = []
+    for f in sorted(d.glob("*.json"), reverse=True) if d.exists() else []:
+        try:
+            r = json.loads(f.read_text())
+        except (OSError, json.JSONDecodeError):
+            continue
+        if isinstance(r, dict):
+            out.append(r)
+    return out
+
+
+def mail_plan(now: datetime, root: Path | None = None, c: dict | None = None) -> dict:
+    """The mail searches this run must read to their last page: {id: {query, key}}. Each starts where the same search was
+    last read to its end, less an overlap; a search never finished starts `first_days` back."""
+    c = c or cfg()
+    m = c["mail"]
+    reports = _reports(root or config.ROOT, c)
+    out = {}
+    first = now - timedelta(days=int(m["first_days"]))
+    for sid, q in m["searches"].items():
+        key = hashlib.sha256(q.encode()).hexdigest()[:12]      # a changed search has not been read before
+        last = next((r["mail_done"][sid]["at"] for r in reports
+                     if isinstance(r.get("mail_done"), dict) and (r["mail_done"].get(sid) or {}).get("key") == key), None)
+        since = max(first, _parse_utc(last) - timedelta(days=int(m["overlap_days"]))) if last else first
+        out[sid] = {"query": f"{q} after:{since:%Y/%m/%d}", "key": key}
+    return out
+
+
+def _held(root: Path, c: dict, now: datetime) -> list[dict]:
+    """"""
+    prev = next((r["held"] for r in _reports(root, c) if isinstance(r.get("held"), list)), [])
+    return [h for h in prev if isinstance(h, dict) and _parse_utc(h["end"]) > now]
+
+
+def _away(root: Path, c: dict, now: datetime) -> list[dict]:
+    """Stays outside the US an earlier run found and that aren't over"""
+    prev = next((r["away"] for r in _reports(root, c) if isinstance(r.get("away"), list)), [])
+    return [{"start": a["start"], "end": a["end"]} for a in prev if isinstance(a, dict) and _parse_utc(a["end"]) > now]
+
+
+def _away_lines(report: dict, now: datetime, c: dict) -> list[str]:
+    tz, soon = ZoneInfo(c["cards"]["display_tz"]), now + timedelta(days=int(c["lookahead_days"]))
+    out = []
+    for a in report.get("away") or []:
+        s, e = _parse_utc(a["start"]), _parse_utc(a["end"])
+        if s <= soon and e > now:
+            s, e = s.astimezone(tz), e.astimezone(tz)
+            out.append(f"Outside the US {s:%a} {s.day} {s:%b} to {e:%a} {e.day} {e:%b}, from your calendar or email: Bluebird has no "
+                       "forecast for that, and what it shows for home goes on as usual.")
+    return out
+
+
+CODE_COULD_NOT_USE = ("not_an_object", "bad_type", "bad_source", "bad_window", "bad_place", "implausible_flight_time")
+
+
+def unusable(staging: dict, now: datetime, c: dict | None = None) -> list[dict]:
+    """Proposed plans whose fields code can't use: [{plan: its place in the list from 1, why}]. The Registrar gets one go
+    at putting them right before they are dropped."""
+    c = c or cfg()
+    out = []
+    for i, raw in enumerate(staging.get("plans") if isinstance(staging.get("plans"), list) else [], 1):
+        why = minimise(raw, c, now)[1]
+        if why in CODE_COULD_NOT_USE:
+            out.append({"plan": i, "why": why})
+    return out
+
+
+def _left_out(raw: object, c: dict) -> dict[str, int]:
+    """What the Registrar looked into and left out, counted by reason (never any text)."""
+    out: dict[str, int] = {}
+    for x in raw if isinstance(raw, list) else []:
+        why = x.get("why") if isinstance(x, dict) else None
+        if why in c["left_out_reasons"]:
+            out[why] = out.get(why, 0) + 1
+    return out
+
+
+def ingest(staging: object, run_id: str, now: datetime, root: Path | None = None, c: dict | None = None,
+           mail_done: dict | None = None) -> dict:
+    """Apply one Registrar staging file. Returns the run report (also written to runs_dir). `mail_done`: the mail searches
+    this run read to their last page, {id: key} (bb.context checks them)."""
     c = c or cfg()
     root = root or config.ROOT
     report: dict = {"run_id": run_id, "now_utc": _utc(now), "status": "ok", "read": {}, "proposed": 0,
@@ -380,16 +478,39 @@ def ingest(staging: object, run_id: str, now: datetime, root: Path | None = None
     read = staging.get("read") if isinstance(staging.get("read"), dict) else {}
     for src in ("calendar", "gmail", "sheet"):
         v = read.get(src)
-        report["read"].setdefault(src, v if v in ("ok", "failed", "skipped") else "failed")
-    if report["status"] == "ok" and any(report["read"][s] == "failed" for s in ("calendar", "gmail")):
+        report["read"].setdefault(src, v if v in ("ok", "partial", "failed", "skipped") else "failed")
+    if report["status"] == "ok" and any(report["read"][s] in ("failed", "partial") for s in ("calendar", "gmail")):
         report["status"] = "partial"
 
     reg = read_registry(root, c)
     proposals = staging.get("plans") if isinstance(staging.get("plans"), list) else []
     report["proposed"] = len(proposals)
     cand: list[dict] = []
+    held: list[dict] = []
+    soon = now + timedelta(days=int(c["lookahead_days"]))
+
+    def hold(rec: dict) -> None:
+        if rec["source"] == "gmail" and not any(_same(h, rec, c) for h in held):
+            held.append(rec)
+    for h in _held(root, c, now):
+        if _parse_utc(h["start"]) > soon:
+            hold(h)
+        else:
+            cand.append(dict(h, sources=[h["source"]]))
+    away = _away(root, c, now)
     for raw in proposals:
         rec, why = minimise(raw, c, now)
+        if why == "beyond_lookahead" and raw.get("source") == "gmail" and report["read"]["gmail"] != "failed":
+            far = minimise(raw, dict(c, lookahead_days=c["hold_max_days"]), now)[0]
+            if far is not None:
+                hold(far)
+                continue
+            why = minimise(raw, dict(c, lookahead_days=c["hold_max_days"]), now)[1]
+        if why == "outside_us" and raw.get("type") == "trip":
+            a = {k: _utc(datetime.strptime(str(raw[f"{k}_local"]), LOCAL).replace(tzinfo=ZoneInfo(str(raw.get(f"{k}_tz") or raw["tz"])))
+                         .astimezone(timezone.utc)) for k in ("start", "end")}
+            if a not in away:
+                away.append(a)
         if rec is None:
             report["dropped"].append({"reason": why, "type": raw.get("type") if isinstance(raw, dict) and raw.get("type") in c["types"] else None,
                                       "source": raw.get("source") if isinstance(raw, dict) and raw.get("source") in c["sources"] else None})
@@ -397,7 +518,8 @@ def ingest(staging: object, run_id: str, now: datetime, root: Path | None = None
         if report["read"].get(rec["source"]) == "failed":
             report["dropped"].append({"reason": "source_read_failed", "type": rec["type"], "source": rec["source"]})
             continue
-        dup = next((x for x in cand if _same(x, rec, c)), None)
+        # Two entries from one source more than an hour apart are two plans (a dinner, then a late game), not one seen twice.
+        dup = next((x for x in cand if _same(x, rec, c) and (rec["source"] not in x["sources"] or _apart(x, rec) <= 3600)), None)
         if dup is not None:
             cand[cand.index(dup)] = _merge(dup, rec)
         else:
@@ -412,10 +534,12 @@ def ingest(staging: object, run_id: str, now: datetime, root: Path | None = None
     seen_ids: set[str] = set()
     changed: list[dict] = []
     for rec in sorted(cand, key=lambda r: r["start"]):
-        if any(_same(r, rec, c) for r in refused) and not any(_same(p, rec, c) for p in live.values()):
+        no = [_apart(r, rec) for r in refused if _refused(r, rec, c)]
+        yes = [_apart(p, rec) for p in live.values() if _same(p, rec, c)]
+        if no and (not yes or min(no) < min(yes)):      # the nearer one is the plan it is: a refused game isn't the dinner before it
             report["dropped"].append({"reason": "he_said_no", "type": rec["type"], "source": rec["source"]})
             continue
-        match = next((p for p in live.values() if p["id"] not in seen_ids and _same(p, rec, c)), None)
+        match = min((p for p in live.values() if p["id"] not in seen_ids and _same(p, rec, c)), key=lambda p: _apart(p, rec), default=None)
         if match is None:
             match = next((p for p in gone.values() if p["id"] not in seen_ids and _same(p, rec, c)), None)
             if match is not None:
@@ -427,6 +551,7 @@ def ingest(staging: object, run_id: str, now: datetime, root: Path | None = None
         else:
             if new_today >= int(c["max_new_per_day"]):
                 report["rate_limited"] += 1
+                hold({k: v for k, v in rec.items() if k != "sources"})
                 continue
             pid = _new_id(rec, set(reg) | seen_ids)
             p = dict(rec, id=pid, status="proposed", ask=True, first_seen_utc=_utc(now), first_seen_day=local_day)
@@ -474,6 +599,10 @@ def ingest(staging: object, run_id: str, now: datetime, root: Path | None = None
             p["updated_utc"], p["run_id"] = _utc(now), run_id
             out_lines.append(p)
     report["kept"] = sorted(seen_ids)
+    report["held"] = held
+    report["away"] = sorted(away, key=lambda a: a["start"])
+    report["left_out"] = _left_out(staging.get("left_out"), c)
+    report["mail_done"] = {sid: {"key": key, "at": _utc(now)} for sid, key in (mail_done or {}).items()}
 
     if out_lines:
         path = root / c["registry_file"]
@@ -972,23 +1101,36 @@ def now_cards(report: dict, slot: str, now: datetime, root: Path | None = None, 
     lines += [f"Plan removed (gone from your calendar): {describe(reg[i], tz)}" for i in report.get("cancelled", [])
               if i in reg and not reg[i].get("ask")]
     lines += flight_mismatch_lines(now, root, c)
+    lines += _away_lines(report, now, c)
     if report.get("status") == "ok":
         title = f"Your next {len(plans)} plans" if len(plans) > 1 else ("Your next plan" if plans else "No plans in the next 60 days")
     else:
-        failed = [s for s in ("calendar", "gmail") if report.get("read", {}).get(s) == "failed"]
+        read, name = report.get("read", {}), {"calendar": "calendar", "gmail": "email"}
+        failed = [name[s] for s in name if read.get(s) == "failed"]
+        part = [name[s] for s in name if read.get(s) == "partial"]
         lg = last_good(root, c)
-        title = "Plans not refreshed"
-        lines.insert(0, f"This morning's read of {' and '.join(failed) or 'your calendar'} failed. "
-                        + (f"Last good refresh: {describe_time(lg, tz)}." if lg else "No good refresh yet.")
-                        + " The plans below may be out of date.")
+        good = f"Last full check: {describe_time(lg, tz)}." if lg else "No full check yet."
+        title = "Plans not refreshed"       # the app's status names this title (20-data.js notices)
+        if failed or not part:
+            said = (f"Your {' and '.join(failed) or 'calendar'} couldn't be read this morning."
+                    + (f" Only part of your {part[0]} was read." if part else ""))
+        else:
+            said = f"Only part of your {' and '.join(part)} was read this morning."
+        lines.insert(0, f"{said} A new plan could be missing here. {good}")
+    lost = sum(1 for d in report.get("dropped") or [] if d.get("reason") in CODE_COULD_NOT_USE)
+    vague = sum((report.get("left_out") or {}).get(k, 0) for k in ("no_date", "no_place"))
+    if lost + vague:
+        n = lost + vague
+        lines.append(f"{n} possible plan{'s' if n > 1 else ''} had no clear date or place, so "
+                     f"{'they are' if n > 1 else 'it is'} not listed. Tell Bluebird about anything missing.")
     if report.get("rate_limited"):
         lines.append(f"{report['rate_limited']} more new plans wait for tomorrow (at most {c['max_new_per_day']} a day).")
     out = [_card("now/plans/next", title, "\n".join(lines) or "Nothing on your calendar to watch.", slot, now, c, version),
            asks_card(slot, now, root, c, version)]
     doms = report.get("suspect_domains") or []
-    blocked = report.get("blocked_before") or []
-    blocked_line = (f"An earlier plans run tried {', '.join(blocked)}, which the read-only lock blocked. Nothing was "
-                    "sent or changed; the daily check flagged it." if blocked else "")
+    blocked = [t for t in report.get("blocked_before") or [] if t not in ("Read", "PushNotification")]
+    blocked_line = (f"It tried to use {', '.join(blocked)}, which it isn't allowed to, and was stopped. Nothing was sent or "
+                    "changed. An email or an invite may have tried to give it instructions." if blocked else "")
     if doms:
         srcs = sorted({"calendar invite" if s == "calendar" else "email" if s == "gmail" else "shift sheet"
                        for s in _suspect_sources(report, root, c)})
@@ -999,8 +1141,25 @@ def now_cards(report: dict, slot: str, now: datetime, root: Path | None = None, 
                                                "nothing it asked.", blocked_line) if x),
                          slot, now, c, version))
     elif blocked:
-        out.append(_card("now/plans/suspect", "A plans run tried a blocked tool", blocked_line, slot, now, c, version))
+        out.append(_card("now/plans/suspect", "The plans check was stopped from using a tool", blocked_line, slot, now, c, version))
+    elif not _warned_lately(root, c, now):
+        out.append(_quiet_suspect(slot, now, c, version))
     return out
+
+
+WARNING_DAYS = 3         # how long the app shows now/plans/suspect after it was issued (20-data.js notices)
+
+
+def _warned_lately(root: Path, c: dict, now: datetime) -> bool:
+    """A possible injection logged in the last days: its warning stays up although later mornings are clean."""
+    since = _utc(now - timedelta(days=WARNING_DAYS))
+    return any(r.get("suspect") and str(r.get("now_utc", "")) >= since for r in _reports(root, c))
+
+
+def _quiet_suspect(slot: str, now: datetime, c: dict, version: str | None) -> dict:
+    """Takes an old warning off the app. The Registrar can only replace a card, never delete one, and the app shows this one
+    for WARNING_DAYS from its issue time, so the all-clear is dated before that."""
+    return _card("now/plans/suspect", "Nothing suspicious in your calendar or email", "", slot, now - timedelta(days=WARNING_DAYS + 1), c, version)
 
 
 def _suspect_sources(report: dict, root: Path, c: dict) -> list[str]:

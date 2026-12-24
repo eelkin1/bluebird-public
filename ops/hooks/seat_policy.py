@@ -744,6 +744,18 @@ def check_context_bash(command: str, rules: list) -> None:
             raise Deny("command not on the context role's list (ops/policy/context_tools.json)")
 
 
+def own_tool_result(path: Path, data: dict) -> bool:
+    """A connector result too big for the chat is saved by Claude Code beside this session's transcript, in
+    `<session id>/tool-results/`."""
+    sid, transcript = data.get("session_id"), data.get("transcript_path")
+    if not isinstance(sid, str) or not re.fullmatch(r"[A-Za-z0-9-]{8,80}", sid) or not isinstance(transcript, str):
+        return False
+    t = Path(transcript)
+    if not t.is_absolute() or t.name != f"{sid}.jsonl":
+        return False
+    return path.parent == Path(os.path.realpath(t.parent / sid / "tool-results")) and path.suffix in (".txt", ".json")
+
+
 def check_context(data: dict) -> None:
     tool = data.get("tool_name")
     tool_input = data.get("tool_input")
@@ -762,7 +774,9 @@ def check_context(data: dict) -> None:
         try:
             repo_path(raw, cwd).relative_to(root)
         except ValueError:
-            raise Deny("the context role reads only inside the repository")
+            if own_tool_result(repo_path(raw, cwd), data):
+                return
+            raise Deny("the context role reads only inside the repository and its own saved tool results")
         check_raw_history_read(tool, tool_input, cwd)
     elif tool == "Write":
         raw = tool_input.get("file_path")
@@ -922,6 +936,51 @@ def file_writes(tool_input: dict, collections: list) -> list[tuple[str, str, str
     return out
 
 
+def code_folder(target: Path, folders: list) -> bool:
+    root = Path(os.path.realpath(ROOT))
+    return any(target.is_relative_to(root / str(f)) for f in folders)
+
+
+def check_code_file(raw: str, collection: str, db: dict, cwd: object) -> None:
+    """A document goes to the app only from the folders code puts that collection's files in (app_db.files_from); the run
+    may not write into them itself (check_main, app_db.code_only)."""
+    target = repo_path(raw, cwd)
+    folders = (db.get("files_from") or {}).get(collection) or []
+    if not code_folder(target, folders) or target.suffix != ".json":
+        raise Deny(f"a run may send {collection} only from .json files code wrote under {folders} ({raw})")
+
+
+def check_old_app_tool(tool_input: dict, cwd: object) -> None:
+    """ArtifactData, should the platform bring it back: the limits check_app_db gives the tools that replaced it."""
+    rule = load_json_policy("app.json")
+    db = rule.get("app_db") or {}
+    if tool_input.get("url") not in (rule.get("app_urls") or []):
+        raise Deny("ArtifactData is allowed only for the app's URL (ops/policy/app.json)")
+    action, collection = tool_input.get("action"), tool_input.get("collection")
+    if action == "list":
+        only_keys("ArtifactData list", tool_input, {"action", "url", "collection", "out_dir", "limit", "cursor"})
+        if collection not in (db.get("read") or []):
+            raise Deny(f"a run may list only {db.get('read')}")
+        out_dir = tool_input.get("out_dir")
+        if out_dir is not None and (not isinstance(out_dir, str) or is_protected(repo_path(out_dir, cwd))
+                                    or code_folder(repo_path(out_dir, cwd), db.get("code_only") or [])):
+            raise Deny(f"ArtifactData may not save into protected paths ({out_dir})")
+        return
+    only_keys(f"ArtifactData {action}", tool_input, {"action", "url", "collection", "doc_id", "if_version"}
+              | ({"file_path"} if action == "set" else set()))
+    path = f"{collection}/{tool_input.get('doc_id')}"
+    doc_path({"path": path}, db.get("write") or [])
+    if action == "set":
+        if not isinstance(tool_input.get("file_path"), str):
+            raise Deny("a run writes whole documents from files: set, with a file_path")
+        check_code_file(tool_input["file_path"], collection, db, cwd)
+    elif action == "delete":
+        if not path.startswith(tuple(db.get("delete") or [])):
+            raise Deny(f"a run may delete only {db.get('delete')} documents, not {path}")
+    else:
+        raise Deny(f"a run may not {action} with ArtifactData: list, set or delete only")
+
+
 def check_app_db(tool: str, tool_input: dict, cwd: object) -> None:
     rule = load_json_policy("app.json")
     db = rule.get("app_db") or {}
@@ -931,11 +990,8 @@ def check_app_db(tool: str, tool_input: dict, cwd: object) -> None:
         return
     writable = db.get("write") or []
     if tool == ARTIFACTS + "db_write_files":
-        base = Path(os.path.realpath(ROOT)) / str(db["files_under"])
-        for _, _, raw in file_writes(tool_input, writable):
-            target = repo_path(raw, cwd)
-            if not target.is_relative_to(base) or target.suffix != ".json":
-                raise Deny(f"a run may send the app only .json files under {db['files_under']}/ ({raw})")
+        for collection, _, raw in file_writes(tool_input, writable):
+            check_code_file(raw, collection, db, cwd)
         return
     only_keys("db_write", tool_input, {"slug", "ops", "idempotencyKey"})
     ops = tool_input.get("ops")
@@ -1012,6 +1068,9 @@ def check_main(data: dict, policy: dict) -> None:
         raw = tool_input.get("file_path") or tool_input.get("notebook_path")
         if not isinstance(raw, str) or is_protected(repo_path(raw, cwd)):
             raise Deny(f"runs may not write protected paths ({raw})")
+        code_only = (load_json_policy("app.json").get("app_db") or {}).get("code_only") or []
+        if code_folder(repo_path(raw, cwd), code_only):
+            raise Deny(f"only code writes the files that go to the app ({raw})")
     elif tool == "Bash":
         command = tool_input.get("command")
         if not isinstance(command, str):
@@ -1023,12 +1082,7 @@ def check_main(data: dict, policy: dict) -> None:
     elif tool == "PushNotification":
         check_push(tool_input)
     elif tool == "ArtifactData":
-        app = load_json_policy("app.json").get("app_urls") or []
-        if tool_input.get("url") not in app:
-            raise Deny("ArtifactData is allowed only for the app's URL (ops/policy/app.json)")
-        out_dir = tool_input.get("out_dir")
-        if out_dir is not None and (not isinstance(out_dir, str) or is_protected(repo_path(out_dir, cwd))):
-            raise Deny(f"ArtifactData may not save into protected paths ({out_dir})")
+        check_old_app_tool(tool_input, cwd)
     elif tool in (ARTIFACTS + "db_list", ARTIFACTS + "db_write_files", ARTIFACTS + "db_write"):
         check_app_db(tool, tool_input, cwd)
     elif tool in (ARTIFACTS + "list_files", ARTIFACTS + "read_file", ARTIFACTS + "publish_files"):
@@ -1073,6 +1127,18 @@ def log_denial(data: object, reason: str) -> None:
         pass
 
 
+def log_checked(data: object) -> None:
+    """"""
+    try:
+        if str(data.get("tool_name")).startswith(ARTIFACTS) and role() == "run":
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+            import audit_log
+
+            audit_log.append(data, "checked")
+    except Exception:
+        pass
+
+
 def main() -> int:
     try:
         data = json.loads(sys.stdin.read())
@@ -1080,6 +1146,7 @@ def main() -> int:
         data = None
     reason = decide(data)
     if reason is None:
+        log_checked(data)
         return 0
     log_denial(data, reason)
     print(f"Bluebird seat policy: {reason}", file=sys.stderr)

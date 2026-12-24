@@ -17,7 +17,7 @@ import json
 import urllib.parse
 from datetime import datetime, timedelta, timezone
 
-from bb import grib
+from bb import omline
 
 URL = "https://ensemble-api.open-meteo.com/v1/ensemble"
 ANY_SNOW_CM = 0.1
@@ -66,14 +66,15 @@ def pooled(members: dict, line_m: float) -> dict | None:
             "at_or_above": sum(1 for x in dots if x >= line_m - 1e-9), "families": fams}
 
 
-def by_model(members: dict, line_m: float) -> list[dict]:
+def by_model(members: dict, line_m: float, beside: dict | None = None) -> list[dict]:
     """Step 4 V4: the same stay, one row an ensemble: ten real member totals at even ranks and the share of all its
-    members at or above the line."""
+    members at or above the line. `beside`: ensembles shown after them and counted in no number (`beside` on their row)."""
     out = []
-    for c in [c for c in ORDER if members.get(c)]:
-        s = sorted(float(v) for v in members[c])
+    for c, vs in [(c, members[c]) for c in ORDER if members.get(c)] + [(c, v) for c, v in sorted((beside or {}).items()) if v]:
+        s = sorted(float(v) for v in vs)
         out.append({"centre": c, "dots_m": [round(s[min(len(s) - 1, int((j + 0.5) / 10 * len(s)))], 4) for j in range(10)],
-                    "share": round(sum(v >= line_m - 1e-9 for v in s) / len(s), 3)})
+                    "share": round(sum(v >= line_m - 1e-9 for v in s) / len(s), 3)}
+                   | ({"beside": True} if c not in members else {}))
     return out
 
 
@@ -225,7 +226,7 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     start, end = _t(a.start), _t(a.end)
     days = max(2, min(15, (end - datetime.now(timezone.utc)).days + 2))
-    d = json.loads(grib.http_get(url(a.lat, a.lon, days)).decode())
+    d = json.loads(omline.get(url(a.lat, a.lon, days)).decode())
     card = build(d, start, end, a.plan)
     with open(a.out, "w") as f:
         json.dump(card, f)

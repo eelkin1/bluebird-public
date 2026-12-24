@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from bb import dataspikes, grib, nbm
+from bb import grib, nbm
 
 FIX = Path(__file__).parent / "fixtures" / "nbm"
 IDX = (FIX / "blend.t12z.qmd.f001.co.grib2.idx").read_text()
@@ -177,26 +177,6 @@ def test_latest_cycle_walks_back_to_published():
     with pytest.raises(LookupError):
         nbm.latest_cycle(datetime(2026, 11, 29, 16, tzinfo=timezone.utc),
                          getter=lambda u, r: (_ for _ in ()).throw(OSError()), max_back_h=2)
-
-
-def test_probe_s5_nbm_verdict(monkeypatch):
-    def fake_pull(cycle, place, fhours, pcts, workers, getter):
-        rows = [{"fhour": f, "percentile": p, "value_k": 270.0 + p / 10, "distance_km": 1.2}
-                for f in fhours for p in pcts]
-        return nbm.PullResult(cycle.label(), place, fhours, pcts, rows, len(rows), 1, 0.1, 1, 1, 12.0)
-
-    monkeypatch.setattr(nbm, "pull_percentiles", fake_pull)
-    c = nbm.Cycle(datetime(2026, 11, 29, 6, tzinfo=timezone.utc))
-    r = dataspikes.probe_s5_nbm(c)
-    assert r["passed"] and r["monotonic"] and r["plausible"] and r["fhours"] == list(range(17, 32))
-
-    def slow_pull(*a, **k):
-        res = fake_pull(*a, **k)
-        res.seconds_total = 75.0
-        return res
-
-    monkeypatch.setattr(nbm, "pull_percentiles", slow_pull)
-    assert not dataspikes.probe_s5_nbm(c)["passed"]
 
 
 # ----- alternative row scanning (NBM core files; level 2.3 segment 3) --------------------

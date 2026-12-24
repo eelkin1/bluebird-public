@@ -132,15 +132,3 @@ def test_bufkit_rejects_garbage():
         bufkit.parse("<html>not found</html>")
     with pytest.raises(ValueError):
         bufkit.parse(BUF.replace("STN YYMMDD/HHMM", "XXX"))
-
-
-def test_probe_s5b_records_failures_without_crashing():
-    from bb import dataspikes
-
-    def getter(url, rng):
-        raise OSError("refused")
-
-    r = dataspikes.probe_s5b(datetime(2026, 11, 28, tzinfo=timezone.utc), getter=getter)
-    assert not r["passed"]
-    assert {c["check"] for c in r["checks"]} >= {"rtma", "urma", "bufkit-hrrr", "steps-rrfs-00z"}
-    assert all("refused" in c["error"] for c in r["checks"])

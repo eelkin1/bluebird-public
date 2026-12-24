@@ -1,5 +1,6 @@
 """Code makes every number: values are stored in SI (m/s, metres, mm, °C); the page renders °F, mph and inches.
-Both sources are free and need no key. Card `now/weather/here`, written hourly by the sweep.
+When Open-Meteo
+doesn't answer, the next hours come from the Weather Service (US only). All are free and need no key. Card `now/weather/here`, written hourly by the sweep.
 
     python -m bb.nowwx [--at UTC]          (fetches; prints the card payload)
 """
@@ -9,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import re
 import sys
 import time
 import urllib.request
@@ -120,6 +122,59 @@ def model(here: dict, get: Getter) -> dict | None:
             "hours": hours}
 
 
+NWS_URL = "https://api.weather.gov/points/{lat:.4f},{lon:.4f}"
+# the hourly forecast's words -> the weather codes the page reads, first match wins
+NWS_CODES = (("thunder", 95), ("freezing", 66), ("ice", 66), ("sleet", 66), ("light snow", 71), ("flurr", 71), ("snow", 73),
+             ("drizzle", 51), ("light rain", 61), ("rain", 63), ("shower", 80), ("fog", 45), ("mostly cloudy", 3),
+             ("partly", 2), ("mostly", 1), ("cloudy", 3), ("sunny", 0), ("clear", 0))
+
+
+def gusts_by_hour(grid: dict) -> dict[datetime, float]:
+    """The gridpoint `windGust` series -> {hour, UTC: m/s}. A value holds for each hour it was issued for, nothing between."""
+    g = (grid.get("properties") or {}).get("windGust") or {}
+    kmh = str(g.get("uom") or "wmoUnit:km_h-1").endswith("km_h-1")
+    out = {}
+    for v in g.get("values") or []:
+        t, _, dur = v["validTime"].partition("/")
+        m = re.fullmatch(r"P(?:(\d+)D)?(?:T(?:(\d+)H)?)?", dur)
+        if v.get("value") is None or not m:
+            continue
+        for h in range(24 * int(m[1] or 0) + int(m[2] or 0)):
+            out[datetime.fromisoformat(t).astimezone(timezone.utc) + timedelta(hours=h)] = round(float(v["value"]) / (3.6 if kmh else 1.0), 1)
+    return out
+
+
+def nws(here: dict, get: Getter, now: datetime) -> dict | None:
+    """"""
+    if here.get("lat") is None:
+        return None
+    at = get(NWS_URL.format(lat=here["lat"], lon=here["lon"]))["properties"]
+    d = get(at["forecastHourly"])["properties"]
+    try:
+        gusts = gusts_by_hour(get(at["forecastGridData"]))      # the hourly forecast leaves gusts out; its grid has them
+    except Exception as e:  # noqa: BLE001 - the hours stand without their gusts
+        print(f"bb.nowwx: no gusts from the Weather Service: {type(e).__name__}", file=sys.stderr)
+        gusts = {}
+    hours = []
+    for p in d["periods"]:
+        t = datetime.fromisoformat(p["startTime"]).astimezone(timezone.utc)
+        if t + timedelta(hours=1) <= now or len(hours) >= int(settings()["hours"]):
+            continue
+        temp, words = float(p["temperature"]), str(p.get("shortForecast") or "").lower()
+        hours.append({"t_utc": t.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                      "temp_c": round((temp - 32) / 1.8, 1) if p["temperatureUnit"] == "F" else temp, "precip_mm": None,
+                      "precip_prob": (p.get("probabilityOfPrecipitation") or {}).get("value"), "snow_cm": None,
+                      "gust_ms": gusts.get(t), "code": next((c for w, c in NWS_CODES if w in words), None),
+                      "wind_ms": round(float(p["windSpeed"].split()[-2]) * 0.44704, 1),
+                      "rh_pct": (p.get("relativeHumidity") or {}).get("value")})
+    if not hours:
+        return None
+    h = hours[0]
+    return {"source": "National Weather Service", "elevation_m": (d.get("elevation") or {}).get("value"),
+            "current": {"t_utc": h["t_utc"], "temp_c": h["temp_c"], "feels_c": None, "rh_pct": h["rh_pct"], "precip_mm": None,
+                        "code": h["code"], "cloud_pct": None, "wind_ms": h["wind_ms"], "gust_ms": h["gust_ms"]}, "hours": hours}
+
+
 def payload(now: datetime, root: Path | None = None, get: Getter | None = None) -> dict | None:
     """The card payload, or None when neither source answered."""
     from bb import whereabouts
@@ -133,6 +188,11 @@ def payload(now: datetime, root: Path | None = None, get: Getter | None = None) 
         except Exception as e:  # noqa: BLE001 - one source failing never hides the other
             out[key] = None
             issues.append(f"{key}: {type(e).__name__}")
+    if out["model"] is None:
+        try:
+            out["model"] = nws(here, get, now)
+        except Exception as e:  # noqa: BLE001 - outside the US it has no answer
+            issues.append(f"nws: {type(e).__name__}")
     if out["obs"] is None and out["model"] is None:
         return None
     out["issues"] = issues
@@ -147,7 +207,7 @@ def card(now: datetime, root: Path | None = None, get: Getter | None = None, ver
     return cards.validate_card({
         "card_id": "now/weather/here", "version": cards.CONTRACT_VERSION, "issued_utc": cards.utc_text(now),
         "stale_after_utc": cards.utc_text(now + timedelta(hours=2)), "desk_version": version or cards.desk_version(),
-        "writer": writer, "model_runs": [{"model": "open-meteo", "cycle_utc": p["model"]["current"]["t_utc"]}]
+        "writer": writer, "model_runs": [{"model": "open-meteo" if p["model"]["source"] == "Open-Meteo" else "nws-hourly", "cycle_utc": p["model"]["current"]["t_utc"]}]
         if p.get("model") else [], "payload": p})
 
 

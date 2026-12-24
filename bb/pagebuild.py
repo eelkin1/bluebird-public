@@ -55,7 +55,8 @@ def _longsky_facts() -> str:
     facts = yaml.safe_load((ROOT / "config" / "longsky.yaml").read_text())
     kv = yaml.safe_load((ROOT / "config" / "places.yaml").read_text())["places"]["kville"]
     facts["kville"] = {"lat": kv["lat"], "lon": kv["lon"]}      # where its island stands
-    return "const LS_FACTS = " + json.dumps(facts) + ";\nconst LS_BIRDS = " + json.dumps(birds) + ";\n"
+    campus = (LONGSKY / "campus" / "duke-west.json").read_text().strip()      # K-ville's island (app/longsky/campus/bake.py)
+    return "const LS_CAMPUS = " + campus + ";\nconst LS_FACTS = " + json.dumps(facts) + ";\nconst LS_BIRDS = " + json.dumps(birds) + ";\n"
 
 
 def _facts() -> str:

@@ -282,6 +282,7 @@ class Sources:
     scorecard: bool = True          # the replay places' daily scorecard rows (blend_votes); the morning screen only
     gusts: Callable[[float, float], dict[str, float]] = lambda lat, lon: {}    # NWS forecast: {local date: top gust, m/s}
     keep: object | None = None      # bb.enskeep.Keep: the last good ensemble pull, saved into the record
+    beside: Callable[[float, float, list, dict], tuple] = lambda lat, lon, wins, thr: ({}, [])
 
 
 def live_sources(refresh_at: datetime | None = None, keep=None) -> Sources:
@@ -379,13 +380,17 @@ def live_sources(refresh_at: datetime | None = None, keep=None) -> Sources:
         return snowfamilies.windows(lat, lon, wins, thr, fams=dict(snowfamilies.FAMILIES, gefs=snowfamilies.GEFS_OM),
                                     timing_keys=("stay",), keep=keep)
 
+    def beside(lat: float, lon: float, wins: list, thr: dict) -> tuple:
+        from bb import snowfamilies
+        return snowfamilies.windows(lat, lon, wins, thr, get=snowfamilies.beside_get(), fams=snowfamilies.BESIDE, keep=keep)
+
     def split_families(lat: float, lon: float, wins: list, thr: dict) -> tuple:
         from bb import snowfamilies     # the scorecard only (N1): both ways of making snow, from one pull
         return snowfamilies.windows(lat, lon, wins, thr, split=True,
                                     fams=dict(snowfamilies.FAMILIES, gefs=snowfamilies.GEFS_OM))
 
     return Sources(nbm, gefs, spc, alerts, heat_index, cones, wn3s, wpcs, families, split_families,
-                   scorecard=refresh_at is None, gusts=gusts, keep=keep)
+                   scorecard=refresh_at is None, gusts=gusts, keep=keep, beside=beside)
 
 
 def wn3_days(series, tz: str = "America/New_York", wet_m_per_h: float | None = None) -> dict:
@@ -543,6 +548,7 @@ def trip_ensembles(pls: list[dict], odds: list[dict], dates: set[str], src: "Sou
     td = wcfg().get("trip_daily") or {}
     thr = {hz: v for hz, v in cfg()["gefs"]["hazards"].items() if hz in td.get("hazards", [])}
     out: dict = {}
+    asks: list[tuple] = []
     for p, days in _trip_plans(pls, dates):
         votes: dict = {}
         for r in odds:                                    # GEFS per day (already counted by the screen)
@@ -585,6 +591,8 @@ def trip_ensembles(pls: list[dict], odds: list[dict], dates: set[str], src: "Sou
                 votes.setdefault(key, {})[c] = share
                 if key == "stay" and isinstance(ps.get("members"), dict) and c not in stay_m:
                     stay_m[c] = [float(v) for v in ps["members"].values() if v is not None]
+        if stay_m and p.get("role") == "plan":
+            asks.append((p, wins[-1:], votes))
         if stay_t:
             votes["stay_timing"] = stay_t
         if stay_runs:
@@ -594,6 +602,14 @@ def trip_ensembles(pls: list[dict], odds: list[dict], dates: set[str], src: "Sou
         if stay_m:
             votes["stay_members"] = {c: sorted(round(v, 4) for v in vs) for c, vs in stay_m.items() if vs}
         out[p["id"]] = votes
+    for p, stay, votes in asks:                           # WeatherNext last: it is counted in nothing, so it may cost nothing
+        try:
+            side, g = src.beside(p["lat"], p["lon"], stay, thr)
+        except Exception as e:  # noqa: BLE001
+            side, g = {}, [f"beside: {type(e).__name__}: {e}"[:160]]
+        gaps += [f"trip {p['id']} {x}"[:160] for x in g]
+        votes["stay_beside"] = {f: sorted(round(float(v), 4) for v in e["members"].values())
+                                for f, e in (side.get("stay") or {}).items() if e.get("members")}
     return out
 
 
@@ -643,10 +659,12 @@ def blend_votes(today: date, odds: list[dict], src: "Sources", gaps: list[str]) 
             if not votes:
                 continue
             split = {CENTRES.get(f, f): ps["split"] for f, ps in (fam.get(d) or {}).items() if ps.get("split")}
+            ways = {CENTRES.get(f, f): ps["ways"] for f, ps in (fam.get(d) or {}).items() if ps.get("ways")}
             nbm = {hz: _short_share(odds, pid, d, hz) for hz in thr}
             out.append({"place": pid, "date": d, "lead_days": i + 1, "votes": votes,
                         "nbm": {k: v for k, v in nbm.items() if v is not None},
                         **({"votes_split": split} if split else {}),
+                        **({"votes_ways": ways} if ways else {}),
                         **({"at": {k: st[k] for k in ("name", "lat", "lon", "snow_station")}} if pid in extra else {})})
     return out
 
@@ -671,6 +689,8 @@ def trip_days(pls: list[dict], odds: list[dict], dates: set[str], ens: dict | No
                         "families": sorted(v)}
                 if d == "stay" and votes.get("stay_members"):
                     row["members_m"] = votes["stay_members"]       # each member's stay total (m), per centre
+                if d == "stay" and votes.get("stay_beside"):
+                    row["beside_m"] = votes["stay_beside"]         # shown in "What each model says", in no number
                 if d == "stay":
                     for k in ("runs", "window"):
                         if votes.get(f"stay_{k}"):
@@ -768,9 +788,15 @@ def _airport_wind(by_airport: dict[str, list[dict]], rows: list[dict], dates: li
             ps = [at.get((a["id"], d)) for a in got]
             if None not in ps:
                 mean = sum(ps) / len(ps)
+                line = float(wcfg()["airport_wind"]["say_from"]) - 1e-9
                 out.append({"place": pid, "date": d, "p": round(mean, 4), "airport": got[0]["name"], "airport_p": ps[0],
-                            "said": mean >= float(wcfg()["airport_wind"]["say_from"]) - 1e-9})
+                            "said": mean >= line and ps[0] >= line})        # the words quote the nearest one, so it must agree
     return out
+
+
+def airport_words(x: dict) -> str:
+    of = units.render(cfg()["hazards"]["wind"]["event_gust_ms"], "speed", 0)
+    return f"{x['airport']}, nearby: {render.pct_text(x['airport_p'])} chance of gusts over {of}. Expect a little less in town"
 
 
 def heat_line(lp: str | None) -> dict | None:
@@ -907,9 +933,8 @@ def screen(now: datetime, run: str, src: Sources, root: Path | None = None,
     spoken = wind_words({"places": pls, "flags": flags})
     for x in airport_wind:
         if x["said"] and (x["place"], x["date"]) not in spoken:
-            of = units.render(cfg()["hazards"]["wind"]["event_gust_ms"], "speed", 0)
             flags.append({"place": x["place"], "group": "wind", "date": x["date"], "source": "airports", "rise": None,       # never a push
-                          "what": f"{x['airport']}, nearby: {render.pct_text(x['airport_p'])} chance of gusts over {of}. Expect a little less in town"})
+                          "what": airport_words(x)})
     in_town = towns({"places": pls})
     p_base = cfg()["heads_up"]["p_base"]
     prev_wire = {(w["place"], w["group"], w["date"]): w for w in (prev or {}).get("wires", [])}
@@ -1011,6 +1036,7 @@ def cards_from(rec: dict, prev: dict | None = None) -> list[dict]:
             warned.setdefault((h["place"], h["group"], h["date"]), []).append(h["official"])
     untested = {(t["place"], t["group"]) for t in rec["trips"] if t.get("untested")}
     in_town, windy = towns(rec), wind_words(rec)
+    near = {(x["place"], x["date"]): x for x in rec.get("airport_wind") or [] if x["said"]}
     gust = {(f["place"], f["date"]): f["gust_ms"] for f in rec["flags"] if f.get("gust_ms")}
     out = []
     old_cases = [c for c in (prev or {}).get("cards", [])]
@@ -1059,8 +1085,15 @@ def cards_from(rec: dict, prev: dict | None = None) -> list[dict]:
                             c["gust_ms"] = top_ms
                         c.pop("source", None)
                         c.pop("rest_of_day", None)
-                    elif ps:
-                        c["reads_low"] = True
+                    else:
+                        if ps:
+                            c["reads_low"] = True
+                        # the airports' words, from the windiest day of the spell, also beside the town's own chance
+                        at = max((near[(pl, x)] for x in run if (pl, x) in near), key=lambda x: x["airport_p"], default=None)
+                        if at:
+                            c["airport"], c["airport_words"] = at["airport"], airport_words(at)
+                            if not ps:
+                                c["why"] = c["airport_words"]
                 if (pl, g) in untested:
                     c["untested"] = True
                 sh = [folded[(pl, g, x)] for x in run if (pl, g, x) in folded]

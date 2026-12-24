@@ -1,5 +1,5 @@
-"""Scheduled runs have no `fire_trigger` tool, so code starts `bluebird-alert` and
-`desk-briefing` with each task's own API token:
+"""Scheduled runs have no `fire_trigger` tool, so code starts `desk-briefing` with that
+task's own API token:
 
     python -m bb.fire <task-name> --text TEXT [--run RUN]"""
 

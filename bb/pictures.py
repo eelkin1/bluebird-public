@@ -3,7 +3,7 @@
 - **Chance over time**: `history` on a watch card and on a plan (`bb.wants` series). Each point is the number the card
   showed after that check, kept only when it changed. A stretch in which the chance wasn't tracked breaks the line.
 - **How far the models disagree**: `days[].models` on the hours card. Each ensemble's day as ten real members at even
-  ranks, beside the single runs, so ten dots a model show what each one thinks could happen.
+  ranks (Google's WeatherNext too, which is shown and counted in nothing: config `beside`), beside the single runs, so ten dots a model show what each one thinks could happen.
 - **Hour by hour**: `steps` on the hours card, at the ensembles' own three-hour output times (nothing in between is
   filled in), with the middle and the range of the raw models (eight futures in ten; not a promise about the weather); `hourly` is HRRR's own hours for two days.
 
@@ -51,17 +51,21 @@ def _range(xs: list[float]) -> list[float]:
 
 def pooled_steps(ens: dict[str, dict]) -> list[list]:
     """[[valid_utc, [t10, t50, t90] K, [g10, g50, g90] m/s, cloud %, share wet, share snowing], ...] where every
-    ensemble in `ens` has an output time. Each brings the same number of members, so each counts one equal share."""
+    ensemble in `ens` has an output time. Each brings the same number of members, so each counts one equal share.
+    An ensemble whose snow couldn't be read is left out of the snowing share; an hour with no such share at all is left out."""
     by = {m: {s[0]: s for s in p["steps"]} for m, p in ens.items()}
     common = set.intersection(*(set(b) for b in by.values())) if by else set()
     out = []
     for t in sorted(common):
         rows = [b[t] for b in by.values()]
+        snowing = [r[6] for r in rows if r[6] is not None]
+        if not snowing:
+            continue
         gusts = [g for r in rows for g in r[3] or []]
         clouds = [r[4] for r in rows if r[4] is not None]
         out.append([t, _range([x for r in rows for x in r[2]]), _range(gusts) if gusts else None,
                     round(sum(clouds) / len(clouds)) if clouds else None,
-                    round(sum(r[5] for r in rows) / len(rows), 3), round(sum(r[6] for r in rows) / len(rows), 3)])
+                    round(sum(r[5] for r in rows) / len(rows), 3), round(sum(snowing) / len(snowing), 3)])
     return out
 
 
@@ -91,15 +95,17 @@ def payload(place: dict, recs: dict[str, dict], now: datetime) -> dict | None:
     if not steps:
         return None
     tz = place.get("tz") or "America/New_York"
-    names = {x["id"]: x["label"] for x in c["ensembles"] + c["singles"]}
+    side = {b["id"]: b for b in c["beside"] if (fresh.get(b["id"]) or {}).get("place", {}).get("steps")}
+    names = {x["id"]: x["label"] for x in c["ensembles"] + c["beside"] + c["singles"]}
     single = {s["id"]: fresh[s["id"]]["place"] for s in c["singles"] if s["id"] in fresh}
     hr = next((r for r in [recs.get("hrrr_long")] if r and r["place"].get("hourly")
                and now - _t(r["run_utc"]) <= timedelta(hours=float(c["hourly_max_age_h"]))), None)
     return {"kind": "hours", "place": place["id"], "name": place.get("name") or "", "lat": place["lat"], "lon": place["lon"], "tz": tz,
             "steps": steps, "hourly": {"run_utc": hr["run_utc"], "rows": hr["place"]["hourly"]} if hr else None,
-            "days": _days(ens | single, now.astimezone(ZoneInfo(tz)).date().isoformat()),
-            "models": [{"id": m, "label": names[m], "run_utc": fresh[m]["run_utc"], "ensemble": m in ens}
-                       for m in names if m in ens or m in single]}
+            "days": _days(ens | {m: fresh[m]["place"] for m in side} | single, now.astimezone(ZoneInfo(tz)).date().isoformat()),
+            "models": [{"id": m, "label": names[m], "run_utc": fresh[m]["run_utc"], "ensemble": m in ens or m in side}
+                       | ({"beside": True, "every_h": side[m]["every_h"], "lacks": side[m]["lacks"]} if m in side else {})
+                       for m in names if m in ens or m in side or m in single]}
 
 
 def _card(p: dict, now: datetime, slot: str, version: str | None = None, hide_h: float | None = None) -> dict:
@@ -115,7 +121,7 @@ def build(places: list[dict], now: datetime, slot: str, root: Path | None = None
     """One hours card for each place the ensembles have been pulled for."""
     root = root or config.ROOT
     c = settings()
-    lines = {m["id"]: modelcheck.records(root, m["id"]) for m in c["ensembles"] + c["singles"]}
+    lines = {m["id"]: modelcheck.records(root, m["id"]) for m in c["ensembles"] + c["beside"] + c["singles"]}
     own_hours = modelcheck.records(root, "hrrr_hours")
     out = []
     for p in places:
@@ -209,7 +215,7 @@ def asked(name: str, lat: float, lon: float, tz: str, now: datetime, slot: str, 
     cfg, c = modelcheck.settings(), settings()
     p = {"id": spot_id(lat, lon), "name": name, "lat": lat, "lon": lon, "tz": tz}
     recs, limited = {}, False
-    for m in [e["id"] for e in c["ensembles"]] + (["hrrr"] if watch._in_box(lat, lon) else []):
+    for m in [e["id"] for e in c["ensembles"] + c["beside"]] + (["hrrr"] if watch._in_box(lat, lon) else []):
         spec = cfg["models"][m]
         try:
             got = modelcheck.pull_open_meteo(spec, [p], now, get, cfg, ens=spec["via"] == "open_meteo_ens")

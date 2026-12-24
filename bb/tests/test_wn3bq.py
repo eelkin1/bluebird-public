@@ -1,13 +1,12 @@
-"""BigQuery path for WeatherNext 3 (S13b): SQL building, subscribe, queries, the spike (offline)."""
+"""BigQuery path for WeatherNext 3 (S13b): SQL building, subscribe and queries (offline)."""
 import json
 import urllib.error
 from datetime import datetime, timezone
 
 import pytest
 
-from bb import config, net, wn3, wn3bq, wn3bqspike
-from bb.tests import wn3_synth as syn
-from bb.tests.test_wn3spike import FakeSession
+from bb import config, wn3bq
+from bb.tests.wn3_synth import FakeSession
 
 LISTING = "projects/123456/locations/us/dataExchanges/weathernext_3_abc/listings/weathernext_3_0_0_stats"
 CFG = dict(config.load("wn3")["bigquery"], listing=LISTING)
@@ -141,61 +140,3 @@ def test_table_info_reads_forecast_fields():
     assert "station_head_temperature_2m_p50" in info["forecast_fields"] and info["clustering"] == ["geography"]
     with pytest.raises(ValueError):
         wn3bq.table_info(BQFake(), "a/../b", cfg=CFG)
-
-
-def _spike(tmp_path, monkeypatch, dry_bytes=2_000_000_000, offset_k=0.0, multi_bytes=None):
-    files, _ = syn.build(INIT, real_layout=True)
-    g = wn3.open_store(wn3.store_url(INIT), syn.getter_for(files))
-    z = float(wn3.open_point(g, "krdu", ["station_head_temperature_2m"], leads=[12], stats=["p50"])
-              .values["station_head_temperature_2m_p50"][0])
-    rows = [["35.875", "-78.775", str(h), str(z - 2), str(z + (offset_k if h == 12 else 0)), str(z + 2)]
-            for h in range(1, 61)]
-    fake = BQFake(files, rows, dry_bytes)
-    fake.strict = True
-    fake.multi_bytes = multi_bytes
-    monkeypatch.setattr(net, "Session", lambda *a, **k: fake)
-    real = config.load
-
-    def load(name, *a, **k):
-        c = real(name, *a, **k)
-        return dict(c, bigquery=CFG) if name == "wn3" else c
-    monkeypatch.setattr(config, "load", load)
-    return wn3bqspike.run("s20261208T230000Z", tmp_path, now=datetime(2026, 12, 8, 23, tzinfo=timezone.utc))
-
-
-def test_bq_spike_end_to_end(tmp_path, monkeypatch):
-    rep = _spike(tmp_path, monkeypatch, dry_bytes=300_000_000)
-    assert rep["choose"]["chosen_12z"] == "2026-12-08T12Z", rep["choose"]
-    assert rep["estimates_gb"] == {"probe": 0.3, "point_0": 0.3} and rep["point"]["queries"] == 1
-    assert rep["probe"]["billed_over_estimate"] == 1.0 and rep["cost"]["archive_janfeb_fits_one_query"]
-    assert rep["point"]["rows"] == 60 and rep["point"]["out_of_order_percentiles"] == 0
-    assert rep["crosscheck"]["abs_diff_k"] <= 0.01, rep["crosscheck"]
-    assert rep["pass"] == {"subscribed": True, "reads_point_series": True, "fits_free_tier": True,
-                           "matches_zarr": True}
-    saved = json.loads((tmp_path / "s20261208T230000Z/s13b.json").read_text())
-    assert saved["spike"] == "S13b" and "cost" in saved
-
-
-def test_bq_spike_refuses_expensive_query_and_flags_mismatch(tmp_path, monkeypatch):
-    rep = _spike(tmp_path, monkeypatch, dry_bytes=6_000_000_000_000)
-    assert not rep["probe"]["ok"] and "above the 5000 GB estimate cap" in rep["probe"]["error"]
-    assert rep["pass"]["reads_point_series"] is False
-    rep = _spike(tmp_path, monkeypatch, dry_bytes=3_000_000_000)      # probe billed 3 GB > 1 GB stop
-    assert not rep["probe"]["ok"] and "above the 1 GB stop" in rep["probe"]["error"]
-    assert not rep["point"]["ok"] and "probe billed too much" in rep["point"]["error"]
-    assert rep["billed_total_gb"] == 3.0
-    rep = _spike(tmp_path, monkeypatch, dry_bytes=300_000_000, offset_k=0.5)
-    assert rep["pass"]["matches_zarr"] is False
-
-
-def test_bq_spike_without_listing_stops_cleanly(tmp_path, monkeypatch):
-    monkeypatch.setitem(CFG, "listing", None)
-    rep = _spike(tmp_path, monkeypatch)
-    assert not rep["subscribe"]["ok"] and "E9b" in rep["subscribe"]["error"]
-
-
-def test_bq_spike_reads_one_column_per_query_when_three_are_too_big(tmp_path, monkeypatch):
-    rep = _spike(tmp_path, monkeypatch, dry_bytes=300_000_000, multi_bytes=2_100_000_000_000)
-    assert rep["point_estimates_gb"]["station_3cols"] == 2100.0
-    assert rep["point"]["queries"] == 3 and rep["point"]["rows"] == 60, rep["point"]
-    assert rep["pass"]["reads_point_series"] and rep["pass"]["matches_zarr"]

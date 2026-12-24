@@ -650,6 +650,7 @@ def d_standing_watch_fails(root: Path) -> dict:
         vis.append("morning run: FAILED (screen_failed) in its closing line, no push of its own")
     else:
         prob.append(f"morning ended {st['status']}/{st['reason']}, pushes {_pushes(seen)}")
+    cards.write_json(root / "plans/runs/c20261222T120530Z.json", {"status": "ok"})     # the 7:05 plans check went well
     refs = DirRefs(root, wn3_cycles(now))
     wd = watchdog_hour(root, refs, datetime(2026, 12, 22, 13, 27, tzinfo=timezone.utc), "w20261222T132700Z")
     p = _pushes(wd)

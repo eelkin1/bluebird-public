@@ -1,0 +1,3 @@
+# bb.pushofficial (JC-AT-10): the Weather Service's own watches, advisories and warnings in a push.
+most: 3              # named in one push; the rest are counted
+timeout_s: 6         # a slow answer never holds the 7:00 push for long; an unread list means no reassurance

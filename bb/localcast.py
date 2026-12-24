@@ -65,7 +65,7 @@ def _f(k: float) -> int:
 def from_hours(h: dict) -> dict:
     """The same shape from the ensembles' days (a bb.pictures hours payload): each value is a member's own number."""
     c = settings()
-    ens = {m["id"] for m in h["models"] if m["ensemble"]}
+    ens = {m["id"] for m in h["models"] if m["ensemble"] and not m.get("beside")}
     out = []
     for d in h["days"]:
         fans = [v for m, v in d["models"].items() if m in ens]

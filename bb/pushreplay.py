@@ -10,7 +10,7 @@ import sys
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from bb import briefing, cards, config, planpush, pushtable, watchpush
+from bb import briefing, cards, config, planpush, pushofficial, pushtable, watchpush
 
 TZ = planpush.TZ
 
@@ -32,6 +32,7 @@ def replay(root: Path, a: date, b: date) -> tuple[list[dict], list[dict]]:
     todo: list[tuple[datetime, str, object]] = [(planpush._at(h), "record", h) for h in sent(root, a, b)]
     for folder, kind in ((w["out_dir"], "screen"), (w["refresh"]["out_dir"], "hour")):
         todo += [(_stamp(f), kind, f) for f in (root / folder).glob("*.json") if a <= _stamp(f).astimezone(TZ).date() <= b]
+    pushofficial.READ = lambda lat, lon: []        # today's alerts say nothing about a past day's
     hist: list[dict] = []
     held: list[dict] = []
 

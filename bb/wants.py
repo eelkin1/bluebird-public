@@ -301,7 +301,7 @@ def _dots(pid: str | None, rec: dict) -> dict | None:
     d = dots.pooled(row["members_m"], min(hz["snow"]["event_m"].values()))
     if d:
         d["as_of_utc"] = rec.get("at_utc")
-        d["by_model"] = dots.by_model(row["members_m"], d["line_m"])
+        d["by_model"] = dots.by_model(row["members_m"], d["line_m"], row.get("beside_m"))
     return d
 
 
@@ -420,7 +420,8 @@ def plan_cards(now: datetime, root: Path | None = None, version: str | None = No
         end = _parse(p.get("end"))
         if only and p["id"] != only:
             continue
-        if p.get("status") != "active" or end is None or end < keep or p.get("type") not in c["defaults"]:
+        # "ended" (bb.plans, the morning after) keeps its card for outcome_days: how it turned out is still arriving
+        if p.get("status") not in ("active", "ended") or end is None or end < keep or p.get("type") not in c["defaults"]:
             continue
         near = None
         if hours and end > now:

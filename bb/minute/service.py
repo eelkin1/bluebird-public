@@ -429,7 +429,7 @@ def ntfy(base: str, topic: str, user: str, password: str):
 
 
 NTFY = re.compile(r"\d{1,3}\.\d{1,3}\.\d{1,3}")
-ORDERS = {"/minute/where": 20_000, "/minute/test": 200, "/minute/bundle": 500_000, "/minute/ntfy": 500}    # and the most each may hold
+ORDERS = {"/minute/where": 20_000, "/minute/sky": 500, "/minute/meteo": 3000, "/minute/test": 200, "/minute/bundle": 500_000, "/minute/ntfy": 500}    # and the most each may hold
 UPDATES = ("/minute/bundle", "/minute/ntfy")       # signed with the update key, which the forecasters' environment never holds
 BODY_S, AT_ONCE = 20.0, 24
 
@@ -500,7 +500,7 @@ def cert_until(host: str, port: int = 443) -> str:
         return iso(dt.datetime.fromtimestamp(ssl.cert_time_to_seconds(c.getpeercert()["notAfter"]), dt.timezone.utc))
 
 
-def web(desk: Desk, key: bytes, port: int, root: Path | None = None, restart=lambda: os._exit(0), update_key: bytes | None = None) -> Server:
+def web(desk: Desk, key: bytes, port: int, root: Path | None = None, restart=lambda: os._exit(0), update_key: bytes | None = None, sky=None, meteo=None) -> Server:
     used: dict[str, float] = {}            # signatures of the last ten minutes: an order works once
     gate, guesses, looked = threading.Lock(), Guesses(), [0.0]
 
@@ -526,6 +526,45 @@ def web(desk: Desk, key: bytes, port: int, root: Path | None = None, restart=lam
             self.send_header("Content-Length", str(len(b)))
             self.end_headers()
             self.wfile.write(b)
+
+        def _big(self, code: int, doc) -> int:
+            """A long answer, zipped for whoever takes it that way: the machine's free traffic is small."""
+            from bb.minute.skyserve import squeeze
+            b, zipped = squeeze(doc, self.headers.get("Accept-Encoding"))
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            if zipped:
+                self.send_header("Content-Encoding", "gzip")
+            self.send_header("Content-Length", str(len(b)))
+            self.end_headers()
+            self.wfile.write(b)
+            return len(b)
+
+        def _mcp(self, n: int) -> None:
+            """The app's way to the live sky (bb.minute.skyserve). Wrong passwords count against the caller like wrong signatures."""
+            who = self._who()
+            if sky is None or guesses.shut(who, time.time()):
+                self._out(404 if sky is None else 429, {})
+            elif not 0 < n <= 10_000:
+                self._out(413, {})
+            elif not sky.may(self.headers.get("Authorization", ""), key, derive):
+                if self.headers.get("Authorization"):
+                    guesses.wrong(who, time.time())
+                self._out(401, {"error": "The alerts password goes in the API key box."})
+            else:
+                body = self._body(n)
+                try:
+                    m = json.loads(body or b"")
+                except ValueError:
+                    self._out(400, {})
+                    return
+                r = sky.rpc(m)
+                if r is None:
+                    self.send_response(202)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                else:
+                    self._big(200, r)
 
         def _who(self) -> str:
             """The caller's address, as the web front in front of this program wrote it (it drops what the caller claims)."""
@@ -554,6 +593,8 @@ def web(desk: Desk, key: bytes, port: int, root: Path | None = None, restart=lam
         def do_GET(self) -> None:  # noqa: N802
             if self.path == "/minute/health":
                 self._out(200, {"ok": True})       # and nothing more: strangers can find this address
+            elif self.path == "/minute/mcp":
+                self._out(405, {})                 # it answers questions; it has nothing to stream
             elif self.path != "/minute/report" or not self.headers.get("X-Sign"):
                 self._out(404, {})
             elif guesses.shut(self._who(), time.time()):
@@ -561,7 +602,7 @@ def web(desk: Desk, key: bytes, port: int, root: Path | None = None, restart=lam
             elif self._ok(b"", key):
                 certificate(self.headers.get("Host", "").split(":")[0])
                 with desk.lock:
-                    self._out(200, desk.report())
+                    self._out(200, desk.report() | ({"meteo": meteo.used()} if meteo else {}))
             else:
                 self._out(404, {})
 
@@ -570,6 +611,9 @@ def web(desk: Desk, key: bytes, port: int, root: Path | None = None, restart=lam
                 n = int(self.headers.get("Content-Length") or 0)
             except ValueError:
                 n = -1
+            if self.path == "/minute/mcp":
+                self._mcp(n)
+                return
             if self.path not in ORDERS or not self.headers.get("X-Sign"):
                 self._out(404, {})
                 return
@@ -595,7 +639,7 @@ def web(desk: Desk, key: bytes, port: int, root: Path | None = None, restart=lam
                 self._order(body)
             except (ValueError, KeyError, TypeError, zipfile.BadZipFile, subprocess.TimeoutExpired) as e:
                 self._out(400, {"error": str(e)[:300]})
-            except (OSError, http.client.HTTPException) as e:
+            except (OSError, LookupError, http.client.HTTPException) as e:
                 self._out(502, {"error": str(e)[:100]})
 
         def _order(self, body: bytes) -> None:
@@ -604,6 +648,14 @@ def web(desk: Desk, key: bytes, port: int, root: Path | None = None, restart=lam
                 said = "Night test: this is how a tornado warning would arrive." if night else "If you can read this, minute alerts reach your phone."
                 desk.push("Bluebird test", f"{said} Sent {iso(now())[11:19]} UTC.", night)
                 self._out(200, {"ok": True})
+            elif self.path == "/minute/sky":
+                if sky is None:
+                    raise ValueError("no live sky here")
+                self._big(200, sky.answer(json.loads(body or b"{}")))
+            elif self.path == "/minute/meteo":
+                if meteo is None:
+                    raise ValueError("no second line here")
+                meteo.serve(json.loads(body or b"{}"), lambda doc: self._big(200, doc))
             elif self.path == "/minute/ntfy":
                 self._out(200, {"wanted": want_ntfy(json.loads(body), root)})
             elif self.path == "/minute/bundle":
@@ -643,8 +695,20 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(None if r is None else {"look": vars(r["look"]), "told": r["told"], "minutes": r["strip"]["minutes"][::5]}, default=plain, indent=1))
         return 0
     desk = Desk(Path(a.home), c, fit, push=ntfy(os.environ.get("NTFY_URL", "http://127.0.0.1:2586"), os.environ["NTFY_TOPIC"], "server", os.environ["NTFY_SERVER_PASSWORD"]))
+    try:                    # the live sky rides along; if it can't start, the alerts run without it
+        from bb.minute.skyserve import Sky
+        sky = Sky(desk, c["sky"], Path(a.root)) if c["sky"].get("enabled", True) else None
+    except Exception as e:  # noqa: BLE001
+        sky = None
+        desk.bad("sky", e)
+    try:                    # so does the second line to Open-Meteo
+        from bb.minute.meteo import Meteo
+        meteo = Meteo(c["meteo"]) if (c.get("meteo") or {}).get("enabled") else None
+    except Exception as e:  # noqa: BLE001
+        meteo = None
+        desk.bad("meteo", e)
     srv = web(desk, bytes.fromhex(os.environ["MINUTE_KEY"]), a.port, Path(a.root),
-              update_key=bytes.fromhex(os.environ["MINUTE_UPDATE_KEY"]))
+              update_key=bytes.fromhex(os.environ["MINUTE_UPDATE_KEY"]), sky=sky, meteo=meteo)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
 
     def warn_loop() -> None:
@@ -655,7 +719,7 @@ def main(argv: list[str] | None = None) -> int:
         while True:
             desk.guard("hrrr", desk.hrrr_pass, now())
             time.sleep(60)
-    for loop in (warn_loop, hrrr_loop):
+    for loop in (warn_loop, hrrr_loop, *([sky.loop] if sky else [])):
         threading.Thread(target=loop, daemon=True).start()
     try:                    # Linux keeps this per thread: reading a dozen scans after a move never slows the warnings
         os.setpriority(os.PRIO_PROCESS, threading.get_native_id(), 10)

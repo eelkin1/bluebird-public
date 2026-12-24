@@ -22,7 +22,7 @@ function lsUnder() {
   }
 }
 previewNote = () => null;                                    // the test copy says so at the foot of Today and on Status
-viewTitle = function (r) { return !r.sub && r.tab === "dashboard" ? "Today" : lsLiveTitle(r); };
+viewTitle = function (r) { return r.sub === "sky" ? "Live sky" : r.sub === "storm" ? "The next storm" : !r.sub && r.tab === "dashboard" ? "Today" : lsLiveTitle(r); };
 for (const n of document.querySelectorAll("#rail .brand .logo")) n.replaceChildren(lsBird("bluebird"));
 for (const n of document.querySelectorAll("#tabs [data-icon]")) n.replaceChildren(icon(n.dataset.icon, 24));
 { const go = $("ask-send").querySelector("svg"); if (go) go.replaceWith(icon("send", 20)); }
@@ -33,7 +33,7 @@ for (const name of Object.keys(LS_CLASSIC)) {
 state.route = readHash();
 render(true);
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => render(false));
-if (BB_PREVIEW) window.__ls = { redraw() { LSW.key = ""; render(false); }, world: LSW, land: LSG, idle: () => LSG.off || (!LSG.busy && !LSG.queue.length && LSG.pics.size > 0) };      // for app/longsky/shoot.js and tests
+if (BB_PREVIEW) window.__ls = { layout: lsLayout, redraw() { LSW.key = ""; render(false); }, world: LSW, land: LSG, idle: () => LSG.off || (!LSG.busy && !LSG.queue.length && LSG.pics.size > 0) };      // for app/longsky/shoot.js and tests
 
 function lsClockIt() {
   const gaps = [], began = performance.now(); let last = 0, until = 0, land = 0, on = false, done = false;

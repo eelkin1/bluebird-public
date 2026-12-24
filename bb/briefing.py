@@ -145,8 +145,11 @@ def early_card(case_id: str, run_id: str, show_from: str, late_after: str, now: 
         text = f"**{e['wording'].rstrip('.')}: {word} ({shown}%).**"
         votes = {k: v for k, v in ((b.get("snow_blend") or {}).get("votes") or {}).items()
                  if k in VOTE_NAMES and isinstance(v, (int, float))}
-        if len(votes) > 1 and len({_render.display_pct(v) for v in votes.values()}) > 1:
-            text += " By model: " + ", ".join(f"{VOTE_NAMES[k]} {_render.pct_text(v)}" for k, v in votes.items()) + "."
+        seen = [*votes.values(), *(x["p"] for x in (b.get("snow_beside") or {}).values())]
+        if len(votes) > 1 and len({_render.display_pct(v) for v in seen}) > 1:
+            text += " By model: " + ", ".join(f"{VOTE_NAMES[k]} {_render.pct_text(v)}" for k, v in votes.items())
+            side = ((b.get("snow_beside") or {}).get("google") or {}).get("p")
+            text += "." if side is None else f"; WeatherNext {_render.pct_text(side)}, not counted."
         if i == 0:
             text += _card_differs(e, shown, now)
         lines.append(text)
@@ -230,7 +233,7 @@ def push_words(case_id: str, run_id: str, now: datetime, hist: list[dict], root:
     """What the briefing's push says (step 4 Q2, bb.pushwords): {line, plan_id, p, lead_event, events, likely_utc, do}.
     From the team's numbers, or with `models` from the run's own baseline (the team didn't finish). A words-only
     briefing gives its opening sentence; {} when there is nothing to say, and the caller's fixed line goes out."""
-    from bb import planpush, plans, pushwords
+    from bb import planpush, plans, pushofficial, pushwords
     try:
         cdir, rdir = bbcase.case_path(case_id), bbcase.run_dir(case_id, run_id)
         q = json.loads((cdir / "question.json").read_text())
@@ -246,7 +249,8 @@ def push_words(case_id: str, run_id: str, now: datetime, hist: list[dict], root:
                     <= 3 * 3600), None)
         row = planpush.newest_row(pid, now, root) if own else None
         begins, when = planpush.starts(row), planpush.inch(row, now)
-        c = pushwords.call(evs, now, kind, starts_utc=begins, fallen=when, before=planpush.before(hist, pid, own, now) if own else None)
+        c = pushwords.call(evs, now, kind, starts_utc=begins, fallen=when,
+                           before=planpush.before(hist, pid, own, now) if own else None, official=pushofficial.standing(evs, now))
         if c is None:
             if models:
                 return {}
@@ -382,6 +386,8 @@ def main(argv: list[str] | None = None) -> int:
         now = datetime.now(timezone.utc)
         lines = ledger_lines(a.case, a.run, now)
         p = ledger.append(lines, a.run, now, root=config.ROOT / "ledger")
+        from bb import seatmeter      # P2: the exact model, instructions and cost behind each forecaster; never fails the step
+        seatmeter.main(["--case", a.case, "--run", a.run])
         print(json.dumps({"ok": True, "lines": len(lines), "path": str(p.relative_to(config.ROOT))}))
         return 0
     except (bbcase.CaseError, output.OutputError, cards.Invalid, ledger.Invalid, OSError, ValueError, KeyError) as e:

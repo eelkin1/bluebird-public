@@ -359,40 +359,6 @@
         }
       }
     },
-    "test-seat-a": {
-      "stage": "test",
-      "tools": [
-        "Read",
-        "Grep",
-        "Glob",
-        "Bash"
-      ],
-      "bb": [
-        "point"
-      ],
-      "wn3": [],
-      "wn3_member_layer": []
-    },
-    "test-seat-b": {
-      "stage": "test",
-      "tools": [
-        "Read",
-        "Grep",
-        "Glob"
-      ],
-      "bb": [],
-      "wn3": [],
-      "wn3_member_layer": []
-    },
-    "test-seat-fable": {
-      "stage": "test",
-      "tools": [
-        "Read"
-      ],
-      "bb": [],
-      "wn3": [],
-      "wn3_member_layer": []
-    },
     "dashboard-editor": {
       "stage": "before_freeze",
       "tools": [

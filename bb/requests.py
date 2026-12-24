@@ -8,7 +8,7 @@ The fired line is JSON (the page and the chat door send this):
      "sent_utc": "YYYY-MM-DDTHH:MM:SSZ", "action": "ask|undo|forget", "change_id": "...", "fact_id": "...",
      "target": {"case": "...", "run": "...", "seats": [...], "kind": "chat|argue|cross"}}
 
-or plain text (treated as a chat-door ask), or the R1 spike line `spike:...` (handled by bb.deskspike).
+or plain text (treated as a chat-door ask).
 
     python -m bb.requests take --run RUN --file out/request-RUN.txt [--now UTC]
     python -m bb.requests slice --id ID TOPIC          a bb.pack slice, logged as evidence for the number check
@@ -211,8 +211,6 @@ def _unreadable(raw: str, now: datetime) -> dict | None:
 
 def take(run: str, raw: str, now: datetime | None = None, root: Path | None = None) -> dict:
     now = now or datetime.now(timezone.utc)
-    if (raw or "").strip().startswith("spike:"):
-        return {"do": "spike"}
     raw = _with_change(raw, root)
     try:
         rec = parse(raw, now)

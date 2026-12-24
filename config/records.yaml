@@ -1,0 +1,73 @@
+# The record of every forecast, and how it is cut (level P2; bb/records.py, bb/standings.py; ops/prereg/forecaster-records.md).
+out_dir: reports/scorecard/records          # one CSV a month, by the day the question starts; rebuilt every morning from the saved files
+tz: America/New_York
+spell_days: 3                               # one region and one block of this many days is one piece of evidence
+# How far ahead: the first band whose `under_h` is above the hours from the answer to the start of the question's hours.
+leads:
+  - {id: open, name: Already under way, under_h: -3}       # a question asked "from now" is a forecast; one three hours in isn't
+  - {id: day0, name: The same day, under_h: 12}
+  - {id: day1, name: A day ahead, under_h: 36}
+  - {id: day2, name: 2 to 3 days ahead, under_h: 84}
+  - {id: week, name: 4 to 7 days ahead, under_h: 180}
+  - {id: long, name: More than a week ahead, under_h: 100000}
+# Kinds of place. A place belongs to the nearest listed point within `km`; one with none is "unsorted" and named in the build's output, so it can be added.
+km: 30
+areas: {coast: Coast, open_coast: Open coast, near_coast: Just inland of the coast, hills: Inland hills, valley: Mountain valley, south: Inland south}
+# The owner's own places are added from data/records/points.yaml, which stays private.
+points:
+  - {name: Boston Logan, lat: 42.3606, lon: -71.0097, area: coast, region: northeast, km: 6}
+  - {name: Hyannis, lat: 41.6719, lon: -70.2697, area: open_coast, region: northeast}
+  - {name: Newark, lat: 40.6925, lon: -74.1687, area: near_coast, region: northeast}
+  - {name: Worcester, lat: 42.2673, lon: -71.8757, area: hills, region: northeast}
+  - {name: Asheville, lat: 35.4362, lon: -82.5418, area: valley, region: southeast}
+  - {name: Raleigh-Durham, lat: 35.8776, lon: -78.7875, area: south, region: southeast}
+  - {name: Duke, lat: 36.0019, lon: -78.9403, area: south, region: southeast}
+weather: {rain: Rain or snow, heavy_rain: Heavy rain, snow: Snow, wind: Wind, high: Highs, low: Lows, storms: Thunderstorms, ice: Ice, grace: K-ville grace}
+# Who said it. `group` keeps kinds of issuer apart: analysts answer before reading anyone, `after` once they have read the others.
+who:
+  local-analyst: {name: Local Analyst, group: analyst}
+  mesoscale-analyst: {name: Mesoscale Analyst, group: analyst}
+  ensemble-analyst: {name: Ensemble Analyst, group: analyst}
+  observations-analyst: {name: Observations Analyst, group: analyst}
+  red-team: {name: Red Team, group: after}
+  wildcard: {name: Wildcard, group: after}
+  desk_team: {name: The team's final number, group: team}
+  desk_team_without_novel: {name: The team without new ideas, group: team}
+  desk_team_full: {name: The team with no limit on moves, group: team}
+  desk_team_flat_limit: {name: The team with one flat limit, group: team}
+  draft: {name: The team's draft, group: team}
+  desk_baseline: {name: Code's starting number, group: code}
+  quick_take: {name: The quick answer, group: code}
+  watch_screen: {name: The daily watch, group: code}
+  watch_card: {name: The watch as shown, group: code}
+  models: {name: "Three models, averaged", group: model}
+  ens_avg: {name: "Three models, averaged (watch)", group: model}
+  ens_ecmwf: {name: European model, group: model}
+  ens_noaa: {name: American model, group: model}
+  ens_canada: {name: Canadian model, group: model}
+  ens_half: {name: "Models and Blend, half each (watch)", group: code}
+  gefs: {name: "American model (NOAA's files)", group: model}
+  wn3: {name: WeatherNext 3, group: model}
+  shown: {name: "WeatherNext, as shown", group: model}
+  wn2: {name: WeatherNext 2, group: model}
+  openmeteo: {name: Free app forecast, group: model}
+  kalshi: {name: Boston betting market, group: model}
+  blend: {name: National Blend, group: official}
+  nws: {name: Weather Service, group: official}
+  wpc: {name: National snow and rain odds, group: official}
+same_as:                                    # other files' names for the same issuer
+  weather service: nws
+  nbm: blend
+  ecmwf: ens_ecmwf
+  noaa: ens_noaa
+  canada: ens_canada
+  gefs_om: ens_noaa
+  geps: ens_canada
+  baseline: desk_baseline
+show_from_spells: 50                        # a forecaster's own scores show from here (Product Document section 23)
+# A strength ("better at the coast"): looked for on the month's first run, tested once on later weather, never revised.
+claim: {spells: 15, later_spells: 30, rest_days: 180}
+range: {level: 0.98, weeks_min: 4}          # every range of a mean difference: Student's t over whole weeks
+region_km: 700                              # a place off the list counts with the region of the nearest listed point within this, so one storm stays one spell
+rivals: {nws: the Weather Service, blend: the National Blend, models: the three models averaged, desk_team: the team's final number}
+not_against_blend: [wind, low]

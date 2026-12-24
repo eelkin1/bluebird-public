@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import base64
 import datetime as dt
+import gzip
 import io
 import json
 import os
@@ -195,9 +196,10 @@ def call(host: str, path: str, body: bytes | None = None, timeout: float = 90) -
     stamp = str(int(time.time()))
     key = V.derive(update_password(), "update") if path in V.UPDATES else V.derive(password(), "sign")
     sig = V.sign(key, stamp, path, body or b"")
-    req = urllib.request.Request(f"https://{host}{path}", data=body, headers={"X-Stamp": stamp, "X-Sign": sig, "User-Agent": "bluebird"})
+    req = urllib.request.Request(f"https://{host}{path}", data=body, headers={"X-Stamp": stamp, "X-Sign": sig, "User-Agent": "bluebird", "Accept-Encoding": "gzip"})
     with urllib.request.urlopen(req, timeout=timeout) as r:  # noqa: S310
-        return json.loads(r.read())
+        b = r.read()
+    return json.loads(gzip.decompress(b) if b[:2] == b"\x1f\x8b" else b)
 
 
 def update(host: str, ask=call, nap=time.sleep, tries: int = 20) -> dict:

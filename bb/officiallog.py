@@ -329,6 +329,14 @@ def daily_places(now: datetime) -> list[dict]:
     return out
 
 
+def logged_places(now: datetime) -> list[dict]:
+    """Every place in the daily log: the home and trip places, then the forecasters' standing questions' places. Both the
+    hourly watchdog and the command use this one list (the watchdog once had its own and left the standing ones out)."""
+    from bb import skillq
+    places = daily_places(now)
+    return places + skillq.standing_places(places)
+
+
 def daily_due(now: datetime, root: Path | None = None) -> bool:
     """True when today's (local) daily log is not written yet and it is past after_local."""
     c = cfg()["daily"]
@@ -379,9 +387,7 @@ def main(argv: list[str] | None = None) -> int:
             if not a.force and not daily_due(now):
                 print(json.dumps({"ok": True, "skipped": "not due"}))
                 return 0
-            from bb import skillq                 # the standing questions' places, logged but not counted as home
-            places = daily_places(now)
-            path, n, bad = write("daily", a.run, now, places + skillq.standing_places(places))
+            path, n, bad = write("daily", a.run, now, logged_places(now))
     except (OSError, ValueError, KeyError) as e:
         print(json.dumps({"ok": False, "error": f"{type(e).__name__}: {str(e)[:160]}"}))
         return 2

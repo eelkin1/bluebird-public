@@ -90,6 +90,8 @@ def case_text(c: dict, rec: dict, today: date) -> tuple[str, str]:
         why = c["why"][:1].upper() + c["why"][1:] + "."
     if c.get("reads_low"):
         why += " The National Blend tends to read low for wind away from airports."
+        if c.get("airport_words"):
+            why += f" {c['airport_words']}."
     if c.get("rest_of_day"):
         why += " What fell earlier today isn't in this number."
     if c.get("warnings") and not all(n in why for n in c["warnings"]):   # a push names it, so the card does too
@@ -161,10 +163,12 @@ def build(rec: dict, prev: dict | None, slot: str, now: datetime, version: str |
             out.append(_card(f"now/{c['id']}/watch", slot, now, {"kind": "standing_watch", "level": "closed", "title": "No longer watching this place",
                                                                 "hide_after_utc": cards.utc_text(now)}, runs, version))
     for c in (prev or {}).get("cards", []):
-        if c["last"] < since.get(c["place"], ""):
+        if c["last"] < since.get(c["place"], "") or c["first"] > until.get(c["place"], "9999-12-31"):
+            if c["id"] not in open_ids:
+                open_ids.add(c["id"])
+                out.append(_card(f"now/{c['id']}/watch", slot, now, {"kind": "standing_watch", "level": "closed", "title": "No longer watching these days",
+                                                                    "hide_after_utc": cards.utc_text(now)}, runs, version))
             continue
-        if c["first"] > until.get(c["place"], "9999-12-31"):
-            continue                      # after the plan ends: no longer a case, not a fizzle (step 1 F2 1.4)
         if c["id"] not in open_ids and not merged(c) and c["last"] >= (today - timedelta(days=1)).isoformat():
             what = watchpush.WHAT.get(c["group"], c["group"])
             how = "is over" if c["last"] < today.isoformat() else "fizzled"

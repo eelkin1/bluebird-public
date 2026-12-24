@@ -81,7 +81,7 @@ def test_all_current_only_when_every_model_is(tmp_path):
     at = datetime(2026, 12, 16, 12, 30, tzinfo=timezone.utc)
     desk = {"ecmwf": "2026-12-16T00:00:00Z", "geps": "2026-12-16T00:00:00Z", "gfs": "2026-12-16T06:00:00Z",
             "hrrr": "2026-12-16T10:00:00Z", "rrfs": "2026-12-16T06:00:00Z", "rtma": "2026-12-16T11:00:00Z",
-            "urma": "2026-12-16T05:00:00Z"}
+            "urma": "2026-12-16T05:00:00Z", "wn2": "2026-12-16T00:00:00Z"}
     root = _root(tmp_path, now_runs=HOURLY | {"nbm_core": "20261216T11Z", "nbm_qmd": "20261216T00Z", "gefs": "20261216T06Z",
                                               "wn3": "2026-12-16T00Z"}, desk_runs=desk,
                  model_runs={m: t for m, t in desk.items()})

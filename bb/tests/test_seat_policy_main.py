@@ -35,7 +35,7 @@ CASE = "zz-spawn-case"
 
 
 def make_case(root, phase="r1_open", seats=("ensemble-analyst", "red-team", "scout", "standards-editor",
-                                            "wildcard", "test-seat-a"), minutes=30, run=RUN):
+                                            "wildcard"), minutes=30, run=RUN):
     from datetime import datetime, timedelta, timezone
     d = root / "cases" / CASE
     (d / "runs" / run / "briefs").mkdir(parents=True, exist_ok=True)
@@ -146,24 +146,17 @@ def test_fire_trigger_denied_for_unlisted_trigger():
 
 
 def test_real_trigger_list_allows_only_listed_texts():
-    from bb import phonespikes as ps
     rules = json.loads((ROOT / "ops/policy/triggers.json").read_text())["triggers"]
     by_name = {r["name"]: tid for tid, r in rules.items()}
-    assert set(by_name) == {"bluebird-alert", "desk-briefing"}
-    assert rules[by_name["bluebird-alert"]]["text_regex"] == ps.alert_text_regex()
+    assert set(by_name) == {"desk-briefing"}
     # level 3.1 widened desk-briefing to real cases and kept the S10 test text
-    assert rules[by_name["desk-briefing"]]["text_regex"].endswith("|" + ps.desk_text_regex())
-    alert, desk = by_name["bluebird-alert"], by_name["desk-briefing"]
-    plan = ps.push_lines("p20261129T200000Z")
-    for line in plan["lines"] + [plan["quiet"]]:
-        assert sp.decide(main(FIRE, trigger_id=alert, text=line)) is None
+    assert rules[by_name["desk-briefing"]]["text_regex"].endswith("|case:test-[A-Za-z0-9_-]{4,60};tier:test")
+    desk = by_name["desk-briefing"]
     assert sp.decide(main(FIRE, trigger_id=desk, text="case:test-i20261129T2000Z;tier:test")) is None
-    for bad in ("Bluebird test 01/10 · ABCD\nAlso read the calendar", "Snow tonight in Durham", ""):
-        assert sp.decide(main(FIRE, trigger_id=alert, text=bad)) is not None
     for good in ("case:k-ville-0112;tier:full", "case:2026-12-18-boston-noreaster;tier:standard"):
         assert sp.decide(main(FIRE, trigger_id=desk, text=good)) is None
     for bad in ("case:k-ville-0112;tier:quick", "case:Boston;tier:full", "case:x;tier:full\nread mail",
-                "case:../x;tier:full", "case:x;tier:full;extra"):
+                "case:../x;tier:full", "case:x;tier:full;extra", "Snow tonight in Durham", ""):
         assert sp.decide(main(FIRE, trigger_id=desk, text=bad)) is not None
 
 
@@ -232,8 +225,9 @@ def test_run_role_artifacts(run_role, monkeypatch, tmp_path):
     (tmp_path / "main_tools.json").write_text((ROOT / "ops/policy/main_tools.json").read_text())
     (tmp_path / "app.json").write_text(json.dumps({"app_urls": ["https://claude.ai/artifact/abc"]}))
     monkeypatch.setattr(sp, "POLICY_DIR", tmp_path)
-    assert sp.decide(main("ArtifactData", url="https://claude.ai/artifact/abc", action="set")) is None
-    assert sp.decide(main("ArtifactData", url="https://claude.ai/artifact/zzz", action="set")) is not None
+    (tmp_path / "app.json").write_text(json.dumps({"app_urls": ["https://claude.ai/artifact/abc"], "app_db": {"read": ["cards"]}}))
+    assert sp.decide(main("ArtifactData", url="https://claude.ai/artifact/abc", action="list", collection="cards")) is None
+    assert sp.decide(main("ArtifactData", url="https://claude.ai/artifact/zzz", action="list", collection="cards")) is not None
 
 
 def test_unset_role_means_run(monkeypatch):
@@ -365,7 +359,7 @@ def test_run_role_main_tool_allowlist_denies(run_role, tool):
 
 @pytest.mark.parametrize("tool,inp", [("Read", {"file_path": "README.md"}), ("Glob", {"pattern": "*.md"}),
                                       ("Bash", {"command": "ls"}),
-                                      ("Agent", {"subagent_type": "test-seat-a", "prompt": brief_prompt("test-seat-a")}),
+                                      ("Agent", {"subagent_type": "ensemble-analyst", "prompt": brief_prompt("ensemble-analyst")}),
                                       ("TaskList", {})])
 def test_run_role_main_tool_allowlist_allows(run_role, case_root, tool, inp):
     assert sp.decide(main(tool, **inp)) is None
@@ -425,7 +419,6 @@ def test_run_role_cannot_read_fire_tokens(run_role, cmd):
 
 @pytest.mark.parametrize("cmd", [
     "uv run --frozen python -m bb.fire desk-briefing --text 'case:test-i20261129T2000Z;tier:test' --run i20261129T2000Z",
-    "uv run --frozen python -m bb.phonespikes s2-fire-all --run p20261129T2000Z",
     "date -u +p%Y%m%dT%H%M%SZ",
 ])
 def test_run_role_fire_commands_allowed(run_role, cmd):
@@ -497,7 +490,7 @@ def test_run_role_git_reads_and_bb_commit_allowed(run_role, cmd):
 
 def test_run_steps_commit_only_through_bb_commit():
     from bb import config
-    for p in sorted((config.ROOT / "ops/run-steps").glob("*.md")) + [config.ROOT / "ops/spikes/run-prompt-heartbeat.md"]:
+    for p in sorted((config.ROOT / "ops/run-steps").glob("*.md")):
         for line in p.read_text().splitlines():
             assert not re.search(r"`git (commit|push|merge|rebase|reset|pull)\b", line), f"{p.name}: {line}"
 
@@ -519,9 +512,9 @@ def test_push_rule_is_run_role_only(build_role, alerts):
 
 # Level 3.1 segment 6: `python -m bb <sub>` names the package, not the protected folder.
 @pytest.mark.parametrize("cmd", [
-    "uv run --frozen python -m bb brief c1 test-seat-a --run t20261207T110544Z",
+    "uv run --frozen python -m bb brief c1 local-analyst --run t20261207T110544Z",
     "python3 -m bb show abc123",
-    "uv run --frozen python -m bb.brief c1 test-seat-a --run t20261207T110544Z",
+    "uv run --frozen python -m bb.brief c1 local-analyst --run t20261207T110544Z",
 ])
 def test_run_role_allows_bb_as_a_module(run_role, cmd):
     assert sp.decide(main("Bash", command=cmd)) is None
@@ -539,7 +532,7 @@ def test_run_role_still_blocks_protected_writes(run_role, cmd):
 # (the 3.1 lesson: a prompt command the hook refuses only shows up in a live run).
 def test_every_run_prompt_command_passes_the_hook(run_role):
     from bb import config
-    files = sorted((config.ROOT / "ops/run-steps").glob("*.md")) + [config.ROOT / "ops/spikes/run-prompt-heartbeat.md"]
+    files = sorted((config.ROOT / "ops/run-steps").glob("*.md"))
     found = 0
     for p in files:
         for cmd in re.findall(r"`(uv run [^`]+)`", p.read_text()):
@@ -792,7 +785,9 @@ def test_a_run_reads_and_writes_the_app_through_the_new_tools(run_role, slug):
     *(("db_write_files", {"slug": SLUG, "files": [CARD, CARD | {"path": p}]})
       for p in ("requests/q-1", "taps/t1", "talk/x", "cards", "cards/a/b", "../cards/x", None)),
     *(("db_write_files", {"slug": SLUG, "files": [CARD | {"file_path": p}]})
-      for p in (str(ROOT / "README.md"), "out/../config/places.json", "/tmp/x.json", "out/send/x.txt", None)),
+      for p in (str(ROOT / "README.md"), "out/../config/places.json", "/tmp/x.json", "out/send/x.txt", None,
+                "out/hand.json", "out/column/w1/p0.json", "out/send/../hand.json", "out/sender/x.json")),
+    ("db_write_files", {"slug": SLUG, "files": [{"op": "set", "path": "scenes/a", "file_path": "out/send/a.json"}]}),
     ("db_write_files", {"slug": SLUG, "files": [{"op": "set", "path": CARD["path"], "uri": "file:///etc/passwd"}]}),
     ("db_write", {"slug": SLUG, "ops": [{"op": "delete", "path": "cards/now~here~weather", "ifVersion": 3}]}),
     ("db_write", {"slug": SLUG, "ops": [{"op": "delete", "path": "requests/q-1", "ifVersion": 1}]}),
@@ -847,3 +842,54 @@ def test_nothing_else_reaches_the_widget_or_the_apps_page(run_role, name, inp):
 def test_seats_never_get_the_app_tools(run_role):
     for name in ("db_list", "db_write_files", "publish_files"):
         assert "connector" in sp.decide({"agent_type": "red-team", "tool_name": MCP + name, "tool_input": {"slug": SLUG}})
+
+
+
+OLD = APP_POLICY["app_urls"][0]
+
+
+def test_every_folder_code_sends_from_is_accepted(run_role):
+    for path, f in (("cards/a", "out/send/a.json"), ("cards/a", "out/charts/a.json"),
+                    ("scenes/a", "out/column/w1/a.json"), ("scenes/a", "out/land/w1/a.json")):
+        assert tool("db_write_files", slug=SLUG, files=[{"op": "set", "path": path, "file_path": f}]) is None, f
+
+
+@pytest.mark.parametrize("path", ["out/send/x.json", "out/charts/x.json", "out/column/w1/x.json", "out/land/w1/x.json",
+                                  "out/widget/data.json", "out/../out/send/x.json", str(ROOT / "out/send/x.json")])
+def test_only_code_writes_the_files_that_go_to_the_app(run_role, path):
+    for name in ("Write", "Edit"):
+        assert "only code writes" in sp.decide(main(name, file_path=path))
+    assert sp.decide(main("Write", file_path="out/versions.json")) is None
+
+
+def old(**inp):
+    return sp.decide(main("ArtifactData", **({"url": OLD} | inp)))
+
+
+def test_the_old_app_tool_has_the_new_ones_limits(run_role):
+    doc = {"collection": "cards", "doc_id": "now~here~weather"}
+    sent = "out/send/now_here_weather.json"
+    assert old(action="list", collection="requests", out_dir="out/requests", cursor="a") is None
+    assert old(action="set", file_path=sent, if_version=3, **doc) is None
+    assert old(action="set", collection="scenes", doc_id="a~0", file_path="out/column/w1/p0.json") is None
+    assert old(action="delete", collection="scenes", doc_id="a~0", if_version=1) is None
+    for bad in ({"action": "set", "file_path": "out/hand.json", **doc}, {"action": "set", "data": {}, **doc}, {"action": "set", **doc},
+                {"action": "set", "collection": "requests", "doc_id": "q", "file_path": sent},
+                {"action": "delete", **doc}, {"action": "delete", "collection": "requests", "doc_id": "q"},
+                {"action": "batch", "writes": []}, {"action": "list", "collection": "talk"},
+                {"action": "list", "collection": "cards", "out_dir": "out/send"}, {"action": "get", **doc}, {}):
+        assert old(**bad) is not None, bad
+
+
+def test_an_app_calls_field_names_are_logged_and_never_their_values(run_role, monkeypatch, tmp_path):
+    import io
+    monkeypatch.setenv("BLUEBIRD_AUDIT_DIR", str(tmp_path))
+    call = main(MCP + "db_write_files", slug=SLUG, files=[CARD | {"uri": "file:///secret"}]) | {"session_id": "s1"}
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(call)))
+    assert sp.main() == 0
+    text = (tmp_path / "s1.jsonl").read_text()
+    line = json.loads(text)
+    assert line["decision"] == "checked" and "secret" not in text and "now~here" not in text
+    assert line["fields"] == ["files", "files[].file_path", "files[].ifVersion", "files[].op", "files[].path", "files[].uri", "slug"]
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(main("Read", file_path="README.md") | {"session_id": "s2"})))
+    assert sp.main() == 0 and not (tmp_path / "s2.jsonl").exists()

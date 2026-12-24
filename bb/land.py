@@ -200,6 +200,51 @@ def bake(lat: float, lon: float, get=None, cfg: dict | None = None) -> dict:
     }
 
 
+def box_id(lat: float, lon: float) -> str:
+    return "box" + doc_id(lat, lon)[4:]
+
+
+def bake_box(lat: float, lon: float, get=None, cfg: dict | None = None) -> dict:
+    """The block of land the live sky stands on when it is seen from above (collection `scenes`, id box-...)."""
+    c = cfg or settings()
+    if get is None:
+        from bb import net
+        get = net.default().get
+    b, sea = c["box"], c["sea_m"]
+    return {"kind": "box", "v": 1, "lat": round(lat, 4), "lon": round(lon, 4), "km": b["km"], "n": b["cells"],
+            **pack(heights(lat, lon, b["km"], b["cells"], b["zoom"], get, c["tiles"]), sea), "source": "Terrain Tiles on AWS"}
+
+
+RIDGES = ((16, 34), (9, 16), (4.5, 9), (1.6, 4.5))      # km from the place: the four rows of hills the widget draws, far to near
+FIELD_DEG, ACROSS = 64, 44                              # how wide the widget looks, and in how many steps
+
+
+def horizon(doc: dict) -> dict:
+    """The skyline from a place toward its best view, small enough for the Home Screen widget: the highest ground in each
+    of four bands of distance (m), and the towers in view as [across 0 to 1, height m, km away], tallest first."""
+    w, n, face = doc["wide"], doc["wide"]["n"], math.radians(doc["face"])
+    h = np.frombuffer(base64.b64decode(w["h"]), np.uint8).reshape(n, n).astype(float)
+    high = np.where(h == 0, 0, w["lo"] + w["span"] * ((h - 1) / 254) ** 2)
+    cell, ahead, field = w["km"] / (n - 1), doc["ahead_km"], math.radians(FIELD_DEG)
+
+    def at(east: np.ndarray, north: np.ndarray) -> np.ndarray:
+        x, y = (n - 1) / 2 + (east - ahead * math.sin(face)) / cell, (n - 1) / 2 - (north - ahead * math.cos(face)) / cell
+        return high[np.clip(np.rint(y).astype(int), 0, n - 1), np.clip(np.rint(x).astype(int), 0, n - 1)]
+
+    ridges = []
+    for a, z in RIDGES:
+        r = np.linspace(a, z, 40)
+        ridges.append([round(float(at(r * math.sin(face + u * field), r * math.cos(face + u * field)).max())) for u in np.linspace(-0.5, 0.5, ACROSS)])
+    low = min(min(r) for r in ridges)              # a high plain is drawn from its own floor, as a coast is from the sea
+    towers = []
+    for lat, lon, m in doc["towers"]:
+        e, k = ((lon - doc["lon"] + 180) % 360 - 180) * KM_PER_DEG * math.cos(math.radians(doc["lat"])), (lat - doc["lat"]) * KM_PER_DEG
+        u, away = ((math.atan2(e, k) - face + math.pi) % (2 * math.pi) - math.pi) / field + 0.5, math.hypot(e, k)
+        if 0 < u < 1 and away > 1.5:
+            towers.append([round(u, 3), round(m), round(away, 1)])
+    return {"ridges": [[x - low for x in r] for r in ridges], "towers": sorted(towers, key=lambda t: -t[1])[:26]}
+
+
 PLAN_SPOT = re.compile(r"-(\d{4,5})([ns])(\d{4,5})([ew])$")
 
 
@@ -240,7 +285,12 @@ def wanted(now, root: Path | None = None) -> list[tuple[float, float]]:
     from bb import plans, watch
     root = root or config.ROOT
     kv = config.load("places")["places"]["kville"]
-    seen = [x for x in watch.places(now, root)[0]] + [x for p in plans.upcoming(now, root) for x in (p.get("place"), p.get("to")) if x] + [kv]
+    try:
+        from bb import minutelink
+        mine = [s] if (s := minutelink._spot(now, root)) else []
+    except Exception:  # noqa: BLE001
+        mine = []
+    seen = mine + [x for x in watch.places(now, root)[0]] + [x for p in plans.upcoming(now, root) for x in (p.get("place"), p.get("to")) if x] + [kv]
     out: dict[str, tuple[float, float]] = {}
     for x in seen:
         if x.get("lat") is not None and x.get("lon") is not None:
@@ -263,14 +313,16 @@ def due(now, out_dir: Path, root: Path | None = None, get=None) -> tuple[list[di
     """Bake the land the app still lacks, `per_run` places a run: ([{doc_id, file}], errors). A place that fails is tried
     next hour and never uses up another's turn; a silent host is left alone after one request (`down_for_s`)."""
     have, docs, errors = on_page(root), [], []
-    for lat, lon in wanted(now, root):
-        k = doc_id(lat, lon)
+    spots = wanted(now, root)
+    order = [(x, n) for x in spots[:1] for n in (0, 1)] + [(x, n) for n in (0, 1) for x in spots[1:]]
+    todo = [((doc_id, box_id)[n](*x), (bake, bake_box)[n], *x) for x, n in order]
+    for k, make, lat, lon in todo:
         if k in have:
             continue
         if len(docs) >= int(settings()["per_run"]):
             break
         try:
-            text = json.dumps(bake(lat, lon, get), separators=(",", ":"))
+            text = json.dumps(make(lat, lon, get), separators=(",", ":"))
         except Exception as e:  # noqa: BLE001 - a drawing failing never stops the run; the page shows plain hills
             errors.append(f"land {k}: {type(e).__name__}: {str(e)[:100]}")
             continue

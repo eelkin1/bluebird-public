@@ -7,7 +7,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from bb import cards, config, pushtable, pushwords, render, units
+from bb import cards, config, pushofficial, pushtable, pushwords, render, units
 
 TZ = ZoneInfo("America/New_York")
 SENT = ("sent", "sending")
@@ -210,14 +210,17 @@ def series(plan_id: str, now: datetime, root: Path, hours: float = 48) -> list[t
     return sorted(out, key=lambda x: x[0])
 
 
-def newest(now: datetime, root: Path) -> dict | None:
-    """The newest record of today with trip numbers, hourly or 7:12 am."""
+def newest(now: datetime, root: Path, carry_h: float = 0) -> dict | None:
+    """The newest record of today with trip numbers, hourly or 7:12 am. Until today has one, last evening's counts if it is
+    no more than `carry_h` hours old (a run that starts before midnight and ends after it)."""
     w = config.load("tripwires")["watch"]
     files = [f for folder in (w["refresh"]["out_dir"], w["out_dir"]) for f in (root / folder).glob("*.json")]
     day = now.astimezone(TZ).date().isoformat()
+    carry = (now - timedelta(hours=carry_h)).strftime("%Y%m%dT%H%M%SZ")
     for f in sorted(files, key=lambda f: f.stem[1:], reverse=True)[:12]:
         rec = json.loads(f.read_text())
-        if rec.get("trip_days") and rec.get("local_date") == day and f.stem[1:] <= now.strftime("%Y%m%dT%H%M%SZ"):
+        fresh = rec.get("local_date") == day or (carry_h and f.stem[1:] >= carry)
+        if rec.get("trip_days") and fresh and f.stem[1:] <= now.strftime("%Y%m%dT%H%M%SZ"):
             return rec
     return None
 
@@ -285,7 +288,7 @@ def plan_line(place: dict, rec: dict, hist: list[dict], now: datetime, riders: l
     row = stay(rec, place["id"])
     c = pushwords.call(evs, now, place.get("plan_type") or "trip", starts_utc=starts(row),
                        before=before(hist, place["id"], evs[0][0], now),
-                       fallen=inch(row, now),
+                       fallen=inch(row, now), official=pushofficial.standing(evs, now),
                        also=[_also(r, rec, now) for r in riders if r["group"] not in ("snow", "snow_major")])
     if c is None:
         return None
@@ -437,6 +440,9 @@ def changed_line(place: dict, rec: dict, last: dict, c: dict, now: datetime) -> 
     evs[at] = (evs[at][0], c["p"])
     from bb import skeleton
     a = skeleton.advice(evs, place.get("plan_type") or "trip")
+    out = pushofficial.standing(evs, now)
+    if not a["act"] and (out is None or out):     # never "no need to change your plan" beside one, or not knowing
+        a = {**a, "do": ""}
     name, what, ago = pushwords.place(place.get("name")), pushwords.phrase(evs[at][0]), pushwords.ago(cards.utc_text(_at(last)), now)
     d, was = render.display_pct(c["p"]), render.pct_text(c.get("was", last["p"]))
     if "odds" in c["why"]:
@@ -450,5 +456,5 @@ def changed_line(place: dict, rec: dict, last: dict, c: dict, now: datetime) -> 
         timing = f"Likely starting {pushwords.clock(c['start_utc'])}."
     if "timing" in c["why"]:
         timing = f"Likely there by {pushwords.clock(c['inch_utc'])}, was {pushwords.clock(last['inch_utc'])}."
-        return pushwords.fit([head, timing, a["do"]], [])
-    return pushwords.fit([head, a["do"]], [_inch(evs) if at and evs[0][1] is not None else None, timing])
+        return pushwords.fit([head, timing, pushofficial.sentence(out, name), a["do"]], [])
+    return pushwords.fit([head, pushofficial.sentence(out, name), a["do"]], [_inch(evs) if at and evs[0][1] is not None else None, timing])

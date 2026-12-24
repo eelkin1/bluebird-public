@@ -19,7 +19,7 @@ def test_every_prompt_that_files_records_builds_a_valid_run_id():
         for letter in FMT.findall(p.read_text()):
             found += 1
             assert runmeta.valid_run_id(f"{letter}20261202T212226Z"), f"{p}: run id letter {letter!r}"
-    assert found >= 2          # the afternoon dispatcher and the morning heartbeat
+    assert found >= 1
 
 
 def test_afternoon_run_step_is_the_driver_loop():

@@ -162,7 +162,7 @@ def build(case_id: str, run_id: str, wn3_ref: str | None = None, partial_gaps: l
                      "not in the team number: " + sk._wn3_why((base.get(e) or {}).get("gaps", [])))
                   + f"; run {sk._et_clock(row.get('init_utc'))}, arrived {sk._et_clock(row.get('arrived_utc')) or 'not logged'}")
     if attribution:
-        s.say(f"If any WeatherNext number appears, include this line as it is: \"{attribution}\"")
+        s.say(f"If any WeatherNext 3 number appears, include this line as it is: \"{attribution}\"")
     for e in evs:
         cen = (base.get(e) or {}).get("centres") or {}
         for k, name in (("noaa", "American ensemble (GEFS)"), ("ecmwf", "European ensemble (ECMWF)"),
@@ -175,10 +175,18 @@ def build(case_id: str, run_id: str, wn3_ref: str | None = None, partial_gaps: l
             if fam.get("p") is not None:
                 s.num(f"base-{e}.snow_families.{k}.p", "pctword",
                       f"{fam.get('label') or k}: share of members reaching {e} ("
-                      + ("one of the three equal votes in the starting number" if (base.get(e) or {}).get("snow_blend")
+                      + ("one of the ensembles' equal votes in the starting number" if (base.get(e) or {}).get("snow_blend")
                          else "a second opinion, not in the starting number")
                       + f"; run {sk._et_clock(fam.get('init_utc'))})")
                 s.num(f"base-{e}.snow_families.{k}.n", "count", f"{fam.get('label') or k}: members counted")
+        for k, fam in ((base.get(e) or {}).get("snow_beside") or {}).items():
+            s.num(f"base-{e}.snow_beside.{k}.p", "pctword",
+                  f"{fam['label']}: share of members reaching {e} (from Open-Meteo; "
+                  + ("snow worked out from its water and temperature, all or nothing in 6-hour blocks, so shaky near "
+                     "freezing; " if (base.get(e) or {}).get("kind") == "snow_total" else "")
+                  + "shown to compare, never a vote and not in the starting number; "
+                  f"run {sk._et_clock(fam.get('init_utc'))})")
+            s.num(f"base-{e}.snow_beside.{k}.n", "count", f"{fam['label']}: members counted")
     for e in evs:
         for i, d in enumerate(((base.get(e) or {}).get("nbm_snow") or {}).get("days") or []):
             day = datetime.fromisoformat(d["date"]).strftime("%a %d %b")

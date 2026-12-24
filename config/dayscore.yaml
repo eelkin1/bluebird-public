@@ -22,6 +22,7 @@ names:
   ecmwf: Raw European model
   gefs_om: Raw American model
   geps: Raw Canadian model
+  wn2: Raw WeatherNext 2 model
   kalshi: Boston betting market
 kalshi: {series: {KXHIGHTBOS: high}, place: kbos}   # tomorrow's low opens after the morning log
 # "Did it beat the official forecast?" on one question or trip (bb/officialcall.py)

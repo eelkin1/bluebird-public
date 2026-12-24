@@ -63,6 +63,13 @@ runs:
     from_date: "2026-12-14"
     ref: origin/main
     pattern: "ops/runs/watchdog/w{date:%Y%m%d}T*.json"
+  watcher:
+    kind: daily
+    local_time: "07:47"
+    due_minutes: 90
+    from_date: "2026-12-24"
+    ref: origin/main
+    pattern: "ops/runs/watcher/t{date:%Y%m%d}T*.json"
   wn3_fetch:                  # routine wn3-fetch, hourly :05; one wn3-cache folder per main cycle
     kind: cycles
     hours_utc: [0, 6, 12, 18]

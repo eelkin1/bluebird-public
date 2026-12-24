@@ -33,14 +33,14 @@ def test_missing_old_two_numbers_and_unreadable():
 
 
 def test_what_the_run_wrote_lays_over_the_listing(tmp_path, monkeypatch):
-    ld = tmp_path / "out/listing"
+    ld = tmp_path / "out/listing/cards"
     ld.mkdir(parents=True)
     (ld / "a.json").write_text(json.dumps({"data": _card("now/dashboard/top", issued=NOW - timedelta(hours=5))}))
     (ld / "b.json").write_text(json.dumps({"data": _card("now/weather/here")}))
     b = tmp_path / "out/hour_batch.json"
     b.write_text(json.dumps({"writer": "w1", "writes": [{"op": "set", "collection": "cards",
                                                           "doc_id": "now~dashboard~top", "data": _card("now/dashboard/top")}]}))
-    monkeypatch.setattr(usercheck, "cfg", lambda: dict(CFG, enabled=True, listing_dir="out/listing",
+    monkeypatch.setattr(usercheck, "cfg", lambda: dict(CFG, enabled=True, listing_dir="out/listing/cards",
                                                        out_dir="ops/runs/usercheck", quiet_until="2026-12-28"))
     out = usercheck.run("w20261222T152700Z", NOW, tmp_path, [b])
     assert out["result"] == "clean" and out["quiet"] is True
@@ -56,3 +56,14 @@ def test_a_day_above_the_whole_stay_is_named_quietly():
     trip = _card("trips/tp1/plan", {"answer": {"p": 0.5, "line_m": 0.0254}, "days": days})
     ps = usercheck.problems([_card("now/dashboard/top"), _card("now/weather/here"), trip], NOW, CFG)
     assert [p["key"] for p in ps] == ["day_above_stay:trips/tp1/plan:2026-12-22"]
+
+
+def test_it_reads_the_folder_the_listing_is_saved_in():
+    """"""
+    from bb import appdb
+    assert usercheck.cfg()["listing_dir"] == f"{appdb.FOLDERS['cards']}/cards"
+
+
+def test_a_finished_flights_card_is_not_called_old():
+    gone = _card("trips/fl-1/plan", {"ended": True, "days": []}, issued=NOW - timedelta(days=3))
+    assert usercheck.problems([_card("now/dashboard/top"), _card("now/weather/here"), gone], NOW, CFG) == []

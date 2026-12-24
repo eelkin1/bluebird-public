@@ -1,12 +1,6 @@
 {
   "_about": "Scheduled tasks a run may start, by trigger ID: the main session's fire_trigger (if a session ever has it) and bb.fire (the fire API, errata 35). The whole fire text must match text_regex; bb.fire reads the task's API token from the environment variable token_env (set by Owner in bluebird-run, never in the repo). Any other task is refused.",
   "triggers": {
-    "trig_01EXAMPLEf4344f46173cd2e": {
-      "name": "bluebird-alert",
-      "text_regex": "Bluebird test [0-9]{2}/[0-9]{2} · [0-9A-F]{4}|QUIET [0-9A-F]{4}",
-      "note": "Level 1.7 spike lines only; the alert level replaces this with the code-template rule.",
-      "token_env": "BLUEBIRD_FIRE_TOKEN_ALERT"
-    },
     "trig_01EXAMPLEf7c0035e7fc3979": {
       "name": "desk-briefing",
       "text_regex": "case:[a-z0-9][a-z0-9_-]{0,63};tier:(standard|full)|case:test-[A-Za-z0-9_-]{4,60};tier:test",

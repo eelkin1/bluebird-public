@@ -18,6 +18,17 @@ sources: [calendar, gmail, chat]
 calendars_read: [primary, Calendar A, Calendar B]
 calendars_trusted: [Calendar A, Calendar B]
 accepted_responses: [accepted, tentative]
+mail:
+  first_days: 60
+  overlap_days: 7
+  page_size: 15            # small pages: 50 threads came back too big for the run to open
+  view: THREAD_VIEW_SUMMARY
+  searches:                # examples: write your own in Gmail's search words
+    reservations: "category:reservations"
+    bookings: "subject:(booking OR reservation)"
+    tickets: "subject:ticket"
+left_out_reasons: [no_date, no_place, not_his, called_off, past]   # why the Registrar left out something it looked into
+hold_max_days: 400         # a booking further off than lookahead_days is held, and asked about once it is near enough
 cancel_after_misses: 2    # a calendar-only plan is cancelled after this many complete calendar reads in a row miss it
 base_mismatch_h: 12       # D2: a flight to the next home base landing further than this from its row gets a Now-tab line
 blocked_domain_suffixes: [.test]    # organiser or attendee domain: the event is dropped
@@ -110,7 +121,9 @@ recheck_days: [14, 7, 3, 1]   # the automatic re-checks before a plan starts (Ag
 shift_sheet_id: null
 
 context_servers: {calendar: [Google_Calendar, Google-Calendar], gmail: [Gmail], sheet: [Google_Sheets, Google-Sheets]}
-context_servers_ignored: [claude-code-remote]
+# Connectors Claude's platform attaches by itself. Any other is written in the run record as new and never stops the run: the hook
+# refuses every tool not named in ops/policy/context_tools.json, whoever added it.
+context_servers_known: [claude-code-remote, claude-artifacts, ccd_session]
 
 cards:
   stale_after_h: 30        # one missed 7:05 am run and the Now-tab plan card shows as stale

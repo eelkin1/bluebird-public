@@ -15,9 +15,9 @@ from zoneinfo import ZoneInfo
 
 from bb import cards, config, modelcheck, units
 
-LABELS = {"hrrr": "HRRR", "rrfs": "RRFS", "gfs": "GFS", "ecmwf": "ECMWF ensemble", "geps": "Canadian ensemble",
+LABELS = {"hrrr": "HRRR", "rrfs": "RRFS", "gfs": "GFS", "ecmwf": "ECMWF ensemble", "geps": "Canadian ensemble", "wn2": "WeatherNext 2",
           "rtma": "RTMA analysis", "urma": "URMA analysis"}
-ORDER = ["hrrr", "rrfs", "gfs", "ecmwf", "geps"]
+ORDER = ["hrrr", "rrfs", "gfs", "ecmwf", "geps", "wn2"]
 DAYS = 3
 
 
@@ -94,7 +94,7 @@ def build(places: list[dict], now: datetime, slot: str, root: Path | None = None
             first = now.astimezone(ZoneInfo(p.get("tz") or "America/New_York")).date().isoformat()
             first = max(first, str(p.get("from") or ""))          # a plan place: from its first day
             days = [d for d in pl["days"] if d["date"] >= first][:DAYS]
-            ens = m in ("ecmwf", "geps")
+            ens = m in ("ecmwf", "geps", "wn2")
             text, drows = ens_text(days) if ens else det_text(days)
             if not text:
                 continue

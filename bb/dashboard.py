@@ -92,19 +92,19 @@ def gather(now: datetime, root: Path | None = None, batch: Path | None = None) -
         parts = [_f(o["temp_c"]), f"wind {_mph(o['wind_ms'])}" if o.get("wind_ms") is not None else None,
                  f"gusts {_mph(o['gust_ms'])}" if o.get("gust_ms") else None]
         weather.append(fig(f"{', '.join(p for p in parts if p)}, observed {when}", "METAR"))
-    hours = m.get("hours") or []
+    hours, src = m.get("hours") or [], m.get("source") or "Open-Meteo"
     if hours:
         temps = [h["temp_c"] for h in hours if h.get("temp_c") is not None]
         wet = max((h.get("precip_prob") or 0) for h in hours)
         snow = sum((h.get("snow_cm") or 0) for h in hours)
         gust = max((h.get("gust_ms") or 0) for h in hours)
         if temps:
-            weather.append(fig(f"next {len(hours)} h: {_f(min(temps))} to {_f(max(temps))}", "Open-Meteo"))
-        weather.append(fig(f"next {len(hours)} h: rain or snow chance up to {wet}%", "Open-Meteo"))
+            weather.append(fig(f"next {len(hours)} h: {_f(min(temps))} to {_f(max(temps))}", src))
+        weather.append(fig(f"next {len(hours)} h: rain or snow chance up to {wet}%", src))
         if snow >= 0.5:
-            weather.append(fig(f"next {len(hours)} h: about {snow / 2.54:.1f} in of snow", "Open-Meteo"))
+            weather.append(fig(f"next {len(hours)} h: about {snow / 2.54:.1f} in of snow", src))
         if gust:
-            weather.append(fig(f"next {len(hours)} h: gusts up to {_mph(gust)}", "Open-Meteo"))
+            weather.append(fig(f"next {len(hours)} h: gusts up to {_mph(gust)}", src))
     briefs = []
     since = now - timedelta(hours=int(c["briefing_hours"]))
     for cs in sweep.cases(root):

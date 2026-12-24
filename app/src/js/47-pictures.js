@@ -11,7 +11,7 @@ const PIC_Q = {
   snow_m: { label: "Snow", unit: " in", of: (m) => m / 0.0254, tick: 0 },
   gust_ms: { label: "Gusts", unit: " mph", of: msToMph, tick: 10 },
 };
-const CENTRE = { noaa: "American", ecmwf: "European", canada: "Canadian" };
+const CENTRE = { noaa: "American", ecmwf: "European", canada: "Canadian", google: "WeatherNext" };
 const pic = { span: "2d", q: "", day: "", split: {} };
 /** Does a value count toward the chance? Cold is a low at or below its line; the rest are at or past it. */
 const reaches = (q, v, line) => (q === "low_k" ? v <= line + 1e-9 : v >= line - 1e-9);
@@ -91,15 +91,22 @@ function campRows(rows, q, line, opts) {
   for (const r of have) {
     const vals = r.vals.filter(isNum).sort((a, b) => a - b), many = vals.length > 1, bins = [];
     for (const v of vals) { const b = bins[bins.length - 1], on = isNum(line) ? reaches(q, v, line) : true; if (b && x(v) - b.at < 7 && b.on === on) b.vs.push(v); else bins.push({ at: x(v), vs: [v], on }); }
+    const center = (b) => b.vs.reduce((s, v) => s + x(v), 0) / b.vs.length, size = (b) => (b.vs.length > 1 ? Math.max(6, Math.min(11, 3.7 * Math.sqrt(b.vs.length))) : 3.7);
+    for (let i = 1; i < bins.length; i++) {            // two that would cover each other's number are one
+      const a = bins[i - 1], b = bins[i];
+      if (a.on === b.on && a.vs.length + b.vs.length > 2 && center(b) - center(a) < size(a) + size(b) - 2) { a.vs.push(...b.vs); bins.splice(i, 1); i = Math.max(0, i - 2); }
+    }
     const svg = svgEl("svg", { viewBox: `0 0 ${W} ${rowH}`, class: "chart mrow", "aria-hidden": "true" });
     svg.append(svgEl("line", { x1: pad, x2: W - pad, y1: rowH / 2, y2: rowH / 2, class: "grid" }));
     if (isNum(line)) svg.append(svgEl("line", { x1: x(line), x2: x(line), y1: 0, y2: rowH, class: "want" }));
+    const counts = [];
     for (const b of bins) {
-      const cx = b.vs.reduce((s, v) => s + x(v), 0) / b.vs.length, n = b.vs.length;
+      const cx = center(b), n = b.vs.length;
       if (!many) { svg.append(svgEl("rect", { x: cx - 4, y: rowH / 2 - 4, width: 8, height: 8, transform: `rotate(45 ${cx} ${rowH / 2})`, class: "one" })); continue; }
-      svg.append(svgEl("circle", { cx, cy: rowH / 2, r: Math.min(11, 3.7 * Math.sqrt(n)), class: b.on ? "on" : "off" }));
-      if (n > 2) svg.append(svgText(cx, rowH / 2 + 3.6, String(n), "n" + (b.on ? " on" : "")));
+      svg.append(svgEl("circle", { cx, cy: rowH / 2, r: size(b), class: b.on ? "on" : "off" }));
+      if (n > 1) counts.push(svgText(cx, rowH / 2 + 3.6, String(n), "n" + (b.on ? " on" : "")));
     }
+    svg.append(...counts);          // over every dot, so a neighbor never covers one
     const mid = vals[Math.floor(vals.length / 2)], say = many ? `${picNum(q, vals[0])} to ${picNum(q, vals[vals.length - 1])}${Q.unit}, middle ${picNum(q, mid)}` : picNum(q, mid) + Q.unit;
     box.append(h("div.mr", { role: "group", "aria-label": r.label + ": " + say }, h("div.between.mr-l", h("span", r.label), h("span.small.tabnum", many && isNum(line) ? `${vals.filter((v) => reaches(q, v, line)).length} of ${vals.length} reach it` : say)), svg));
   }
@@ -114,7 +121,15 @@ function campRows(rows, q, line, opts) {
 /** The rows for one day of a place's hours card. */
 function dayRows(p, date, q) {
   const d = arr(p.days).find((x) => x.date === date);
-  return !d ? [] : arr(p.models).map((m) => { const v = obj(obj(d.models)[m.id])[q]; return { label: m.label, vals: Array.isArray(v) ? v : isNum(v) ? [v] : [] }; }).filter((r) => r.vals.length);
+  return !d ? [] : arr(p.models).map((m) => { const v = obj(obj(d.models)[m.id])[q]; return { label: m.label, beside: m.beside === true, vals: Array.isArray(v) ? v : isNum(v) ? [v] : [] }; }).filter((r) => r.vals.length);
+}
+/** What to know about a model shown beside the others and counted in nothing (bb.pictures `beside`), for this quantity. */
+function besideNote(p, q) {
+  const m = arr(p.models).find((x) => x.beside);
+  if (!m) return null;
+  const say = arr(m.lacks).includes(q) ? `${m.label} doesn't forecast ${PIC_Q[q].label.toLowerCase()}.`
+    : (q === "high_k" || q === "low_k") && m.every_h > 3 ? `${m.label} gives a reading only every ${m.every_h} hours, so its ${q === "high_k" ? "highs can sit a little low" : "lows can sit a little high"}.` : "";
+  return say ? h("p.small.beside", say) : null;
 }
 /** Under a trip's 20 dots: the same futures, split by the centre they came from. */
 function splitDots(plan) {
@@ -122,7 +137,8 @@ function splitDots(plan) {
   if (by.length < 2) return null;
   const id = str(plan.id), on = !!pic.split[id];
   return h("div.split", h("button.link", { type: "button", "aria-expanded": String(on), onclick: () => { pic.split[id] = !pic.split[id]; render(false); } }, on ? "Hide what each model says" : "What each model says"),
-    on ? campRows(by.map((m) => ({ label: CENTRE[m.centre] || str(m.centre), vals: m.dots_m })), "snow_m", d.line_m) : null);
+    on ? campRows(by.map((m) => ({ label: CENTRE[m.centre] || str(m.centre), vals: m.dots_m })), "snow_m", d.line_m) : null,
+    on && by.some((m) => m.beside) ? h("p.small", "WeatherNext is Google's model. It's here to compare, and isn't in the chance or the 20 dots above.") : null);
 }
 const WHOSE = {
   nbm: (n) => `The ${n}% is the National Blend, which mixes many models and corrects them against past weather.`,
@@ -139,7 +155,8 @@ function whyDiffer(p, pc, rows, why) {
   return whose + `Below ${rows.length === 1 ? "is one raw model" : "are raw models"}, uncorrected.`
     + (Math.abs(gap) >= 20 ? ` Right now they lean ${lean[gap > 0 ? 0 : 1]}.` : "")
     + (p.days > 1 ? " Both are for the likeliest day, " + dateLabel(p.date) + "." : "")
-    + (/American ensemble/.test(why) ? " The American row is a separate copy, perhaps of another run, so it can differ from the American number above." : "");
+    + (/American ensemble/.test(why) ? " The American row is a separate copy, perhaps of another run, so it can differ from the American number above." : "")
+    + (rows.some((r) => r.beside) ? " WeatherNext is here to compare and isn't counted in the chance." : "");
 }
 /** A watched event, opened: its number, how it got there, and what each model says about its biggest day. */
 function openCase(x) {
@@ -149,7 +166,7 @@ function openCase(x) {
   const ln = chanceLine(p.history, x.card.issued_utc, tz, "The chance over time");
   if (ln) body.append(ln);
   const q = str(p.quantity), rows = place && PIC_Q[q] ? dayRows(place, date, q) : [], mr = rows.length ? campRows(rows, q, isNum(p.line) ? p.line : null) : null;
-  if (mr) body.append(h("div", h("div.pic-h", "What each model says, " + dateLabel(date)), h("p.why-differ", whyDiffer(p, x.pct, rows, str(x.why))), mr));
+  if (mr) body.append(h("div", h("div.pic-h", "What each model says, " + dateLabel(date)), h("p.why-differ", whyDiffer(p, x.pct, rows, str(x.why))), mr, besideNote(place, q)));
   if (place) body.append(h("a.btn.block", { href: "#hours-" + place.place, onclick: () => closeSheet() }, "Hour by hour"));
   openSheet(plainPlaces(x.title), body);
 }
@@ -296,13 +313,14 @@ function modelDay(p) {
     h("div.segctl.q" + qs.length, { role: "group", "aria-label": "Show" }, ...qs.map((k) => h("button", { type: "button", "aria-current": String(k === q), onclick: () => { pic.q = k; render(false); } }, PIC_Q[k].label))),
     h("div.chips.day-chips", ...days.map((d) => h("button.chip" + (d.date === day ? ".on" : ""), { type: "button", "aria-pressed": String(d.date === day), onclick: () => { pic.day = d.date; render(false); } }, dateLabel(d.date).split(" ").slice(0, 2).join(" ").replace(",", "")))),
     h("p.small.day-of", dateLabel(day) + (part ? ", what is left of the day" : "") + (PIC_Q[q].name ? ": " + PIC_Q[q].name : "")),
-    campRows(dayRows(p, day, q), q, null));
+    campRows(dayRows(p, day, q), q, null), besideNote(p, q));
 }
 /** What the chart is made of and how old it is, in one line. */
 function hoursFrom(p) {
   const ens = arr(p.models).filter((m) => m.ensemble), missing = Object.values(CENTRE).filter((c) => !ens.some((m) => m.label === c));
-  const run = ens.map((m) => m.run_utc).sort()[0];
-  return "From the " + ens.map((m) => m.label).join(", ").replace(/, ([^,]*)$/, " and $1") + " models, equal shares; the oldest run is from " + when(run, p.tz).replace(":00", "") + (missing.length ? ". The " + missing.join(" and ") + " model hasn't come in" : "") + "."
+  const pool = ens.filter((m) => !m.beside), side = ens.find((m) => m.beside), run = pool.map((m) => m.run_utc).sort()[0];
+  return "From the " + pool.map((m) => m.label).join(", ").replace(/, ([^,]*)$/, " and $1") + " models, equal shares; the oldest run is from " + when(run, p.tz).replace(":00", "") + (missing.length ? ". The " + missing.join(" and ") + " model hasn't come in" : "") + "."
+    + (side ? ` ${side.label} is Google's model, shown only to compare; its run is from ${when(side.run_utc, p.tz).replace(":00", "")}.` : "")
     + (p.hourly ? "" : " The hourly line for the next two days is missing right now.") + " Times are local to " + p.title + ".";
 }
 VIEWS.hours = (id) => {

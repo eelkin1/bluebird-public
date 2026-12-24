@@ -1,12 +1,20 @@
-# The Home Screen widget (step 4 V3; bb/widgetfeed.py writes its data, app/widget/ is the widget).
 url: https://claude.ai/artifact/EXAMPLE3a2627b40813629
+link: https://claude.ai/artifact/EXAMPLE6dc347516b06657
 out_file: out/widget/data.json
-out_dir: ops/runs/widget    # one small record a day of what was published
-max_items: 4                # what is on watch, the first in worth at the top
-points: 3                   # of the Dashboard's highlights, how many the largest size may show
+out_dir: ops/runs/widget
+carry_h: 3                  # just after midnight, before the day's first numbers: last evening's, this many hours old at most
+max_items: 3                # what is on watch, the first in worth at the top, then what the models split on most
 near_tie: 10                # points: a heads-up this close under a likelier item still goes above it
 days: 7                     # days of odds under an answer
 plan_ahead_days: 10         # a plan starting later than this isn't on the widget yet
 max_bytes: 16000            # the widget host's limit for the data file
-link: https://claude.ai/artifact/EXAMPLE6dc347516b06657
-strip_slot_min: 6      # the 2-hour strip: one bar for each 6 minutes, at the highest chance in them (the widget draws 24 at most)
+short_names: {wn2: Google}  # WeatherNext, in the width of a column of four
+min_models: 2               # fewer ensembles than this can't disagree: no picture
+official_days: 2            # an official Watch or Advisory starting this soon opens the picture
+beats_official: 50          # percent: a chance this big opens it instead
+lean_points: 15             # the raw models' share past the line this far from Bluebird's chance is said in words
+move_hours: 24              # a chance is compared with itself this long ago
+move_points: 10             # and a shown change this big is said
+range_days: 5               # a quiet week: how far ahead to look for what the models split on
+wide: {high_k: 5.6, precip_m: 0.0254, snow_m: 0.0508, gust_ms: 9}   # SI: a spread between the runs that counts as a lot (10°F, 1 in, 2 in, 20 mph)
+sky_steps: 14               # of the models' own output times, to paint the sky with (about 2 days)
