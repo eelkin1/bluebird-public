@@ -1,0 +1,20 @@
+enabled: true
+seats: [ensemble-analyst, local-analyst, mesoscale-analyst, observations-analyst, red-team, wildcard]
+show_max: 4              # past storms (or cold nights, windy days) in one forecaster's brief: the most alike, then the newest
+lean_from: 15            # separate stretches of weather before a forecaster is shown how its chances ran against what happened
+bands: [0, 0.2, 0.4, 0.6, 1.01]
+argued_chars: 420        # how much of its own old reasoning is quoted back
+hunches_max: 4           # its ideas about the models, with how each has done since
+gap_h: 12                # questions at one place whose hours overlap, or nearly, are about the same storm
+# The reviewer (the Scorekeeper, in the morning run) writes why, once for each storm that has settled.
+review:
+  max_per_run: 2         # with four at once the Scorekeeper ran out of turns
+  back_days: 14          # a storm not explained by then stays without a reason
+  hunches_max: 6
+  plain: 0.1             # no reason is written when every chance was this close to what happened
+  argued_chars: 900
+  why_chars: 700
+  seat_chars: 320
+  plain_why_chars: 380   # the same in everyday words, for the Scorecard
+  plain_seat_chars: 200
+  near_km: 30            # snow measured around the place, so one gauge on a hill isn't taken for the town

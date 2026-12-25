@@ -58,7 +58,7 @@ def town(row: dict) -> dict | None:
     return {"id": slug[:40], "name": str(m["place"]), "lat": float(m["lat"]), "lon": float(m["lon"])}
 
 
-def _trip(at: datetime, cfg: dict, root=None) -> dict | None:
+def _trip(at: datetime, cfg: dict, root=None, past: bool = False) -> dict | None:
     from bb import plans
     try:
         reg = plans.read_registry(root)
@@ -66,7 +66,7 @@ def _trip(at: datetime, cfg: dict, root=None) -> dict | None:
         return None
     t = at.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     for p in sorted(reg.values(), key=lambda x: str(x.get("start")), reverse=True):
-        if (p.get("type") in cfg.get("trip_types", []) and p.get("status") == "active" and p.get("moves_base") is True
+        if (p.get("type") in cfg.get("trip_types", []) and p.get("status") in (("active", "ended") if past else ("active",)) and p.get("moves_base") is True
                 and str(p.get("start")) <= t <= str(p.get("end")) and isinstance(p.get("place"), dict)):
             code = p["place"].get("code")
             zone = p.get("tz") if p.get("tz_fits", True) and p.get("tz") else home_base(at, cfg).get("tz", "America/New_York")
@@ -133,7 +133,7 @@ def manual(when: datetime, cfg: dict | None = None, root=None) -> dict | None:
     return {**last["place"], "since": last["at_utc"], "until": _z(until), "named": bool(last.get("named")), "change_id": last["id"]} if when < until else None
 
 
-def at(when: datetime, cfg: dict | None = None, root=None, trips: bool = True) -> dict:
+def at(when: datetime, cfg: dict | None = None, root=None, trips: bool = True, past: bool = False) -> dict:
     """{place, tz, stations, source"""
     c = _cfg(cfg)
     if trips:
@@ -146,7 +146,7 @@ def at(when: datetime, cfg: dict | None = None, root=None, trips: bool = True) -
                     "lat": m["lat"], "lon": m["lon"], "base": m.get("base"), "id": m["id"], "since": m["since"],
                     "town": next((town(r) for r in _rows(c) if m.get("base") and r["place"] == m["name"]), None),
                     "until": m["until"], "named": m["named"]}
-        t = _trip(when, c, root)
+        t = _trip(when, c, root, past)
         if t:
             return t
     h = home_base(when, c)
@@ -155,23 +155,91 @@ def at(when: datetime, cfg: dict | None = None, root=None, trips: bool = True) -
 
 
 def tz(when: datetime, cfg: dict | None = None, root=None) -> str:
-    return at(when, cfg, root)["tz"]
+    return at(when, cfg=cfg, root=root)["tz"]
+
+
+def stays(when: datetime, days: float | None = None, cfg: dict | None = None, root=None) -> list[dict]:
+    """"""
+    c = _cfg(cfg)
+    end = when + timedelta(days=days) if days is not None else None
+    m = manual(when, c, root) if c.get("manual") else None
+    moves = {t for t in _booked(c, root) if t > when and (end is None or t <= end)} | ({_utc(m["until"])} if m else set())
+    out: list[dict] = []
+    for t in [when, *sorted(moves)]:
+        look = t if t == when else t + timedelta(seconds=1)      # a trip still holds at its own last second
+        x = at(look, cfg=c, root=root)
+        pt = _point(x, home_base(look, c), root)
+        s = {"from_utc": _z(t), "until_utc": None, "place": x["place"], "tz": x["tz"], "source": x["source"], "plan_id": x.get("plan_id"),
+             "lat": round(pt[0], 4) if pt else None, "lon": round(pt[1], 4) if pt else None}
+        if out and all(out[-1][k] == s[k] for k in ("place", "source", "plan_id", "lat", "lon")):
+            continue
+        if out:
+            out[-1]["until_utc"] = s["from_utc"]
+        out.append(s)
+    return out
+
+
+def town_on(day: str, got: list[dict]) -> dict:
+    """The stay (from `stays`) that speaks for a local date"""
+    a, b = config.load("whereabouts")["day_hours"]
+    d, best, most = datetime.fromisoformat(day), got[0], timedelta(0)
+    for s in got:
+        z = ZoneInfo(s["tz"])
+        lo, hi = d.replace(hour=a, tzinfo=z), d.replace(hour=b, tzinfo=z)
+        end = _utc(s["until_utc"]) if s["until_utc"] else hi
+        spent = min(hi, end) - max(lo, _utc(s["from_utc"]))
+        if spent > most or (most == timedelta(0) and _utc(s["from_utc"]) < hi):
+            best, most = s, max(spent, timedelta(0))
+    return best
+
+
+def away(spot: dict, when: datetime, days: int, near_km: float, cfg: dict | None = None, root=None) -> dict[str, str]:
+    """{local date"""
+    from bb import anyplace
+    first = when.astimezone(ZoneInfo(tz(when, cfg, root))).date()
+    midnight = datetime(first.year, first.month, first.day, tzinfo=ZoneInfo(tz(when, cfg, root)))
+    got = stays(midnight, days + 1, cfg, root)
+
+    def there(s: dict) -> bool:
+        return s["lat"] is None or anyplace.km(s["lat"], s["lon"], spot["lat"], spot["lon"]) <= near_km
+    out: dict[str, str] = {}
+    for n in range(days + 1):
+        d = first + timedelta(days=n)
+        on = []
+        for s in got:
+            z = ZoneInfo(s["tz"])
+            a, b = (datetime(x.year, x.month, x.day, tzinfo=z) for x in (d, d + timedelta(days=1)))
+            if _utc(s["from_utc"]) < b and (s["until_utc"] is None or _utc(s["until_utc"]) > a):
+                on.append(s)
+        if on and not any(there(s) for s in on):
+            out[d.isoformat()] = on[-1]["place"]
+    return out
 
 
 def describe(when: datetime, cfg: dict | None = None, root=None) -> str:
     """"""
     c = _cfg(cfg)
-    here = at(when, c, root)
-    cur = home_base(when, c)
     rows = _rows(c)
-    later = rows[rows.index(cur) + 1:][:2] if cur in rows else [r for r, t in switches(c) if t > when][:2]
 
-    def day(r: dict) -> str:
-        d = datetime.fromisoformat(str(r["from"]))
-        return f"{d.day} {d:%b}"
-    nxt = ", ".join(f"{r['place']} from {day(r)}" for r in later)
-    trip = f" on a trip to {here['place']}" if here["source"] == "trip" else f" in {here['place']}"
-    return trip.strip() + (f" ({nxt})" if nxt else "")
+    def day(t: datetime, zone: str) -> str:
+        d = t.astimezone(ZoneInfo(zone))
+        return f"{d:%a} {d.day} {d:%b}"
+    got = stays(when, None, c, root)
+    cur = home_base(when, c)
+    bits, k = [], 0
+    for k, s in enumerate(got):
+        trip = s["source"] == "trip"
+        if k and not trip and got[k - 1]["source"] != "trip":
+            break                                    # a home-base move, said below
+        bits.append((f"{'on ' if not k else ''}a trip to {s['place']}" if trip else f"in {s['place']}")
+                    + (f" until {day(_utc(s['until_utc']) - timedelta(seconds=1), s['tz'])}" if trip and s["until_utc"] else ""))
+        if not trip and not (k + 1 < len(got) and got[k + 1]["source"] == "trip"):
+            break
+        if not trip and k + 1 < len(got):            # home, with a trip to come: say when it starts
+            bits[-1] += f" until {day(_utc(s['until_utc']), s['tz'])}"
+    later = [r for r in (rows[rows.index(cur) + 1:] if cur in rows else [r for r, t in switches(c) if t > when])][:2]
+    nxt = ", ".join(f"{r['place']} from {datetime.fromisoformat(str(r['from'])).day} {datetime.fromisoformat(str(r['from'])):%b}" for r in later)
+    return ", then ".join(bits[:6]) + (f" ({nxt})" if nxt else "")
 
 
 def _point(here: dict, row: dict, root=None) -> tuple[float, float] | None:
@@ -272,6 +340,7 @@ def here(when: datetime, cfg: dict | None = None, root=None) -> dict:
     out["lat"], out["lon"] = (round(pt[0], 3), round(pt[1], 3)) if pt else (None, None)
     out["sun"] = sun.summary(pt[0], pt[1], when, zone) if pt else None
     out["next"] = _next_move(when, c, root)
+    out["stays"] = stays(when, float(config.load("whereabouts")["stays_days"]), c, root)      # the town of each coming day, for the app
     return out
 
 

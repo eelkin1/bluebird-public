@@ -9,6 +9,7 @@ dependencies = [
     "eccodeslib>=2.50.0.34",
     "numcodecs>=0.15",
     "numpy>=2.5.5",
+    "pillow>=13.0.0",
     "pint>=0.26.2",
     "pyyaml>=6.0.4",
 ]

@@ -286,7 +286,7 @@ def step_decide(st: dict, now: datetime | None) -> dict | None:
                                "--appstate", str(_out("appstate.json"))] + _at(now)
                      + (["--no-commit"] if st.get("no_commit") else []))
     _log(st, "alert outlook", code)
-    first = out.strip().splitlines()[0] if out.strip() else ""
+    first = (alert.told(out) or [""])[0]
     if code == alert.SENT and first.startswith("PUSH: "):
         st["alert"] = "kv-outlook-" + st["slot"].split("-", 1)[1]
         st["step"] = "pushed"
@@ -328,7 +328,7 @@ def step_fail_push(st: dict, now: datetime) -> dict | None:
     code, out = alert.kv_fail(st["run"], st["slot"] or st["run"], st["reason"] or "other", now, _root(),
                               do_commit=not st.get("no_commit"))
     _log(st, "failure push", code)
-    lines = out.strip().splitlines()
+    lines = alert.told(out)
     if code == alert.SENT and lines and lines[0].startswith("PUSH: "):
         st["fail_alert"] = lines[1].removeprefix("ALERT: ") if len(lines) > 1 else None
         st["step"] = "fail_pushed"

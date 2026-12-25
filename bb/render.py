@@ -2,7 +2,7 @@
 
 Formats: pct (probability as a displayed percent), word (the probability word for the displayed
 percent), pctword ("likely (65%)"), freq ("about 4 in 10", for safety-relevant events), degF,
-degFdelta, in, mph, hours, count.
+degFdelta, in, mph, hours, count, line (an event in words, amount included: "3 inches or more of rain").
 
     bb render --case <id> --run RUN
 
@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import re
 import sys
 from pathlib import Path
 
@@ -30,8 +31,40 @@ WORDS = [  # (lower, lower inclusive, upper, upper inclusive, phrase): half-open
     (80, False, 95, True, "very likely"),
     (95, False, 100, True, "almost certain"),
 ]
-FORMATS = {"pct", "share", "word", "pctword", "freq", "degF", "degFdelta", "in", "mph", "hours", "count", "quote"}
+FORMATS = {"pct", "share", "word", "pctword", "freq", "degF", "degFdelta", "in", "mph", "hours", "count", "quote", "line"}
+STARTS = re.compile(r"(?:^|\n|[.!?:]\s|[.!?]\*\*\s)[\s>#*-]*$")      # a sentence, heading or bullet starts here
 PROB_FORMATS = {"pct", "word", "pctword", "freq"}
+SMALL = {0.5: "half an inch", 1.0: "an inch"}
+
+
+def _amount(m: float) -> str:
+    inches = round(units.from_si(m, "length", "inch"), 2)
+    return SMALL.get(inches) or f"{inches:g} inches"
+
+
+def phrase(ev: dict) -> str:
+    """The event in a few words, from its variable and line; its own wording when code has no phrase for it."""
+    th = ev.get("threshold") or {}
+    v, var, cold = th.get("value"), ev.get("variable"), str(th.get("op", ">=")).startswith("<")
+    if v is not None and var == "snow_depth_new":
+        return "any snow" if v < 0.005 else f"{_amount(v)} or more of snow"
+    if v is not None and var == "ice_accretion":
+        return "freezing rain" if v < 0.001 else f"{_amount(v)} or more of ice"
+    if v is not None and var == "precip_amount":
+        if v < 0.001:
+            return "rain or snow" if "snow" in (ev.get("wording") or "").lower() else "rain"
+        return f"{_amount(v)} or more of rain"
+    if v is not None and var == "wind_gust":
+        return f"gusts of {units.render(v, 'speed', 0)} or more"
+    if var == "thunderstorm":
+        return "a thunderstorm"
+    if v is not None and var == "air_temperature":
+        deg = units.render(v, "temperature", 0)
+        strict = str(th.get("op")) in ("<", ">")
+        if cold:
+            return f"a low below {deg}" if strict else f"a low of {deg} or colder"
+        return f"a high above {deg}" if strict else f"a high of {deg} or hotter"
+    return (ev.get("wording") or "the weather you asked about").rstrip(".")
 
 
 def display_pct(p: float) -> int:
@@ -57,6 +90,10 @@ def fmt(value, f: str, kind: str) -> str:
         raise refs.RefError("the quote format is only for Scout items (scout-N), and Scout items only take quote")
     if f == "quote":
         return f"\u201c{value['what']}\u201d ({value['source_host']}, unofficial: {value['url']})"
+    if (f == "line") != (kind == "event"):
+        raise refs.RefError("the line format is only for q-<event>.line, and q-<event>.line only takes line")
+    if f == "line":
+        return value
     if (f in PROB_FORMATS or f == "share") and not 0 <= value <= 1:
         raise refs.RefError(f"{value} is not a probability")
     if f == "pct":
@@ -98,6 +135,8 @@ def render(text: str, case_id: str, run_id: str | None, root: Path | None = None
         if f == "pct" and m["ref"].endswith(".share"):
             f = "share"  # member shares never take the probability display rules
         shown = fmt(val, f, kind)
+        if kind == "event" and STARTS.search(text[:m.start()]):
+            shown = shown[:1].upper() + shown[1:]
         trace.append({"ref": m["ref"], "format": m["fmt"], "value": val, "type": kind,
                       "command": cmd, "shown": shown})
         return shown
@@ -122,7 +161,9 @@ def words_only(case_id: str, run_id: str, root: Path | None = None) -> bool:
     if not f.is_file():
         return False
     evs = json.loads(f.read_text()).get("events") or []
-    return not any(e.get("p_base") is not None for e in evs)
+    asm = f.with_name("assembled.json")            # the forecasters' own odds can number what the models can't (bb.carryon.fill)
+    evs += (json.loads(asm.read_text()).get("events") or []) if asm.is_file() else []
+    return not any(e.get(k) is not None for e in evs for k in ("p_base", "p_team"))
 
 
 def main(argv: list[str] | None = None) -> int:

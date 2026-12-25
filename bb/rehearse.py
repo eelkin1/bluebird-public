@@ -54,6 +54,7 @@ class Scenario:
     # Seats added after the case was recorded (level 4.4b): hand back the recorded `from` seat's memo
     # re-labelled as this seat, with no moves, so a new seat is rehearsed end to end ({seat: from}).
     stand_ins: dict[str, str] = field(default_factory=dict)
+    carries: bool = False           # a step is meant to break here and be stood in for (bb.desknext.carry_on)
     scout_reply: str | None = None      # a recorded-style Scout reply (bb/tests/fixtures/scout/), level 4.4b
     checks: list[Callable[[Path, "Scenario", str], str | None]] = field(default_factory=list)
 
@@ -227,6 +228,11 @@ def run_one(sc: Scenario, keep: Path | None = None) -> dict:
         run = "d" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         outcome, step, detail = walk(tmp, sc, run)
         problems = [] if outcome == sc.expect else [f"ended {outcome}, expected {sc.expect}"]
+        from bb import desknext
+        carried = desknext.load(sc.case, run).get("carried") or []
+        if bool(carried) != sc.carries:
+            problems.append("carried on past " + "; ".join(f"{c['step']} ({c['reason']}): {c['why'][:120]}" for c in carried)
+                            if carried else "nothing had to be stood in for")
         for chk in sc.checks:
             msg = chk(tmp, sc, run)
             if msg:
@@ -407,8 +413,8 @@ def _no_push(root: Path, sc: Scenario, run: str) -> str | None:
 def _has_banner(root: Path, sc: Scenario, run: str) -> str | None:
     from bb import render
     md = root / "cases" / sc.case / "runs" / run / "briefing.md"
-    if md.is_file() and not md.read_text().startswith(render.words_only_banner()):
-        return "words-only briefing lacks the no-number banner"
+    if md.is_file() and render.words_only(sc.case, run) != md.read_text().startswith(render.words_only_banner()):
+        return "the in-words label is on a briefing with a number, or missing from one without"
     return None
 
 
@@ -444,15 +450,15 @@ SCENARIOS = [
     Scenario("rain-week", "How much rain this week (rain totals, one memo with label slips)",
              "rdu-rain-20261213", "d20261209T142837Z", "rendered", "2026-12-09T14:27:00Z",
              inputs_run="d20261209T150124Z", checks=[_push_recorded("briefing"), _all_seats_filed]),
-    Scenario("rain-no-number", "Rain before rain totals existed: words-only briefing",
-             "rdu-rain-20261213", "d20261209T142837Z", "words_only", "2026-12-09T14:27:00Z",
+    Scenario("rain-no-number", "The models' rain totals never came: the quick take's number stands in",
+             "rdu-rain-20261213", "d20261209T142837Z", "rendered", "2026-12-09T14:27:00Z",
              checks=[_has_banner, _push_recorded("briefing")]),
     Scenario("locked-by-other", "Another run holds the case: stop quietly, that run will answer",
              "rdu-freeze-20261211-2", "d20261208T165031Z", "stopped:locked", "2026-12-08T16:49:00Z",
              setup=_lock_by_other, checks=[_no_push]),
-    Scenario("broken-state", "Case state unreadable: pre-flight stops, failure push",
-             "rdu-freeze-20261211-2", "d20261208T165031Z", "stopped:preflight", "2026-12-08T16:49:00Z",
-             setup=_broken_phase, checks=[_push_recorded("fail")]),
+    Scenario("broken-state", "Case state unreadable: written over, the briefing still arrives",
+             "rdu-freeze-20261211-2", "d20261208T165031Z", "rendered", "2026-12-08T16:49:00Z",
+             setup=_broken_phase, carries=True, checks=[_push_recorded("briefing")]),
     Scenario("retry-after-r2", "Retry after a run died at r2 (the 9 Dec lock-out)",
              "rdu-rain-20261213", "d20261209T142837Z", "rendered", "2026-12-09T15:01:00Z",
              inputs_run="d20261209T150124Z", setup=_left_at_r2, checks=[_push_recorded("briefing")]),

@@ -50,6 +50,20 @@ period_h:
 nbm_window_slack_s: 10800        # 3 hours short at most
 nbm_window_extend_s: 0           # never past the event window
 
+# Level D2, part 1 (bb.townlive): a day's high or low at a place in the lower 48, corrected for the place's
+# height and valley. blend_h: how far the Blend's day windows are read for it.
+town_temp:
+  enabled: true
+  blend_h: 198
+  uncalibrated:
+    - {kind: temp_max, states: [NC, SC, VA], from_k: 303.0, why: "hot days run less often than said in the Carolinas and Virginia"}
+    - {kind: temp_max, states: [ME, NH, VT, MA, RI, CT, NY], from_k: 303.0, why: "hot days run less often than said in the Northeast"}   # said 39%, happened 24% (301 times)
+    - {kind: temp_min, states: [NC, SC, VA], to_k: 268.2, why: "very cold nights run less often than said in the Carolinas and Virginia"}
+
+# Level D2, part 3 (bb.icelive): any freezing rain, or a tenth of an inch, at a place in the lower 48. Only a tenth of an inch passed (config/town_ice_fit.json).
+town_ice:
+  enabled: true
+
 # WeatherNext 3 as a second ECMWF-family vote in the generic baseline (JC-82,
 # ops/prereg/wn3-generic-vote.md, reports/wn3_generic_vote.json: both groups entered 3/3 winters).
 # Lead = hours from the WN3 run's init to the event window start. Only temperature events, only
@@ -75,8 +89,14 @@ snow_families:
     rule_m: 100
     heights: {ecmwf: data/snowcut/heights.npz, geps: data/snowcut/heights_geps.npz, gefs: data/snowcut/heights_gefs.npz}
   short_weight: 0.5
+town_snow:
+  enabled: false
+  families: [ecmwf, gefs, geps]
 nbm_snow:
   enabled: true
+warm_snow:
+  enabled: true
+  line_c: 3.0
 snow_members:
   enabled: true
   bucket_h: 6

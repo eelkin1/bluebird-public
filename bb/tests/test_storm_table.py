@@ -73,6 +73,17 @@ def test_planted_ways_come_back_with_their_odds():
     assert ways[0]["side_km"] < ways[1]["side_km"]
 
 
+def test_a_storm_only_one_centre_has_a_say_in_is_an_early_look():
+    from datetime import datetime, timezone
+    now = datetime(2026, 12, 23, 13, tzinfo=timezone.utc)
+    p = pulled([(50, 60, 1.0)])
+    assert [s["early"] for s in stormtable.ahead(p, now)] == [False]
+    for f in set(p["families"]) - {"gefs"}:                               # their runs stop before it is past
+        p["families"][f]["members"] = {m: [[q for q in t if q[0] <= 54] for t in ts] for m, ts in p["families"][f]["members"].items()}
+    assert [s["early"] for s in stormtable.ahead(p, now)] == [True]
+    assert [s["early"] for s in stormtable.ahead(p | {"families": {"gefs": p["families"]["gefs"]}}, now)] == [True]
+
+
 def test_same_path_at_two_times_is_two_ways():
     (s,) = stormcamps.storms(pulled([(100, 54, 0.5), (100, 72, 0.5)]))
     assert sorted(round(q["hour"]) for q in stormcamps.camps(s)["camps"]) == [54, 72]
@@ -199,3 +210,38 @@ def test_today_points_only_to_a_storm_that_matters_here():
     assert stormtable.matters(w, dry) is False and stormtable.matters(w, None) is None
     assert stormtable.matters(w, dry | {"rain": {m: 0.01 * (i < 2) for i, m in enumerate(k)}}) is True
     assert stormtable.matters(w, dry | {"gust": {m: 20.0 if i < 1 else 5.0 for i, m in enumerate(k)}}) is False
+
+def _members(rows):
+    """{member: tracks} of one centre: rows of [(side km, hour of the pass), ...]."""
+    return {"lat": 40.0, "lon": -83.0, "gaps": [], "families": {"gefs": {"init_utc": "2027-01-01T00:00:00Z", "members": {f"gep{i:02d}": [line(*q) for q in r] for i, r in enumerate(rows)}}}}
+
+
+def test_one_low_belongs_to_one_storm():
+    both = stormcamps.storms(_members([[(100, 60), (150, 120)]] * 6 + [[(100, 60)]] * 4))
+    assert [round(s["hour"]) for s in both] == [60, 120] and [round(s["share"], 1) for s in both] == [1.0, 0.6]
+    ids = [{id(p["track"]) for p in s["members"].values()} for s in both]
+    assert not ids[0] & ids[1] and len(both[1]["away"]) == 4
+    # half the runs bring one storm 36 hours later than the rest: still one storm each, never the same low twice
+    for s in (got := stormcamps.storms(_members([[(100, 60)]] * 5 + [[(100, 96)]] * 5))):
+        assert s["share"] >= 0.4
+    held = [id(p["track"]) for s in got for p in s["members"].values()]
+    assert len(held) == len(set(held))
+
+
+def test_a_storm_kept_as_one_group_has_no_ways():
+    (s,) = stormcamps.storms(pulled([(50, 60, 0.5), (500, 60, 0.3), (None, 0, 0.2)]))
+    got = stormcamps.camps(s, most=1)
+    assert len(got["camps"]) == 1 and got["far"]["members"] and "middle" in got["camps"][0]
+
+
+def test_the_run_drawn_keeps_to_the_middle_all_along_not_only_as_it_passes():
+    """"""
+    line = lambda lean, start=0: {"h": 24, "track": [(h, 40 + h * 0.1, -70.0 + lean * (h - 24) / 24, 98000.0) for h in range(start, 49, 6)]}       # noqa: E731
+    runs = [line(0.2), line(3.0), line(-0.4), line(0.6), line(-1.0)]
+    off = stormcamps.from_middle(runs, [1.0] * 5, 24)
+    assert off.index(min(off)) == 0 and max(off) == off[1] > 100
+    late = stormcamps.from_middle([line(0.2, start=24), *runs[2:]], [1.0] * 4, 24)          # it isn't there when the others already are
+    assert late[0] > min(late)
+    born = [line(k, start=18) for k in (0.2, 1.5, -1.5)] + [line(1.0)]                       # most begin here: beginning here is what this way does
+    off = stormcamps.from_middle(born, [1.0] * 4, 24)
+    assert off.index(min(off)) == 0

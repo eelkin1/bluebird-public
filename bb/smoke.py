@@ -190,6 +190,7 @@ def summary(st: dict) -> dict:
                 "finished_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
     if st["status"] != "ok":
         problems.append(f"run {st['status']}: {st.get('reason')}: {st['notes'][-1] if st['notes'] else ''}")
+    problems += [f"carried on past {c['step']} ({c['reason']}): {c['why'][:120]}" for c in st.get("carried") or []]
     if not seats:
         problems.append("no seats were staffed")
     if missing:

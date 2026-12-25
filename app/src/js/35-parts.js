@@ -61,6 +61,7 @@ function planDates(plan) {
   for (const d of arr(plan.days)) if (!out.includes(d.date)) out.push(d.date);
   return out.sort();
 }
+const snowTrip = (plan) => plan.type === "trip" && obj(plan.want).prefer === "yes";
 function dayBars(plan, opts) {
   const g = planGroup(plan), want = plan.want, days = new Map(arr(plan.days).map((d) => [d.date, d]));
   const dates = planDates(plan);
@@ -76,7 +77,7 @@ function dayBars(plan, opts) {
     const bar = h("div.bar-wrap", p == null ? h("span.bar.none") : h("span.bar", { style: big ? { width: Math.max(3, Math.min(100, p)) + "%" } : { height: Math.max(3, Math.min(100, p)) + "%" }, "data-tone": tone }));
     const val = p == null ? h("span.v", "—") : h("span.v", { "data-tone": good ? tone : "" }, p + "%");
     const lab = h("span.d", big ? dateLabel(x.d).toUpperCase() : label.toUpperCase());
-    box.append(h("div.col", { role: "listitem", "aria-label": `${dateLabel(x.d)}: ${p == null ? "no forecast yet" : p + "%"}` }, ...(big ? [val, bar, lab] : [bar, val, lab])));
+    box.append(h("div.col", { role: "listitem", "data-day": x.d, "data-place": planTitle(plan), "data-say": "chance of " + gword(g) + " " + (p == null ? "not out yet" : p + "%"), "aria-label": `${dateLabel(x.d)}: ${p == null ? "no forecast yet" : p + "%"}` }, ...(big ? [val, bar, lab] : [bar, val, lab])));
   }
   return box;
 }
@@ -112,8 +113,11 @@ function miniPlan(plan) {
     if (plan.meter && str(plan.meter.label)) c.append(h("p.small", plainPlaces(plan.meter.label)));
   } else if (plan.type !== "trip") {
     c.append(...hoursLines(plan));
+  } else if (!snowTrip(plan)) {
+    const g = dayGroups(plan);
+    if (g) c.append(h("p.small", CHANCE_KEY), g);
   } else if (arr(plan.days).length) {
-    c.append(dayBars(plan));
+    c.append(h("p.small", "Chance of " + gword(planGroup(plan)) + " each day"), dayBars(plan));
   }
   if (plan.stale) c.append(h("p.stale-note", freshness(plan.card)));
   return c;
@@ -134,7 +138,15 @@ function miniKville(k) {
   if (t.stale) c.append(h("p.stale-note", freshness(t.card)));
   return c;
 }
-/** A briefing as one row: question, date and status, the lead number. */
+function chanceOf(e) {
+  if (!e) return "";
+  const own = str(e.what), t = own || plainPlaces(str(e.wording)).replace(/\s*\([^)]*\)/g, "").trim();
+  // a wording that is a whole sentence ("Raleigh-Durham airport records 1 inch ...") reads on from "chance"
+  const said = !own && /\b(records|is|falls|drops|gets|sees|stays|reaches|goes|dips)\b/.test(t);
+  const cut = (own || said ? t : t.replace(/\s+(?:at|in|during|across|near|over|by|on|from|through|between|before|after|for)\s.*$/i, "")).replace(/[.?,]+$/, "");
+  return cut ? "chance " + (said ? "" : "of ") + cut.replace(/^(An?|Any|Gusts?|Rain|Snow|Measurable|Freezing|More|Thunderstorms?|Low|High|The)\b/, (w) => w.toLowerCase()) : "";
+}
+/** A briefing as one row: question, date and status, the lead number and what it is the chance of. */
 function briefRow(g) {
   const b = g.list[0];
   const lead = b.lead && isNum(b.lead.display_pct) ? b.lead.display_pct : null;
@@ -144,7 +156,7 @@ function briefRow(g) {
   if (b.status === "team_meeting") sub.push(b.late ? "team not finished" : "team still meeting");
   return h("a.brow", { href: "#briefing-" + b.id },
     h("div", h("div.q", g.title || plainPlaces(cap(b.question)) || b.id), h("div.small", sub.join(" · "))),
-    lead == null ? h("span.num.s", "–") : figure(lead + "%", "s"));
+    h("div.brow-fig", lead == null ? h("span.num.s", "–") : figure(lead + "%", "s"), lead == null ? null : h("div.small.fig-of", chanceOf(b.lead))));
 }
 function deskList(rows) {
   const ul = h("ul.desk-rows");

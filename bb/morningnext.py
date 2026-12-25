@@ -248,6 +248,7 @@ def step_scorekeeper(st: dict, agents: dict[str, str]) -> dict | None:
         sk.setdefault("filed", [])
         sk["filed"] = sorted(set(sk["filed"]) | set(res["filed"]))
         sk["refused"], sk["unexplained"] = res["refused"], res["unexplained"]
+        sk["lookbacks"] = sorted(set(sk.get("lookbacks") or []) | set(res.get("lookbacks") or []))
         if res["refused"] and sk["state"] == "spawned":
             sk["state"] = "resumed"
             problems = "; ".join(f"{r.get('event')}: {r.get('why')}" for r in res["refused"])[:900]
@@ -272,7 +273,7 @@ def step_records(st: dict, agents: dict[str, str] | None = None) -> dict | None:
         dn._run("usage", ["snapshot"])
     dn.archive_batches(st, [BATCH])
     dn.save(st)
-    code = dn._commit(st, f"Morning run {st['run']} ({st['slot']})", ["watch/", "answers/", "data/snapshots/", "alerts/", "ledger/", "reports/scorecard", "reports/season", "reports/misses", "ops/runs"])
+    code = dn._commit(st, f"Morning run {st['run']} ({st['slot']})", ["watch/", "answers/", "data/snapshots/", "alerts/", "ledger/", "reports/scorecard", "reports/season", "reports/misses", "reports/lookback", "ops/runs"])
     st["records"] = "not committed (rehearsal)" if st.get("no_commit") else ("pushed" if code == 0 else "failed")
     if st["records"] == "failed":
         st.update(status="failed", reason=st.get("reason") or "records_failed")

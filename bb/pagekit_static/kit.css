@@ -1,0 +1,13 @@
+/* Bluebird's voice in type and colour. Use what helps; the page's shape is yours. */
+@import url("https://fonts.googleapis.com/css2?family=Figtree:wght@300;400;500;600;700&display=swap");
+:root{--night:#0b1a3d;--deep:#10265a;--dusk:#33466b;--white:#fff;--ink:#0c1c3f;--ink-soft:#4c5b7d;--cloud:#c9d8f2;--sun:#FFC933;--ice:#BFDFFF;--rain:#7FB2FF;--flood:#FF7A5C}
+*{box-sizing:border-box;min-width:0}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;font:17px/1.5 Figtree,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip;font-variant-numeric:tabular-nums}
+h1{font-size:clamp(34px,5.6vw,64px);line-height:1.04;letter-spacing:-.022em;font-weight:700;margin:0;text-wrap:balance}
+h2{font-size:clamp(26px,3.2vw,38px);line-height:1.1;letter-spacing:-.015em;font-weight:700;margin:0;text-wrap:balance}
+h3{font-size:19px;line-height:1.25;margin:0;font-weight:700}
+p{margin:0;max-width:62ch;text-wrap:pretty}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;min-height:44px}
+:focus-visible{outline:3px solid var(--sun);outline-offset:3px;border-radius:8px}

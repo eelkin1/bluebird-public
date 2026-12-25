@@ -122,7 +122,7 @@ def full_team_why(q: dict, p_base: list[float] | None, cfg: dict, root: Path | N
 
 def _open_alert(q: dict, now: datetime, root: Path | None) -> bool:
     """"""
-    from bb import morningbrief
+    from bb import morningbrief, planpush
     rec = morningbrief._screen(root)
     if not rec:
         raise StaffError("no Standing Watch record")
@@ -138,6 +138,7 @@ def _open_alert(q: dict, now: datetime, root: Path | None) -> bool:
             until[pl["id"]] = max(near, end)
     return any(c.get("level") in ("watching", "heads_up") and c.get("place") in until
                and c.get("first", "") <= until[c["place"]] and c.get("last", "9999") >= today.isoformat()
+               and not planpush.elsewhere(c | {"last": min(c["last"], until[c["place"]])}, rec)
                for c in rec.get("cards", []))
 
 
@@ -226,6 +227,18 @@ def staff(q: dict | None, cfg: dict | None = None, *, p_base: list[float] | None
             "night_desk": night_desk, "lead_h": None if lead_h is None else round(lead_h, 2),
             "lead_band": band, "stage": stage, "seats": seats,
             "not_built": not_built, "later": later, "quiet": bool(trim), "rested": rested}
+
+
+USUAL = ("local-analyst", "ensemble-analyst", "observations-analyst", "mesoscale-analyst", "red-team")
+
+
+def usual_team(case: str, run: str) -> dict:
+    """"""
+    seats = [{"seat": s, "model": None, "effort": None, "why": "the usual team; staffing failed"} for s in USUAL if _built(s, AGENTS)]
+    rec = {"ok": True, "case": case, "tier": "full", "night_desk": False, "seats": seats, "not_built": [], "later": [],
+           "quiet": False, "rested": [], "full_team_why": "staffing failed"}
+    atomic_write(bbcase.run_dir(case, run) / "staff.json", (json.dumps(rec, indent=1) + "\n").encode())
+    return rec
 
 
 def main(argv: list[str] | None = None) -> int:

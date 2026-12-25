@@ -11,11 +11,16 @@
 - Live sky (`#sky`, `#sky-<spot>`): `app/longsky/js/81-sky.js` (page) and `82-livesky3d.js` (drawing). It opens the stored card
   `now/sky/<spot>`, then asks the alert server for a newer look through the connector named exactly "Bluebird sky" (tool
   `look_at_sky`), every 5 minutes while open. No connector: the hourly look. The land under it from above is `scenes/box-<spot>`.
+- The 3D sky (`#column-<key>`, "The sky over ...") stands on the same land: `land-`, `box-` and, for its wider area, `far-<spot>`, read by
+  `app/longsky/js/80-column.js` and laid on the model's own map grid in `app/src/column3d.js` (`buildLand`). Until they are there it says so and looks again every minute.
 - The Storm Table (`#storm`, `#storm-<spot>`): `app/longsky/js/84-storm.js` (page) and `83-storm3d.js` (drawing), from the card
-  `now/storm/<spot>` and its parts in `scenes`. The hourly run makes it last, after everything else (`bb/stormrun.py`; switch, time limits
-  and all settings in `config/stormtable.yaml`; records in `ops/runs/storm/`). The storm glides between the models' six-hour steps; every printed number is from a real step. The map comes from `data/world/`, for any place on Earth.
+  `now/storm/<spot>` and its parts in `scenes`. It is the Storms tab: one storm at a time, chosen by the buttons at the top (`more` on the card). The hourly run makes it last, after everything else (`bb/stormrun.py`; switch, time limits
+  and all settings in `config/stormtable.yaml`; records in `ops/runs/storm/`). "The team's take" on that page is the card `now/stormteam/<spot>` (`bb/stormteam.py`). "How each model has moved" is the card `now/stormtrend/<spot>` (`bb/stormtrend.py`, `config/stormmodels.yaml`), drawn by `app/longsky/js/85-stormtrend.js`. The storm glides between the models' six-hour steps; every printed number is from a real step. The map comes from `data/world/`, for any place on Earth.
+- A full briefing's own page: `app/longsky/js/61-briefpage.js` shows what the Briefing Designer made (`bb/designer.py`, `.claude/agents/briefing-designer.md`,
+  settings in `config/briefpage.yaml`), in a frame, with the written briefing under it. Tests: `app/longsky/tests/briefpage.test.js`.
 - Land: the hourly run bakes the ground under each new place once (`bb/land.py`, `land.per_run` in `config/longsky.yaml`) into `scenes`
-  as `land-<position>`; its record (`ops/runs/column/`, field `land`) says which are on the page. A missing one shows plain hills.
+  as `land-<position>`; its record (`ops/runs/column/`, field `land`) says which are on the page. A request that adds a place draws its land right after the answer
+  (`bb.land --request`). Until a plan's land is there, its spot says the island is being drawn, and the page looks again every minute.
 - K-ville's island is Duke's West Campus (`app/longsky/js/26-campus.js`), from `app/longsky/campus/duke-west.json`: real footprints,
   streets, fields and tree cover, built into the page. `campus/bake.py` made it by hand, once (its libraries are not the desk's); its spot,
   size and turn are `campus` in `config/longsky.yaml`. If it can't draw, Durham's own hills show instead.
@@ -44,22 +49,26 @@ Runs reach the database only through the tools in `ops/run-steps/app-tools.md` o
 
 ## Assist module
 
-`app/assist.js` is plain JavaScript that the page inlines. It powers the Ask bar, and code still makes every number:
+The chat was rebuilt on 24 Dec 2026 (Owner: "Just a little less rules, a little more common sense"). `app/src/js/96-chat.js` draws it, over whatever screen
+he is on (up from the bottom on the phone, a panel on the right on the Mac), and runs its tools; `app/assist.js`, inlined by the page, talks to Claude:
 
-- `buildAssist(question, cards, pack)` builds the instant-answer prompt from the most relevant cards (numbers already rendered: °F, mph, in, display %) plus the core card.
-- `checkNumbers(answer, allowed)` blocks any answer that contains a number not already on those cards. Dates and years pass; clock times must match a card time in his zone.
-- `answerInstant(question, cards, pack, sample)` runs both around the page's `sample` and returns `ok`, `blocked`, `need_desk` or `error`.
-- `routeIntent(text, actions, pack, {sample})` turns typed text into one page action (`{action, args, via}`) or an ask (`{ask: {text, mode}}`). Obvious phrasings are decided in code. Anything else goes to Claude with the actions as tools; the call is only recorded, and the page shows it before running it. `ACTIONS` is the standard catalogue: open_tab, open_briefing, seat_chat, argue (`seats[]`, 2+), cross_examine, set_want, undo, forget, pause_pushes and kville_tap.
+- One ordinary Claude conversation per chat (`chiefTurn`, the page's `sample` at the default tier). Claude reads the app's own screens as words
+  (`screensNow`: Today, the hours, every plan, Storms, the newest briefing, K-ville, whatever he has open) and can `look_up` any other.
+- It answers as the Chief in a sentence or two and ends with a link, which the page shows as a button to that screen, or to a full briefing.
+- Its other tools do things at once: add, change or remove a plan, watch a place, say where he is, get fresh numbers from the desk, order a full
+  briefing, send anything else to the desk, undo, open a screen, bring in a forecaster. Each change shows one line with Undo.
+- Only the Chief speaks. A forecaster answers when he asks for one (in words, or by tapping the name at the top) and stays until he goes back.
+- He gets the right town on the right day because it is written on what Claude reads: `whereDays` lists his town for each coming day with its weather,
+  and a part of a screen about one day carries `data-day`, under a `data-place`. Keep both on anything new that shows a day's numbers.
+- He sees the first two sentences; the rest of a longer reply waits behind "More" (`foldReply`).
+- Code still makes every forecast number: `checkNumbers` looks for each one on the screens and tool results Claude was shown, in the same unit and
+  about the same weather. What he typed is no source, 100 less a shown chance is fine, and so is a sentence that says it is a what-if or general
+  knowledge. If the answer itself fails it is written once more; any other sentence that fails is left out, with no second wait. It can't tell a
+  real number for the wrong day or town. `took`, `again` and `dropped` on his turn in `talk/one` say how each one went.
+- Each opening is a new chat; the older ones are behind "Earlier", and Claude reads their last lines. `talk/one` keeps them across his devices.
+- `askedLines` sorts what he asked after the answer, so his weather questions are still scored; `localRoute` handles the few phrases that need no Claude.
 
-Desk room, each voice one `sample` call playing one seat from the run's `desk/<case>/<run>` card. Every reply is checked against that card; a reply with a new number gets one retry and is then held back. A seat that needs new data ends with `LIVE: ...`, which comes back as `live` so the page can offer "dig deeper (live)":
-- `seatChat(room, seat, question, sample, {history, pack, cards})` returns one turn.
-- `argue(room, seats[], topic, sample, {rounds, onTurn})`: seats take turns, and the Chief, if present, speaks last and closes.
-- `crossExamine(room, seat, topic, sample, {exchanges, onTurn})`: the Chief asks, the seat answers, then the Chief gives a verdict.
-- `seatBrief(room, seat)` returns the case file each voice gets.
-
-Nobody changes a number here; a change only comes from a live run. `liveRequest(room, seats, text, kind)` builds the request for "dig deeper (live)": the desk re-runs the case as a new case with those seats on fresh data. It takes about 40 minutes, and the updated briefing publishes and pushes.
-
-Tests: `node --test app/tests/assist.test.js` (run by `bb/tests/test_assist_js.py`). Typed-intent cases are in `app/tests/intents.json`.
+`#team`, `#chat` and the older chat links open the chat over the current screen. Tests: `app/tests/assist.test.js` (the conversation) and `app/tests/chat.test.js` (the screen).
 
 ## The Column
 

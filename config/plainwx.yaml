@@ -1,0 +1,20 @@
+days: 16                   # how far ahead the days go
+hours: 48                  # how many hours are printed one by one; a longer stretch prints every third hour
+hour_days: 3               # a question over at most this many days prints its hours
+history_days: 7            # days of what really happened
+timeout_s: 20              # one source's own limit; a source that is slower is named as missing
+light_timeout_s: 8         # the same for the hourly run's short version, one try
+airport_km: 40            # a report from farther away than this is looked for again
+early_days: 5             # model days past this are called early to say
+# The model days past the Weather Service's week, and everywhere outside the US: one equal vote each.
+families:
+  ecmwf: {model: ecmwf_ifs025, meta: ecmwf_ifs025, native: [[3, 144], [6, 360]]}
+  noaa:  {model: ncep_gefs05,  meta: ncep_gefs05,  native: [[3, 240], [6, 384]]}
+wet_m: 0.000254            # 0.01 inch: a wet day
+daylight: [7, 18]          # local hours that make a day's sky and humidity
+wet_hour: 0.5              # an hour this likely to be wet counts as rainy in "rain from ... to ..."
+fog_vis_m: 1609            # one mile: fog worth naming
+tides: {list: "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations.json?type=tidepredictions", data: "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter", within_km: 40}
+sea: "https://marine-api.open-meteo.com/v1/marine"
+air: "https://air-quality-api.open-meteo.com/v1/air-quality"
+records: {url: "https://data.rcc-acis.org/MultiStnData", station: "https://data.rcc-acis.org/StnData", box_deg: 0.35, season_start: "07-01"}

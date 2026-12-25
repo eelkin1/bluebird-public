@@ -32,6 +32,8 @@ function arguedEvent(room) {
   const evs = arr(room.events).filter((e) => e && e.event && isNum(e.team_pct)), any = (f) => evs.find((e) => arr(room.seats).some((s) => arr(s[f]).some((x) => x && x.event === e.event)));
   return any("moves") || any("gut") || evs[0] || null;
 }
+/** A forecaster's number, with what it is the chance of (the first event, the one their notes put a number on). */
+const seatFigure = (room, v, id) => h("div.brow-fig", figure(v + "%", "s"), h("div.small.fig-of", chanceOf(arr(room.events).find((e) => e && e.event === id) || (id ? null : arr(room.events)[0]))));
 /** Which arguments moved the number, and what each was worth alone: "Radiational decoupling, 75% on its own." */
 function movers(room, ev) {
   return arr(room.seats).flatMap((s) => arr(obj(s).moves)).filter((m) => m && m.event === ev.event && m.accepted && isNum(m.alone_pct))
@@ -188,7 +190,7 @@ function pathChart(steps) {
 
 /** One way in (13 doors to 1): the conversation about this briefing; name forecasters there to hear from them. */
 function roomActions(id, room) {
-  return h("div.acts", h("a.act.primary", { href: "#team-" + id }, icon("chat", 18), h("span", "Talk to the team about this")));
+  return h("div.acts", h("button.act.primary", { type: "button", onclick: () => openChat({ about: aboutOf("room-" + id) }) }, icon("chat", 18), h("span", "Ask about this")));
 }
 
 function seatCard(s, room, id) {
@@ -206,7 +208,7 @@ function seatCard(s, room, id) {
   if (s.seat === "red-team" && redVerdict(room)) tags.append(h("span.tag.tone-blue", "Verdict: " + redVerdict(room)));
   for (const d of arr(s.dissent)) if (isNum(d.gut_pct) && isNum(d.team_pct)) tags.append(h("span.tag.tone-rust", "Dissents: " + d.gut_pct + "% vs team " + d.team_pct + "%"));
   const body = h("div.seat-body",
-    h("div.between", h("div.seat-name", str(s.name)), g != null ? figure(g + "%", "s") : null),
+    h("div.between", h("div.seat-name", str(s.name)), g != null ? seatFigure(room, g, (arr(s.gut).find((x) => x && x.event === leadEvent(room)) || arr(s.gut)[0]).event) : null),
     h("p.seat-memo", str(s.memo_summary) || (s.filed ? "" : "This seat didn't file a memo on this run.")));
   for (const m of moves) {
     body.append(h("div.move", h("span.move-mech", str(m.mechanism) || str(m.code)),
@@ -238,7 +240,7 @@ function chiefCard(room, b) {
   else lines.push("No moves to weigh, so the team number is the models' baseline.");
   for (const n of arr(ch.notes)) lines.push(str(n));
   const body = h("div.seat-body",
-    h("div.between", h("div.seat-name", "Chief"), team != null ? figure(team + "%", "s") : null),
+    h("div.between", h("div.seat-name", "Chief"), team != null ? seatFigure(room, team) : null),
     ...lines.map((t) => h("p.seat-memo", t)));
   for (const d of dec.filter((x) => !x.accepted)) body.append(h("p.small", "Overruled " + (SHORT_NAME[d.seat] || d.seat) + ": " + str(d.reason)));
   body.append(h("div.tags", h("span.tag.tone-blue", b ? "Wrote the briefing" : "Ran the desk")));

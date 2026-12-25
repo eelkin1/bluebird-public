@@ -88,6 +88,8 @@ def stage_text(argv: list[str]) -> str:
             f.write(json.dumps({"command": f"bb {cmd}"}) + "\n")
     except OSError:
         pass
+    if argv[0] == "page":
+        return "bb page · stopped: time is up and the briefing is due. The last page that passed this check goes out. Hand back now.\n"
     return (f"bb {cmd} · stopped: this round's time is up, the briefing is due\n"
             f"gaps: bb {cmd} not run to the end (out of time). Hand back your memo now from what you already have, "
             f"and name this under gaps\n")

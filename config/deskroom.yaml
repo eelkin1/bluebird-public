@@ -30,14 +30,27 @@ scorecard:
   same_question_h: 3
   same_place_km: 5            # 42.3601 and 42.36 are one place
   from_now_h: 1               # a window that opened within this long of the asking is "from now": asked again later with the same end,
-  judge: {good: 0.75, poor: 0.5, questions_min: 10, storms_min: 5, heads_ups_min: 5, false_good: 0.2, false_poor: 0.4}
-  models:
-    near_k: 1.6667            # "within 3 degrees F"
-    lean_k: 0.8333            # a model reads warm or cold when it is off the same way by this much (1.5 F) on average
-    within_km: 80             # a place this near is "near you"; further, it is "the nearest place with a record"
-    names: {wn3: WeatherNext, nbm: National Blend, gefs: American model, ecmwf: European model}
+                              # it is the same question, whatever the gap
+  same_pct: 5                 # a final number within this many points of the computers' own is "the same"
+  # The first screen's judgments (JC-KJ-1, JC-KJ-6; bb.judgments). Start and stop times: a share right at or above `good` is good, below `poor`
+  # is poor. Questions: against what their own odds expected, `short_ok` and `short_poor` standard deviations under it. With fewer than the
+  # `_min`s it says "so far" and has no color.
+  judge: {good: 0.75, poor: 0.5, short_ok: 1.5, short_poor: 2.5, questions_min: 10, storms_min: 5, heads_ups_min: 5, false_good: 0.2, false_poor: 0.4}
+  # Bluebird beside human forecasters and the models over two past years (bb.modelrecord, reports/scorecard/models.json)
+  rivals:
+    lean_k: 0.8333            # reads warm or cold when it is off the same way by this much (1.5 F) on average
+    mostly_lean: 0.8          # and that lean is most of its miss from this share up
     places: {KBOS: Boston, KRDU: Raleigh-Durham}
     seasons: {DJF: winter, MAM: spring, JJA: summer, SON: autumn}
+    months: {DJF: [December, February], JJA: [June, August], MAM: [March, May], SON: [September, November]}
+    who:                      # `say`: inside a sentence
+      bb: {name: Bluebird, say: Bluebird, by: Its own mix of the models}
+      nws: {name: Human forecasters, say: the human forecasters, by: "The Weather Service's local office"}
+      nbm: {name: National Blend, say: the National Blend, by: "The Weather Service's automatic blend of many models"}
+      gefs: {name: American model, say: the American model, by: "The US Weather Service's ensemble"}
+      ecmwf: {name: European model, say: the European model, by: "The European Centre's ensemble"}
+      wn3: {name: WeatherNext, say: WeatherNext, by: "Google's AI model, version 3"}
+      computers: {name: The models' mix alone, say: the models' mix, by: "The starting number, before the team changes it"}
   # What each one does, for the team's page
   jobs:
     local-analyst: Knows the ground, the coast and the local office.

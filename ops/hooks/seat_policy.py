@@ -177,6 +177,8 @@ def check_seat(seat: str, data: dict, policy: dict) -> None:
         raise Deny(f"{seat} may not use {tool}")
     if tool not in ("Read", "Grep", "Glob") and debate_active() is not None:
         raise Deny("in a quick debate a seat reads the case files only: no commands and no downloads")
+    if seat == DESIGNER:
+        check_design(tool, tool_input, data.get("cwd"))
     if tool in ("Read", "Grep", "Glob"):
         check_raw_history_read(tool, tool_input, data.get("cwd"))
         check_read_gate(seat, tool, tool_input, data.get("cwd"))
@@ -185,6 +187,25 @@ def check_seat(seat: str, data: dict, policy: dict) -> None:
     elif tool == "WebFetch":
         check_webfetch(seat, tool_input)
         log_fetch(seat, tool_input["url"])
+
+
+def check_design(tool: str, tool_input: dict, cwd: object) -> None:
+    """"""
+    from datetime import datetime, timezone
+    try:
+        end = datetime.fromisoformat(json.loads((ROOT / "out" / "stage.json").read_text())["until_utc"])
+        over = datetime.now(timezone.utc) > end
+    except (OSError, ValueError, KeyError, TypeError):
+        over = False                                  # no finish time set
+    if over:
+        raise Deny("time is up and the briefing is due: hand back now. The last page that passed its check goes out")
+    if tool not in ("Write", "Edit"):
+        return
+    root = Path(os.path.realpath(ROOT)) / "out" / "pages"
+    target = repo_path(tool_input.get("file_path"), cwd)
+    rel = target.relative_to(root).parts if target.is_relative_to(root) else ()
+    if len(rel) < 3 or rel[2] in ("kit", "page.html", "draft.html", "checks.json", "look"):
+        raise Deny("the Briefing Designer writes only its own page, in out/pages/<case>/<run>/ (code fills the kit and page.html)")
 
 
 def log_fetch(seat: str, url: str) -> None:
@@ -417,6 +438,7 @@ def load_json_policy(name: str) -> dict:
     return data
 
 
+DESIGNER = "briefing-designer"
 SPAWN_PHASES = ("r1_open", "challenge", "r2", "edited")   # edited: the Standards Editor (level 5.3)
 
 
@@ -438,9 +460,10 @@ def spawn_case(seat: str, prompt: str) -> str | None:
             exp = datetime.fromisoformat(str(lock["expires_utc"]).replace("Z", "+00:00"))
         except Exception:
             continue
-        if phase == "edited" and seat != "standards-editor":
-            continue   # level 5.3: after render only the Standards Editor reads the briefing
-        if phase in SPAWN_PHASES and lock.get("run_id") == run and exp > datetime.now(timezone.utc) \
+        if phase == "edited" and seat not in ("standards-editor", DESIGNER):
+            continue   # level 5.3: after render only the Standards Editor reads the briefing (and the designer draws it)
+        waiting = phase in (("edited", "published") if seat == DESIGNER else SPAWN_PHASES)
+        if waiting and lock.get("run_id") == run and exp > datetime.now(timezone.utc) \
                 and (case_dir / "runs" / run / "briefs" / f"{seat}.md").is_file():
             return m.group(1)
     return None
@@ -547,6 +570,25 @@ def dash_brief(prompt: str) -> str | None:
     return m.group(1) if 0 <= age <= DASH_BRIEF_MAX_AGE_S else None
 
 
+STORM_BRIEF_RE = re.compile(r"ops/runs/storm/briefs/(w\d{8}T\d{6}Z)-([a-z][a-z-]{1,40})\.md")
+STORM_SEATS = ("ensemble-analyst", "wildcard")
+
+
+def storm_brief(seat: str, prompt: str) -> str | None:
+    """"""
+    import time
+
+    m = STORM_BRIEF_RE.fullmatch(prompt.strip())
+    if not m or seat not in STORM_SEATS or m.group(2) != seat:
+        return None
+    path = ROOT / "ops" / "runs" / "storm" / "briefs" / f"{m.group(1)}-{seat}.md"
+    try:
+        age = time.time() - path.stat().st_mtime
+    except OSError:
+        return None
+    return m.group(1) if 0 <= age <= DASH_BRIEF_MAX_AGE_S else None
+
+
 def check_spawn(tool_input: dict, policy: dict) -> None:
     seat = seat_name(tool_input.get("subagent_type"))
     if not isinstance(seat, str) or seat not in policy["seats"]:
@@ -581,7 +623,7 @@ def check_spawn(tool_input: dict, policy: dict) -> None:
                        "python -m bb.scorekeep wrote in the last three hours")
         return
     if "/debates/" in prompt:
-        if seat in ("scout", "standards-editor", "scorekeeper", "dashboard-editor") or debate_brief(seat, prompt) is None:
+        if seat in ("scout", "standards-editor", "scorekeeper", "dashboard-editor", DESIGNER) or debate_brief(seat, prompt) is None:
             raise Deny(f"{seat}'s debate prompt must be exactly cases/<case>/debates/<id>/<n>-{seat}.md, the brief "
                        "bb.debate wrote for this turn of the running quick debate")
         return
@@ -589,6 +631,11 @@ def check_spawn(tool_input: dict, policy: dict) -> None:
         if dash_brief(prompt) is None:
             raise Deny("the Dashboard Editor's prompt must be exactly ops/runs/dashboard/briefs/<run>.md, a brief "
                        "the watchdog wrote in the last two hours")
+        return
+    if "ops/runs/storm/briefs/" in prompt:
+        if storm_brief(seat, prompt) is None:
+            raise Deny(f"{seat}'s storm prompt must be exactly ops/runs/storm/briefs/<run>-{seat}.md, a brief the watchdog wrote "
+                       "for the Ensemble Analyst or the Wildcard in the last two hours")
         return
     if spawn_case(seat, prompt) is None:
         raise Deny(f"no open case is waiting for {seat}: the prompt must name "

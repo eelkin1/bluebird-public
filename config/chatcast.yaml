@@ -15,6 +15,6 @@ kinds:
 default_over: {snow: 0.1, rain: 0.01, low: 32, thunder: 1}
 any_words: {snow: 0.1, rain: 0.01}      # these lines read as "any measurable snow/rain"
 tz: America/New_York                    # a line's own `tz` wins
-max_lines: 2
+max_lines: 4                            # a question over days in two towns, or two kinds of weather; one line each
 max_days: 60                            # a window ending later than this isn't framed
 instant_per_hour: 3                     # instantly answered questions the hourly watchdog frames per run (one pull each, no Claude)

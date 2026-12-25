@@ -6,13 +6,7 @@
 
 Each call does every mechanical step it can (lock, pre-flight, phases, baseline, staffing, briefs,
 assembly, render, card, push decision, ledger, unlock, records) and stops at the first thing only
-the model can do, printing one JSON instruction with `do`:
-
-State lives in cases/<case>/runs/<run>/desk_state.json, so a call can be repeated safely and a run
-that dies leaves state the next run understands. Every failure goes to the same finish: a failure
-push worded by code, ledger, unlock, records committed to main. Exit 0 always when an instruction
-was printed; 1 only when the driver itself can't run (bad case id or run id).
-"""
+the model can do, printing one JSON instruction with `do`:"""
 
 from __future__ import annotations
 
@@ -32,6 +26,7 @@ from bb import case as bbcase  # noqa: E402
 from bb import cards  # noqa: E402
 
 PY = "uv run --frozen python -m"
+CRASHED = 99
 
 
 # ---- state --------------------------------------------------------------------------------------
@@ -43,7 +38,10 @@ def _state_path(case: str, run: str) -> Path:
 def load(case: str, run: str) -> dict:
     p = _state_path(case, run)
     if p.is_file():
-        return json.loads(p.read_text())
+        try:
+            return json.loads(p.read_text())
+        except ValueError:                 # cut off mid-write: start this run's steps again, its files are kept
+            pass
     return {"schema": "desk_state.v1", "case": case, "run": run, "step": "start", "status": "ok",
             "reason": None, "partial": False, "words_only": False, "notes": [], "gaps": [],
             "agents": {}, "seats": {}, "push": "none", "card": "none", "records": "none", "log": []}
@@ -52,7 +50,8 @@ def load(case: str, run: str) -> dict:
 def save(st: dict) -> None:
     p = _state_path(st["case"], st["run"])
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(st, indent=1) + "\n")
+    from bb.output import atomic_write
+    atomic_write(p, (json.dumps(st, indent=1) + "\n").encode())
 
 
 def _call(main, argv: list[str]) -> tuple[int, str]:
@@ -61,7 +60,10 @@ def _call(main, argv: list[str]) -> tuple[int, str]:
         try:
             code = main(argv)
         except SystemExit as e:
-            code = int(e.code or 0)
+            code = int(e.code) if isinstance(e.code, int) else int(bool(e.code))
+        except Exception as e:  # noqa: BLE001 - a crash inside a step is that step failing, never the run ending
+            buf = io.StringIO(json.dumps({"ok": False, "error": f"{type(e).__name__}: {str(e)[:300]}"}))
+            return CRASHED, buf.getvalue()
     return int(code or 0), buf.getvalue()
 
 
@@ -87,24 +89,77 @@ def _log(st: dict, name: str, code: int) -> None:
 
 
 def fail(st: dict, reason: str, why: str) -> None:
+    """The run stops here"""
     if st["status"] != "failed":
         st.update(status="failed", reason=reason)
         st["notes"].append(f"failed at {st['step']}: {why[:300]}")
     st["step"] = "fail_push"
 
 
+# Where a run goes on from when a step can't finish. Each target finds what it needs already in place (carry_on sees to it).
+ONWARD = {"start": "pull_again", "pull_again": "baseline", "pull": "baseline", "baseline": "r1_done", "early_written": "r1_open",
+          "r1_open": "r1_done", "r1_spawned": "r1_done", "r1_done": "r2_done", "rt_spawned": "r2_done", "challenge_done": "r2_done",
+          "r2_resumed": "r2_done", "r2_done": "decided", "decided": "write", "write": "written", "written": "reviewed",
+          "editor_spawned": "reviewed", "reviewed": "publish", "cards_written": "publish", "held": "publish", "publish": "push_now",
+          "requests_written": "push_now", "taps": "push_now", "push_now": "finish", "pushed_brief": "finish",
+          "fail_push": "finish", "pushed_fail": "finish", "finish": "done"}
+
+
+def carry_on(st: dict, reason: str, why: str) -> None:
+    """A step failed: put the next best thing in its place and go on, so the briefing still arrives."""
+    from bb import carryon
+    case, run, at = st["case"], st["run"], st["step"]
+    if _night_desk(case) or not carryon.question(case).get("events"):
+        return fail(st, reason, why)
+    why = " ".join(str(why).split())
+    st.setdefault("carried", []).append({"step": at, "reason": reason, "why": why[:300]})
+    st["notes"].append(f"carried on past {at} ({reason}): {why[:200]}")
+    to = ONWARD.get(at, "finish")
+    if to == "pull_again" and st.get("inputs_ready"):
+        to = "baseline"
+    order = list(ONWARD)
+    n = order.index(to) if to in order else len(order)
+    if n >= order.index("r1_done"):
+        carryon.baseline(case, run, "the models' numbers didn't come through")
+    if order.index("write") <= n < order.index("fail_push") and not carryon._read(bbcase.run_dir(case, run) / "assembled.json").get("events"):
+        carryon.assembled(case, run, why)
+        carryon.fill(case, run)
+    if to == "written":
+        carryon.draft(case, run)
+    if order.index("reviewed") <= n < order.index("fail_push") and not (bbcase.run_dir(case, run) / "briefing.md").is_file():
+        carryon.briefing(case, run)
+    st["step"] = to
+
+
 def phase(st: dict, to: str) -> bool:
+    """Move the case's phase."""
     code, out = _call(bbcase.main, ["phase", st["case"], "--to", to, "--run", st["run"]])
     _log(st, f"phase {to}", code)
-    if code:
-        fail(st, "case_state", _json(out).get("error", out))
+    if not code:
+        return True
+    why = _json(out).get("error", out)
+    if _night_desk(st["case"]):
+        fail(st, "case_state", why)
         return False
+    if not bbcase.holds_lock(st["case"], st["run"]):
+        try:
+            bbcase.acquire(st["case"], st["run"])
+        except bbcase.CaseError as e:
+            st.update(status="locked", step="done")
+            st["notes"].append(str(e))
+            return False
+    st.setdefault("carried", []).append({"step": st["step"], "reason": "case_state", "why": str(why)[:300]})
+    st["notes"].append(f"phase set to {to} past a refusal: {str(why)[:160]}")
+    bbcase.force_phase(st["case"], to, st["run"])
     return True
 
 
 def advance_to(st: dict, target: str) -> bool:
     """Walk the case's phase forward one legal step at a time to `target`."""
-    cur = bbcase.read_phase(st["case"])["phase"]
+    try:
+        cur = bbcase.read_phase(st["case"])["phase"]
+    except bbcase.CaseError:
+        return phase(st, target)
     order = bbcase.PHASES
     if order.index(cur) >= order.index(target):
         return True
@@ -137,6 +192,12 @@ def step_start(st: dict, now: datetime | None) -> dict | None:
         return None
     code, out = _call(bbcase.main, ["lock", case, "--run", run])
     _log(st, "lock", code)
+    if code:
+        try:
+            bbcase.acquire(case, run)
+            code = 0
+        except bbcase.CaseError:
+            pass
     if code:   # another run is on the case: stop quietly, that run will answer
         st.update(status="locked", step="done")
         st["notes"].append(_json(out).get("error", "case is locked by another run"))
@@ -148,26 +209,33 @@ def step_start(st: dict, now: datetime | None) -> dict | None:
     pf = _json(out)
     st["gaps"] += pf.get("gaps", [])
     st["notes"] += pf.get("notes", [])
-    if code == preflight.STOP:
-        fail(st, "preflight", pf.get("say", "pre-flight stopped the run"))
-        return None
+    if code in (preflight.STOP, CRASHED):
+        from bb import carryon
+        if _night_desk(case) or not carryon.question(case).get("events"):
+            fail(st, "preflight", pf.get("say", "pre-flight stopped the run"))
+            return None
+        st["notes"].append("pre-flight objected, went ahead: " + str(pf.get("say") or pf.get("error"))[:200])
     if not phase(st, "baseline"):
         return None
-    st["step"] = "pull"
     if st.get("inputs_ready"):            # rehearsal: recorded inputs already in the run folder
         st["step"] = "baseline"
         return None
-    st["pull_log"] = f"out/pull-{run}.log"
+    st["step"] = "pull"
     return start_pull(st)
 
 
 def start_pull(st: dict) -> dict:
     """The folder first"""
+    st["step"] = "pull"
+    st["pull_log"] = f"out/pull-{st['run']}.log"
     case, run, log = st["case"], st["run"], st["pull_log"]
     (config.ROOT / log).parent.mkdir(parents=True, exist_ok=True)
     st["pull_starts"] = st.get("pull_starts", 0) + 1
     return {"do": "run_background", "command": f"{PY} bb pull --full --case {case} --run {run} > {log} 2>&1",
             "say": "Start the full model pull in the background (run_in_background on), then call next."}
+
+
+PULL_WAITS = 4            # each wait is up to ten minutes; the pull's own deadline is far shorter
 
 
 def step_pull(st: dict) -> dict | None:
@@ -177,6 +245,10 @@ def step_pull(st: dict) -> dict | None:
     if not done and st.get("pull_waited") and not log.exists() and st.get("pull_starts", 1) < 2:
         st["notes"].append("the pull never started; started again")
         return start_pull(st)
+    st["pull_waits"] = st.get("pull_waits", 0) + (not done)
+    if not done and st["pull_waits"] > PULL_WAITS:
+        carry_on(st, "pull_failed", "the model pull never finished")
+        return None
     if not done:
         st["pull_waited"] = True
         return {"do": "wait", "command": f'{PY} bb.waitlog {st["pull_log"]} --until "next: bb baseline" '
@@ -189,9 +261,16 @@ def step_pull(st: dict) -> dict | None:
         st["gaps"] += st["partial_gaps"]
     err = [ln for ln in lines if ln.startswith("bb pull --full:")]
     if err and not any(ln.startswith("next: bb baseline") for ln in lines):
-        fail(st, "pull_failed", err[-1])
+        if st.get("pull_starts", 1) < 2 and not _night_desk(st["case"]):     # most refusals are a busy server: ask once more
+            st["notes"].append(f"the pull failed, started again: {err[-1][:160]}")
+            return start_pull(st)
+        carry_on(st, "pull_failed", err[-1])
         return None
     st["step"] = "baseline"
+    if design_row(st):
+        from bb import designer
+        with contextlib.suppress(Exception):
+            designer.gather_ahead(st["case"], st["run"])
     return None
 
 
@@ -209,12 +288,21 @@ def step_baseline(st: dict) -> dict | None:
     st["wn3_ref"] = wn3ref
     code, out = _call(baseline.main, ["--case", case, "--run", run] + (["--wn3", wn3ref] if wn3ref else []))
     _log(st, "baseline", code)
+    b = _json(out)
     if code == baseline.NO_NUMBER:
         st["words_only"] = True
     elif code:
-        fail(st, "other", _json(out).get("error", out))
-        return None
-    b = _json(out)
+        from bb import carryon
+        b = carryon._read(bbcase.run_dir(case, run) / "baseline.json")       # written by an earlier try of this step
+        if not b.get("events"):
+            if _night_desk(case):
+                fail(st, "other", _json(out).get("error", out))
+                return None
+            why = str(_json(out).get("error", out))
+            st.setdefault("carried", []).append({"step": "baseline", "reason": "no_baseline", "why": why[:300]})
+            st["gaps"].append("the computer models' numbers didn't come through; the forecasters' own odds stand in")
+            carryon.baseline(case, run, why)
+            st["words_only"] = True
     bases = {e.get("basis") or "" for e in b.get("events", [])}
     if not st.get("offline"):
         from bb import official
@@ -237,9 +325,18 @@ def step_baseline(st: dict) -> dict | None:
         _log(st, "officiallog", code)
     code, out = _call(staff.main, ["--case", case, "--run", run])
     _log(st, "staff", code)
-    if code:
+    if code and _night_desk(case):
         fail(st, "other", _json(out).get("error", out))
         return None
+    if code:
+        st.setdefault("carried", []).append({"step": "baseline", "reason": "staffing", "why": str(_json(out).get("error", out))[:300]})
+        staff.usual_team(case, run)
+    if not st.get("offline"):
+        from bb import ground                     # closed roads, river crests, warnings: every forecaster reads them
+        try:
+            ground.write(case, run)
+        except Exception as x:  # noqa: BLE001 - the briefing goes on without it, and says so
+            st["gaps"].append(f"road and river reports: {type(x).__name__}")
     code, out = _call(desk.main, ["briefs", "--case", case, "--run", run])
     _log(st, "briefs", code)
     br = _json(out)
@@ -453,26 +550,42 @@ def step_r2_done(st: dict) -> dict | None:
 
 def step_decided(st: dict, rejects: list[str], novel: list[str]) -> dict | None:
     from bb import assemble as bbasm
-    from bb import desk
+    from bb import carryon, desk
     case, run = st["case"], st["run"]
     code, out = _call(desk.main, ["accept", "--case", case, "--run", run]
                       + [f"--reject={r}" for r in rejects] + [f"--accept-novel={n}" for n in novel])
     _log(st, "accept", code)
     if code:
-        if st.pop("decision_retry", False):
+        if not st.pop("decision_retry", False) and (rejects or novel):
+            st["decision_retry"] = True
+            return {"do": "decide", "moves": proposed_moves(case, run), "error": str(_json(out).get("error", out))[:300],
+                    "say": "Code refused that answer (see error). Call next again with corrected --reject / "
+                           "--accept-novel (SEAT:CODE=\"reason\")."}
+        if _night_desk(case):
             fail(st, "assemble_failed", _json(out).get("error", out))
             return None
-        st["decision_retry"] = True
-        return {"do": "decide", "moves": proposed_moves(case, run), "error": _json(out).get("error", out)[:300],
-                "say": "Code refused that answer (see error). Call next again with corrected --reject / "
-                       "--accept-novel (SEAT:CODE=\"reason\")."}
+        st.setdefault("carried", []).append({"step": "decided", "reason": "decision", "why": str(_json(out).get("error", out))[:300]})
+        code, out = _call(desk.main, ["accept", "--case", case, "--run", run])      # the defaults the moves came with
+        if code:
+            carryon._write(bbcase.run_dir(case, run) / "accept.json", {"moves": [], "notes": []})
     st.pop("awaiting_decision", None)
     st["accept"] = _json(out)
     code, out = _call(bbasm.main, ["--case", case, "--run", run])
     _log(st, "assemble", code)
-    if code:
+    if code and _night_desk(case):
         fail(st, "assemble_failed", _json(out).get("error", out))
         return None
+    if code and not carryon._read(bbcase.run_dir(case, run) / "assembled.json").get("events"):
+        why = str(_json(out).get("error", out))
+        st.setdefault("carried", []).append({"step": "decided", "reason": "assemble_failed", "why": why[:300]})
+        st["gaps"].append("the forecasters' changes couldn't be combined, so the number is the computer models' own")
+        carryon._write(bbcase.run_dir(case, run) / "accept.json", {"moves": [], "notes": []})
+        code, out = _call(bbasm.main, ["--case", case, "--run", run])               # the models' numbers, no moves
+        if code:
+            carryon.assembled(case, run, why)
+    filled = carryon.fill(case, run)             # an event code can't count gets the forecasters' own odds
+    if filled:
+        st["filled"], st["words_only"] = filled, False
     if not advance_to(st, "assembled"):
         return None
     st["step"] = "write"
@@ -550,10 +663,17 @@ def step_write(st: dict) -> dict:
     st["lint_tries"] = 0
     partial = (st.get("partial_gaps") or ["see the sources list"]) if st["partial"] else []
     now = datetime.fromisoformat(st["now"].replace("Z", "+00:00")) if st.get("now") else None
-    skeleton.write(case, run, wn3_ref=st.get("wn3_ref"), partial_gaps=partial, words_only=st["words_only"],
-                   official_ref=st.get("official_ref"), now=now)
+    try:
+        skeleton.write(case, run, wn3_ref=st.get("wn3_ref"), partial_gaps=partial, words_only=st["words_only"],
+                       official_ref=st.get("official_ref"), now=now)
+    except Exception as x:  # noqa: BLE001 - a plain draft does; the forecasters' work is what matters
+        from bb import carryon
+        st.setdefault("carried", []).append({"step": "write", "reason": "skeleton", "why": f"{type(x).__name__}: {str(x)[:200]}"})
+        carryon.draft(case, run)
     reads = ["knowledge/good-briefing.md", f"{rd}/factsheet.md", f"cases/{case}/question.json", f"{rd}/memos/",
              f"{rd}/challenge/red-team.json"]
+    if (bbcase.run_dir(case, run) / "ground.md").is_file():
+        reads.append(f"{rd}/ground.md")
     return {"do": "write", "path": f"{rd}/draft.md", "read": reads, "rules": WRITE_RULES,
             "words_only": st["words_only"], "partial": st["partial"], "official_ref": st.get("official_ref"),
             "gaps": st["gaps"][-10:],
@@ -563,7 +683,8 @@ def step_write(st: dict) -> dict:
                     "only by pasting placeholders from the fact sheet. Keep code's other lines as they are. "
                     + WRITE_TRAPS
                     + ("No event has a number: words only; code adds the label. " if st["words_only"] else "")
-                    + "Then call next.")}
+                    + "If something he asked is still open (a road, a river, a ferry, a closing time), go and find it: ground.md "
+                      "first, then the web. Say where it came from and when. Then call next.")}
 
 
 def step_written(st: dict) -> dict | None:
@@ -574,18 +695,23 @@ def step_written(st: dict) -> dict | None:
     _log(st, "lint", code)
     if code:
         st["lint_tries"] = st.get("lint_tries", 0) + 1
-        if st["lint_tries"] >= LINT_TRIES:
-            fail(st, "lint_failed", "the draft still failed its checks after three tries")
-            return None
         errs = _json(out).get("errors", [])
-        return {"do": "fix", "path": f"{rd}/draft.md",
-                "errors": [f"{e.get('text')!r}: {e.get('why')}" for e in errs][:12],
-                "say": "Rewrite draft.md to fix these (Write tool), then call next."}
+        if st["lint_tries"] < LINT_TRIES and code != CRASHED:
+            return {"do": "fix", "path": f"{rd}/draft.md",
+                    "errors": [f"{e.get('text')!r}: {e.get('why')}" for e in errs][:12],
+                    "say": "Rewrite draft.md to fix these (Write tool), then call next."}
+        from bb import carryon
+        did = carryon.repair(case, run)          # the good sentences go out; the ones code can't stand behind don't
+        st.setdefault("carried", []).append({"step": "written", "reason": "lint_failed", "why": "; ".join(did)[:300]})
+        st["notes"].append("code repaired the draft after three tries: " + "; ".join(did)[:200])
+        if (st.get("editor") or {}).get("state") != "fixing":
+            st["editor"] = {"state": "skipped"}
     code, out = _call(render.main, ["--case", case, "--run", run])
     _log(st, "render", code)
     if code:
-        fail(st, "render_failed", _json(out).get("error", out))
-        return None
+        from bb import carryon
+        st.setdefault("carried", []).append({"step": "written", "reason": "render_failed", "why": str(_json(out).get("error", out))[:300]})
+        carryon.briefing(case, run)
     ed = editor_step(st)
     if ed is not False:
         return ed
@@ -771,21 +897,34 @@ def release_wait(st: dict, now: datetime | None = None) -> dict | None:
                    "then call next."}
 
 
-def step_reviewed(st: dict, redraft: bool) -> dict | None:
+def build_card(st: dict) -> None:
+    """The briefing's card, in its batch file. Done before 7:00: written now, on screen (and pushed) at 7:00 (JC-S4-2)."""
     from bb import briefing
     case, run = st["case"], st["run"]
-    if redraft and not st.get("redrafted"):
-        st["redrafted"] = True
-        st["step"] = "written"
-        return None
-    held = release_wait(st) is not None  # done before 7:00: written now, on screen (and pushed) at 7:00 (JC-S4-2)
+    held = release_wait(st) is not None
     code, out = _call(briefing.main, ["card", "--case", case, "--run", run, "--batch", "out/briefing_batch.json"]
                       + (["--partial"] if st["partial"] else [])
                       + (["--show-from", _question(case)["release_utc"]] if held else []))
     _log(st, "card", code)
     if code:
-        fail(st, "card_failed", _json(out).get("error", out))
+        why = str(_json(out).get("error", out))
+        st.setdefault("carried", []).append({"step": "reviewed", "reason": "card_failed", "why": why[:300]})
+        cards.add_to_batch(config.ROOT / "out/briefing_batch.json", briefing.simple_card(case, run))
+    if st.get("page_only"):
+        p = config.ROOT / "out/briefing_batch.json"
+        batch = json.loads(p.read_text())
+        for w in batch["writes"]:
+            if w["data"]["card_id"] == f"briefings/{case}/latest":
+                w["data"].update(st["page_only"])
+        p.write_text(json.dumps(batch, indent=1))
+
+
+def step_reviewed(st: dict, redraft: bool) -> dict | None:
+    if redraft and not st.get("redrafted"):
+        st["redrafted"] = True
+        st["step"] = "written"
         return None
+    build_card(st)
     st["step"] = "cards_written"
     if st.get("smoke"):                      # smoke: the card is built, never written to the app
         st["card"] = "skipped (smoke)"
@@ -809,18 +948,110 @@ def step_cards_written(st: dict, cards: str | None, now: datetime | None) -> dic
         st["card"] = "written" if cards == "written" else "failed"
         st["card_retry"] = cards != "written"
         st["step"] = "held"
-        return hold
+        return design_start(st, "held") or hold
     if cards != "written" and not st.get("card_again"):   # a clash with another run: a finished briefing gets one more go,
         st["card_again"] = True                            # its own card alone (the shared ones come hourly)
         return {"do": "write_cards", "batch": "out/briefing_batch.json",
                 "say": "Write the briefing's own card once more: do the run step's 'Writing cards to the app' again, adding "
                        "`--only briefings` to its bb.cards pin command. Then call next --cards written (or --cards failed)."}
     if cards != "written":
-        st["card"] = "failed"
-        fail(st, "card_failed", "the card could not be written to the app")
-        return None
-    st["card"] = "written"
+        st["card"] = "failed"              # the push carries the answer now; the hourly run sends the card (bb.sweep)
+        st["gaps"].append("the briefing's card didn't reach the app; the hourly run sends it")
+    else:
+        st["card"] = "written"
+        ins = design_start(st, "publish")
+        if ins:
+            return ins
     return publish(st, now)
+
+
+
+def design_row(st: dict) -> dict | None:
+    from bb import designer
+    if st.get("smoke") or st.get("offline"):
+        return None
+    try:
+        return designer.row(st["case"])
+    except Exception as x:  # noqa: BLE001
+        st["notes"].append(f"no designed page: {type(x).__name__}: {str(x)[:120]}")
+        return None
+
+
+def design_over(st: dict, how: str) -> None:
+    from bb import deadline
+    deadline.close_stage()
+    d = st["design"]
+    d["state"] = how
+    if how != "in the app":
+        st["notes"].append(f"no designed page: {how}")
+    st["step"] = d["back"]
+
+
+def design_start(st: dict, back: str) -> dict | None:
+    """Spawn the Briefing Designer once, when there is time for it: before the push, or after it on a late morning."""
+    from bb import deadline, desk, designer
+    staffed = None if st.get("design") or st["status"] != "ok" else design_row(st)
+    if staffed is None:
+        return None
+    now = datetime.now(timezone.utc)
+    end = designer.until(_question(st["case"]).get("release_utc") if back != "finish" else None, now)
+    late = back == "publish" and _question(st["case"]).get("release_utc")
+    if end is None or late:                       # a 7:00 briefing that is due goes out first; its page follows
+        return None
+    st["design"] = {"state": "started", "back": back}
+    try:
+        path = designer.prepare(st["case"], st["run"])
+        if back != "finish" and bbcase.read_phase(st["case"])["phase"] != "edited" and not phase(st, "edited"):
+            raise RuntimeError("the case could not be moved to edited")
+        deadline.open_stage("design", end)
+        st["design"]["until_utc"] = cards.utc_text(end)
+    except Exception as x:  # noqa: BLE001 - the written briefing stands
+        design_over(st, f"{type(x).__name__}: {str(x)[:160]}")
+        return None
+    st["step"] = "design_spawned"
+    return {"do": "spawn", "round": "design",
+            "seats": [{"seat": designer.SEAT, "brief": str(path.relative_to(config.ROOT)), **desk.spawn_model(designer.SEAT, staffed["model"])}],
+            "say": "The written briefing is in the app. Spawn the Briefing Designer, who makes its page: prompt = its brief path only; "
+                   "model as printed. Wait for it, then call next with --agent briefing-designer=AGENT_ID."}
+
+
+def design_step(st: dict, agents: dict[str, str], written: str | None) -> dict | None:
+    """The page is made -> its parts go to the app -> the briefing's card goes again, naming it."""
+    from bb import designer
+    case, run, at = st["case"], st["run"], st["step"]
+    try:
+        if at == "design_spawned":
+            st["design"]["agent_id"] = agents.get(designer.SEAT)
+            docs = designer.pack(case, run)
+            if not docs:
+                design_over(st, "none passed its check in time")
+                return None
+            (config.ROOT / "out" / "scenes.json").write_text(json.dumps(docs, indent=1) + "\n")
+            st["step"] = "design_parts"
+            return {"do": "write_scenes", "docs": docs,
+                    "say": "Write each file to the app: 'Writing files the driver lists' in ops/run-steps/app-tools.md with DOCS = "
+                           "out/scenes.json and --collection scenes (never open or paste a file's content). Then call next "
+                           "--cards written (or --cards failed if any write failed)."}
+        if written != "written" and not st["design"].get("again"):
+            st["design"]["again"] = True
+            return {**({"do": "write_cards", "batch": "out/briefing_batch.json"} if at == "design_card" else {"do": "write_scenes"}),
+                    "say": "Do that write once more: read the collection again first and pass its versions file with --versions. Then call next --cards written "
+                           "(or --cards failed)."}
+        if written != "written":
+            design_over(st, "the app refused it")
+            return None
+        if at == "design_parts":
+            designer.landed(case, run)
+            build_card(st)
+            st["step"] = "design_card"
+            return {"do": "write_cards", "batch": "out/briefing_batch.json",
+                    "say": "Write the card, now with its page, as the run step's 'Writing cards to the app' says, adding "
+                           "`--only briefings` to its bb.sendcards command. Then call next --cards written (or --cards failed)."}
+        st["card"] = "written"
+        design_over(st, "in the app")
+    except Exception as x:  # noqa: BLE001 - the written briefing stands
+        design_over(st, f"{type(x).__name__}: {str(x)[:160]}")
+    return None
 
 
 def step_held(st: dict, now: datetime | None) -> dict | None:
@@ -926,7 +1157,7 @@ def step_taps(st: dict, taps: str | None, now: datetime | None) -> dict | None:
 
 
 def push_ready(st: dict, now: datetime | None) -> dict | None:
-    from bb import briefing
+    from bb import alert, briefing
     ins = ask_taps(st, "push_ready")
     if ins:
         return ins
@@ -940,7 +1171,7 @@ def push_ready(st: dict, now: datetime | None) -> dict | None:
         argv.append("--requested")
     code, out = _call(briefing.main, argv)
     _log(st, "alert", code)
-    lines = out.strip().splitlines()
+    lines = alert.told(out)
     st["step"] = "finish"
     if code == 0 and lines and lines[0].startswith("PUSH: "):
         st["pending_alert"] = lines[1].removeprefix("ALERT: ") if len(lines) > 1 else None
@@ -955,7 +1186,7 @@ def push_ready(st: dict, now: datetime | None) -> dict | None:
 
 
 def step_fail_push(st: dict, now: datetime | None) -> dict | None:
-    from bb import briefing
+    from bb import alert, briefing
     if st.get("early") == "written" and st["card"] == "none":   # the app must not go on saying the team is meeting
         st["early"] = "replaced"
         ins = failed_edition(st, now)
@@ -975,7 +1206,7 @@ def step_fail_push(st: dict, now: datetime | None) -> dict | None:
         argv.append("--no-commit")
     code, out = _call(briefing.main, argv)
     _log(st, "fail-alert", code)
-    lines = out.strip().splitlines()
+    lines = alert.told(out)
     if code == 0 and lines and lines[0].startswith("PUSH: "):
         st["pending_alert"] = lines[1].removeprefix("ALERT: ") if len(lines) > 1 else None
         st["step"] = "pushed_fail"
@@ -1019,6 +1250,11 @@ def step_finish(st: dict) -> dict:
     case, run = st["case"], st["run"]
     if st.get("smoke"):
         return finish_smoke(st)
+    ins = design_start(st, "finish")
+    if ins:
+        return ins
+    if st.get("page_only"):
+        return finish_page(st)
     if (bbcase.run_dir(case, run) / "briefing.md").is_file():
         code, _ = _call(briefing.main, ["ledger", "--case", case, "--run", run])
         _log(st, "ledger", code)
@@ -1043,6 +1279,21 @@ def step_finish(st: dict) -> dict:
         st["records"] = "not committed (rehearsal)"
     st["step"] = "done"
     return done(st)
+
+
+def finish_page(st: dict) -> dict:
+    """`python -m bb.designer again`: only the page was made, so only the case's own folder is saved."""
+    from bb import commit
+    case, run = st["case"], st["run"]
+    if bbcase.holds_lock(case, run):
+        _log(st, "unlock", _call(bbcase.main, ["unlock", case, "--run", run])[0])
+    st["step"] = "done"
+    if not st.get("no_commit"):
+        save(st)
+        code, _ = _call(commit.main, ["-m", f"Briefing page {run} ({case})", "--branch", "main", "--run", run, "--slot", run, f"cases/{case}", "ops/runs"])
+        st["records"] = "pushed" if code == 0 else "failed"
+    return {"do": "done", "closing": f"{case} page: {(st.get('design') or {}).get('state', 'not made')} · records: {st['records']}",
+            "say": "The run is over. Reply with `closing` exactly."}
 
 
 def finish_smoke(st: dict) -> dict:
@@ -1070,6 +1321,10 @@ def finish_smoke(st: dict) -> dict:
     return done(st)
 
 
+def alert_words() -> dict:
+    return config.load("alerts")["briefing_failed"]
+
+
 def closing(st: dict) -> str:
     if st.get("smoke") and "smoke_pass" in st:
         verdict = "PASS" if st["smoke_pass"] else "FAIL: " + "; ".join(st["smoke_problems"])
@@ -1077,8 +1332,16 @@ def closing(st: dict) -> str:
     status = {"ok": "ok", "failed": "failed", "locked": "not run (another run holds the case)"}[st["status"]]
     line = (f"{st['case']} {status} · partial: {'yes' if st['partial'] else 'no'} · card: {st['card']} · "
             f"push: {st['push']} · records: {st['records']}")
+    if st.get("carried"):
+        line += " · carried on past: " + ", ".join(dict.fromkeys(c["reason"] for c in st["carried"]))
     if st["status"] == "failed":
-        line = f"The briefing didn't finish ({st['reason']}): {st['notes'][-1] if st['notes'] else ''}\n" + line
+        out = (config.ROOT / "cases" / st["case"] / "phase.json")
+        arrived = out.is_file() and _json(out.read_text()).get("phase") == "published"
+        from bb import carryon
+        line = ("Your briefing is in the app.\n" if arrived else
+                alert_words()["ask_again"] + "\n" if not carryon.question(st["case"]).get("events") else
+                "Bluebird is still on your briefing: the hourly run finishes it or answers from the models.\n") \
+            + f"For the record: {st['reason']}: {st['notes'][-1] if st['notes'] else ''}\n" + line
     return line
 
 
@@ -1111,78 +1374,116 @@ def next_instruction(case: str, run: str, agents: dict[str, str] | None = None, 
     _clock(st, f"call at {st['step']}")
     if st["step"] not in ("start", "done"):   # keep the case lock fresh for a run longer than lock_minutes
         bbcase.renew(case, run)
-    for _ in range(50):                    # each pass advances one step; an instruction ends the call
-        s = st["step"]
-        if s == "start":
-            ins = step_start(st, now)
-        elif s == "pull":
-            ins = step_pull(st)
-        elif s == "baseline":
-            ins = step_baseline(st)
-        elif s == "early_written":
-            ins = step_early_written(st, cards)
-        elif s == "r1_open":
-            ins = step_r1_open(st)
-        elif s == "r1_spawned":
-            ins = step_r1_spawned(st, agents or {})
-        elif s == "r1_done":
-            ins = step_r1_done(st)
-        elif s == "rt_spawned":
-            st["agents"].update(agents or {})
-            end_round(st, "challenge")
-            st["step"] = "challenge_done"
+    said = {"agents": agents or {}, "pushed": pushed, "rejects": rejects or [], "novel": novel or [], "cards": cards,
+            "redraft": redraft, "taps": taps}
+    for _ in range(60):                    # each pass advances one step; an instruction ends the call
+        at = st["step"]
+        try:
+            ins = one_step(st, now, **said)
+        except Exception as e:  # noqa: BLE001
             ins = None
-        elif s == "challenge_done":
-            ins = step_challenge_done(st)
-        elif s == "r2_resumed":
-            st["step"] = "r2_done"
-            ins = None
-        elif s == "r2_done":
-            ins = step_r2_done(st)
-        elif s == "decided":
-            ins = step_decided(st, rejects or [], novel or [])
-        elif s == "why":
-            ins = step_why(st)
-        elif s == "why_written":
-            ins = step_why_written(st)
-        elif s == "write":
-            ins = step_write(st)
-        elif s == "written":
-            ins = step_written(st)
-        elif s == "editor_spawned":
-            ins = step_editor(st, agents or {})
-        elif s == "reviewed":
-            ins = step_reviewed(st, redraft)
-            redraft = False
-        elif s == "cards_written":
-            ins = step_cards_written(st, cards, now)
-        elif s == "held":
-            ins = step_held(st, now)
-        elif s == "requests_written":
-            ins = step_requests_written(st, cards, now)
-        elif s == "taps":
-            ins = step_taps(st, taps, now)
-        elif s == "pushed_brief":
-            step_pushed(st, pushed, "brief")
-            ins = None
-        elif s == "fail_push":
-            ins = step_fail_push(st, now)
-        elif s == "pushed_fail":
-            step_pushed(st, pushed, "fail")
-            ins = None
-        elif s == "finish":
-            ins = step_finish(st)
-        elif s == "done":
-            ins = done(st)
-        else:
-            fail(st, "other", f"unknown step {s}")
-            ins = None
+            _log(st, f"{at} crashed: {type(e).__name__}", 1)
+            crash = f"{type(e).__name__}: {str(e)[:240]}"
+            st["step"] = at
+            try:
+                carry_on(st, "crash", crash)
+            except Exception as x:  # noqa: BLE001 - even the stand-in broke: skip ahead with what there is
+                st["notes"].append(f"stand-in for {at} broke: {type(x).__name__}: {str(x)[:120]}")
+                st["step"] = ONWARD.get(at, "finish")
+            if at == "finish":
+                return last_words(st)
+        if at == "reviewed":
+            said["redraft"] = False
         if ins is not None:
             st["last"] = ins.get("do")
             save(st)
             return ins
-    save(st)
-    raise RuntimeError("driver looped without an instruction")
+    return last_words(st)
+
+
+def last_words(st: dict) -> dict:
+    """The run can't even tidy up: end it cleanly, so the session answers and the hourly run finishes the rest."""
+    st["step"] = "done"
+    with contextlib.suppress(Exception):
+        save(st)
+    return done(st)
+
+
+def one_step(st: dict, now: datetime | None, agents: dict, pushed: str | None, rejects: list[str], novel: list[str],
+             cards: str | None, redraft: bool, taps: str | None) -> dict | None:
+    """Run the step the state names. -> an instruction for the session, or None to go straight on."""
+    s = st["step"]
+    if s == "start":
+        ins = step_start(st, now)
+    elif s == "pull_again":
+        ins = start_pull(st)
+    elif s == "pull":
+        ins = step_pull(st)
+    elif s == "baseline":
+        ins = step_baseline(st)
+    elif s == "early_written":
+        ins = step_early_written(st, cards)
+    elif s == "r1_open":
+        ins = step_r1_open(st)
+    elif s == "r1_spawned":
+        ins = step_r1_spawned(st, agents or {})
+    elif s == "r1_done":
+        ins = step_r1_done(st)
+    elif s == "rt_spawned":
+        st["agents"].update(agents or {})
+        end_round(st, "challenge")
+        st["step"] = "challenge_done"
+        ins = None
+    elif s == "challenge_done":
+        ins = step_challenge_done(st)
+    elif s == "r2_resumed":
+        st["step"] = "r2_done"
+        ins = None
+    elif s == "r2_done":
+        ins = step_r2_done(st)
+    elif s == "decided":
+        ins = step_decided(st, rejects or [], novel or [])
+    elif s == "why":
+        ins = step_why(st)
+    elif s == "why_written":
+        ins = step_why_written(st)
+    elif s == "write":
+        ins = step_write(st)
+    elif s == "written":
+        ins = step_written(st)
+    elif s == "editor_spawned":
+        ins = step_editor(st, agents or {})
+    elif s == "reviewed":
+        ins = step_reviewed(st, redraft)
+    elif s == "cards_written":
+        ins = step_cards_written(st, cards, now)
+    elif s in ("design_spawned", "design_parts", "design_card"):
+        ins = design_step(st, agents or {}, cards)
+    elif s == "held":
+        ins = step_held(st, now)
+    elif s == "publish":
+        ins = publish(st, now)
+    elif s == "push_now":
+        ins = push_ready(st, now)
+    elif s == "requests_written":
+        ins = step_requests_written(st, cards, now)
+    elif s == "taps":
+        ins = step_taps(st, taps, now)
+    elif s == "pushed_brief":
+        step_pushed(st, pushed, "brief")
+        ins = None
+    elif s == "fail_push":
+        ins = step_fail_push(st, now)
+    elif s == "pushed_fail":
+        step_pushed(st, pushed, "fail")
+        ins = None
+    elif s == "finish":
+        ins = step_finish(st)
+    elif s == "done":
+        ins = done(st)
+    else:
+        raise RuntimeError(f"unknown step {s}")
+    return ins
 
 
 def _pairs(items: list[str]) -> dict[str, str]:

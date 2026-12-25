@@ -134,9 +134,7 @@ function retryRequest(r, o) {
   const req = makeRequest({ text: str(was.text) || r.text, mode: r.mode, action: r.action, target: was.target || r.target, change_id: r.change_id, fact_id: r.fact_id });
   if (r.mode === "chat") req.mode = "chat";
   if (was.chat) req.chat = was.chat;
-  const th = teamThread(), turns = th.turns.filter((t) => t.req === r.id);
-  for (const t of turns) t.req = req.id;
-  if (turns.length) teamSave();
+  chatFollow(r.id, req.id);
   return sendRequest(Object.assign({ req, sentText: "Sent again." }, o || {}));
 }
 
@@ -250,7 +248,8 @@ async function sendRequest(o) {
     return req;
   } catch (e) {
     pendingPut({ req, status: "failed", error: fireError(e) });
-    toast(fireError(e), { label: "Try again", run: () => sendRequest(Object.assign({}, o, { id: null, req: o.req ? Object.assign({}, o.req, { id: requestId(), sent_utc: iso(nowDate()) }) : null })) }, "fail");
+    const again = () => { const id = requestId(); chatFollow(req.id, id); return sendRequest(Object.assign({}, o, { id: null, req: Object.assign({}, req, { id, sent_utc: iso(nowDate()) }) })); };
+    if (!chatShows(req.id)) toast(fireError(e), { label: "Try again", run: again }, "fail");      // the open chat says so on the line itself
     render(false);
     return null;
   }
@@ -313,7 +312,7 @@ function workStrip() {
   let q = str(r.text);
   if (q.length > 48) q = q.slice(0, 45).replace(/\s+\S*$/, "") + "…";
   const usual = MODE_TIME[r.mode] ? "usually " + MODE_TIME[r.mode] : "";
-  return h("a.work-strip", { href: "#team", "data-req": r.id },
+  return h("button.work-strip", { type: "button", "data-req": r.id, onclick: () => openChatFor(r.id) },
     h("span.dot.blue.pulse"),
     h("span.ws-body", h("span.ws-t", "Working on it" + (q ? ": “" + q + "”" : "") + (open.length > 1 ? " (+" + (open.length - 1) + " more)" : "")),
       h("span.ws-s", [doing, usual, "you can leave; you'll get a push"].filter(Boolean).join(" · "))));

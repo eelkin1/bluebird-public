@@ -18,8 +18,9 @@ def _utc(t: datetime) -> str:
     return t.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def key(lat: float, lon: float, fam: str, start: datetime, end: datetime) -> str:
-    return f"{lat:.3f},{lon:.3f}|{fam}|{_utc(start)}|{_utc(end)}"
+def key(lat: float, lon: float, fam: str, start: datetime, end: datetime, var: str = "snowfall") -> str:
+    """Snow keeps the short key older records have; rain over the same window is another pull."""
+    return f"{lat:.3f},{lon:.3f}|{fam}|{_utc(start)}|{_utc(end)}" + ("" if var == "snowfall" else f"|{var}")
 
 
 class Keep:

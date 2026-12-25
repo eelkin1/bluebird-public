@@ -14,12 +14,14 @@ import argparse
 import json
 import re
 import sys
+import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from bb import cards, config, nwsapi, pictures, render, units
 from bb.anyplace import km
 
+PLAIN = None          # tests set a fake: fn(place, now) -> str; None = `plainwx.words`
 FETCH = None          # tests set a fake: fn(place, now) -> payload; None = `fetch`
 
 
@@ -107,8 +109,21 @@ def fetch(p: dict, now: datetime, session=None, get=None, models: bool = True) -
     return base | from_hours(c["payload"])
 
 
-def card(p: dict, now: datetime, writer: str, version: str | None = None, hide_h: float | None = None, **kw) -> dict:
+def _plain(p: dict, now: datetime, until: float | None = None) -> dict:
+    """{plain: sun, clouds, humidity, fog, tides, what really happened and so on, in words} for the chat; nothing when it can't be had."""
+    from bb import plainwx
+    if until is not None and time.monotonic() > until:
+        return {}
+    try:
+        return {"plain": (PLAIN or plainwx.words)(p, now)[:6000]}
+    except Exception as e:  # noqa: BLE001 - the forecast itself still goes out
+        print(f"more about {p['name']}: {type(e).__name__}: {str(e)[:120]}", file=sys.stderr)
+        return {}
+
+
+def card(p: dict, now: datetime, writer: str, version: str | None = None, hide_h: float | None = None, plain_until: float | None = None, **kw) -> dict:
     got = (FETCH or fetch)(p, now, **kw)
+    got = dict(got, **_plain(p | {"name": got["name"]}, now, plain_until)) if FETCH is None or PLAIN else got
     if hide_h:
         got = dict(got, hide_after_utc=cards.utc_text(now + timedelta(hours=hide_h)))
     return cards.validate_card({
@@ -174,15 +189,19 @@ def places(now: datetime, root: Path | None = None) -> list[dict]:
 
 def build(now: datetime, writer: str, root: Path | None = None, version: str | None = None, only: list[dict] | None = None) -> list[dict]:
     """A card for each of `places` (only those at one of `only`, when given). One that doesn't answer waits an hour."""
-    out = []
-    for p in places(now, root):
-        if only is not None and not any(km(p["lat"], p["lon"], q["lat"], q["lon"]) <= near("same_spot_km") for q in only):
-            continue
+    from concurrent.futures import ThreadPoolExecutor
+
+    until = time.monotonic() + float(settings()["plain_s"])
+
+    def one(p: dict) -> dict | None:
         try:
-            out.append(card(p, now, writer, version, models=False))
+            return card(p, now, writer, version, plain_until=until, models=False)
         except Exception as e:  # noqa: BLE001
             print(f"local forecast for {p['name']}: {type(e).__name__}: {str(e)[:120]}", file=sys.stderr)
-    return out
+            return None
+    want = [p for p in places(now, root) if only is None or any(km(p["lat"], p["lon"], q["lat"], q["lon"]) <= near("same_spot_km") for q in only)]
+    with ThreadPoolExecutor(4) as pool:
+        return [c for c in pool.map(one, want) if c]
 
 
 

@@ -7,4 +7,4 @@ snow_station:                  # the place's snow is checked at the nearest ACIS
   default_hour: 7
 push:
   always: [snow, snow_major, ice, ice_hi]
-  extra: {wind: wind, cold: cold, rain: heavy rain, severe: severe storms, heat: heat, tropical: tropical storms}
+  extra: {wind: wind, cold: cold, rain: heavy rain, severe: severe storms, heat: heat, tropical: tropical storms, coastal: coastal flooding}

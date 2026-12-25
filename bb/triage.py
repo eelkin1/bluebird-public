@@ -253,6 +253,33 @@ def smoke_flaws(rec: dict, where: str, fc: dict) -> list[Flaw]:
     return out
 
 
+def replay_flaws(rec: dict, where: str) -> list[Flaw]:
+    """"""
+    return [Flaw("answers", "replay_miss", "flaw", where, f"replayed \"{r['question'][:80]}\": {r['why']}"[:240])
+            for r in rec.get("results") or [] if not r.get("ok")]
+
+
+def _asked_since(path: str, since: datetime) -> bool:
+    """"""
+    m = re.search(r"(\d{10})\.json$", path)
+    try:
+        return not m or datetime.strptime(m[1], "%y%m%d%H%M").replace(tzinfo=timezone.utc) >= since - timedelta(days=1)
+    except ValueError:
+        return True
+
+
+def answer_flaws(rec: dict, where: str) -> list[Flaw]:
+    """"""
+    from bb import askcheck
+    if rec.get("mode") not in ("chat", "quick", "full", "debate", "instant") or rec.get("action") != "ask" or rec.get("status") != "done" \
+            or not askcheck.kinds(rec.get("text") or "") and not re.search(r"\bweather\b", rec.get("text") or "", re.I):
+        return []
+    said = next((h["text"] for h in reversed((rec.get("chat_in") or {}).get("history") or []) if h.get("who") == "owner"), "")
+    answer = str(rec.get("answer_md") or "").split("## Details")[0]
+    c = askcheck.check(rec["text"], answer, said)
+    return [] if c["ok"] else [Flaw("answers", "not_answered", "flaw", where, f"\"{rec['text'][:80]}\": {askcheck.why(c)}"[:240], rec.get("id"))]
+
+
 def frozen_flaws(st: dict, where: str) -> list[Flaw]:
     """An hourly run that got no card into the app (bb.watchdog step_frozen)."""
     return [Flaw("watchdog", "cards_failed", "failure", where, "cards could not be written to the app", f.get("slot"))
@@ -352,6 +379,18 @@ def flaws(now: datetime, refs, cfg: dict | None = None) -> list[Flaw]:
             rec = _json(refs, main, p)
             if isinstance(rec, dict):
                 out += smoke_flaws(rec, where, fc)
+        elif re.match(r"^cases/[^/]+/runs/d\d{8}T\d{6}Z/desk_state\.json$", p) and since <= (_run_time(p.split("/")[-2] + ".json") or now - timedelta(days=99)) <= now:
+            st = _json(refs, main, p)              # the briefing arrived, but a step had to be stood in for: fix that step
+            for c in (st.get("carried") or []) if isinstance(st, dict) else []:
+                out.append(Flaw("briefing", f"carried_{c.get('reason')}", "flaw", where, f"past {c.get('step')}: {c.get('why')}"[:240]))
+        elif p.startswith("ops/asktest/") and p.endswith(".json") and recent(p):
+            rec = _json(refs, main, p)
+            if isinstance(rec, dict):
+                out += replay_flaws(rec, where)
+        elif p.startswith("requests/") and p.endswith(".json"):
+            rec = _json(refs, main, p) if _asked_since(p, since) else None
+            if isinstance(rec, dict) and since <= cards.parse_utc(rec.get("done_utc") or "2000-01-01T00:00:00Z", "done_utc") <= now:
+                out += answer_flaws(rec, where)
         elif p.startswith("ops/runs/dispatch/") and p.endswith(".json") and recent(p):
             st = _json(refs, main, p)
             if isinstance(st, dict):

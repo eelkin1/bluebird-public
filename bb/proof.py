@@ -335,7 +335,7 @@ def misses(cases: list[dict], w: list[dict], watch: dict, now: datetime, more: l
 
 # ----- the card ----------------------------------------------------------------------------------
 def payload(root: Path, now: datetime) -> dict:
-    from bb import judgments, scoretab
+    from bb import judgments, scoretab, stormscore
     cases = scoretab.record(root, now)["cases"]
     mine = [c for c in cases if not c["auto"] and c.get("quick_basis") != "history"]
     days, said = dayscore.scored(root), words.written(root)
@@ -357,7 +357,12 @@ def payload(root: Path, now: datetime) -> dict:
     except Exception as e:  # noqa: BLE001 - the page then shows the older first screen; the rest of the card still goes
         print(f"judgments failed: {type(e).__name__}: {str(e)[:200]}", file=sys.stderr)
         first = None
-    return {"summary": first, "tiles": [
+    try:
+        storms = stormscore.payload(root, now)
+    except Exception as e:  # noqa: BLE001 - as above
+        print(f"storms failed: {type(e).__name__}: {str(e)[:200]}", file=sys.stderr)
+        storms = None
+    return {"summary": first, "storms": storms, "tiles": [
         {"id": "questions", "label": "Your questions", "line": question_line(q)},
         {"id": "days", "label": "Highs and lows", "line": board_line(now_b), "early": bool(now_b and now_b["early"])},
         {"id": "words", "label": "Its words", "line": wp["line"]},

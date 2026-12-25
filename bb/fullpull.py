@@ -37,7 +37,7 @@ if __package__ in (None, ""):
 
 from bb import baseline as bbbase  # noqa: E402
 from bb import case as bbcase  # noqa: E402
-from bb import cards, config, ens, events, grib, nbmthunder, nbmwin, net, omline, output, point, quickpull, runmeta, snowens, snowfamilies, wpc, yrlive  # noqa: E402
+from bb import cards, config, ens, events, grib, icelive, nbmthunder, nbmwin, net, omline, output, point, quickpull, runmeta, snowens, snowfamilies, townlive, wpc, yrlive  # noqa: E402
 from bb import history as bbhist  # noqa: E402
 from bb.output import atomic_write  # noqa: E402
 
@@ -60,6 +60,7 @@ def ecmwf_max_messages() -> int | None:
 
 LATE = "still downloading at the deadline; left out (briefing partial)"
 SOURCES = ("gefs", "ecmwf", "geps")
+ICE_S = 300                                       # a town's ice question downloads for about 4 minutes: not started later than this before the deadline
 OUT_OF_RANGE = "no available cycle reaches"
 
 
@@ -155,6 +156,23 @@ def nbm_entry(ev: events.Event, rows: list[dict]) -> dict | None:
     return None if w is None else {k: w[k] for k in ("product", "cycle_utc", "start_utc", "end_utc", "pcts")}
 
 
+def town_blend(parsed: dict, points: dict, near: dict, now: datetime, getter) -> tuple[dict, list[str]]:
+    """{point: the Blend's day windows} for the town temperature curve (level D2), read past the usual three days only where an event needs it."""
+    evs = townlive.needs_blend(list(parsed.values()))
+    keys = {_key(ev) for ev in evs}
+    if not keys:
+        return {}, []
+    reach = near.get("cycle_utc") and datetime.fromisoformat(near["cycle_utc"].replace("Z", "+00:00")) + timedelta(hours=int(config.load("snapshot")["nbm"]["fhour_max"]))
+    if reach and max(ev.end for ev in evs) <= reach - timedelta(hours=6):
+        return {k: near["by_place"].get(k, []) for k in keys}, []
+    try:
+        cfg = config.load("snapshot")["nbm"] | {"fhour_max": int(townlive.cfg()["blend_h"]), "kinds": ["temp_min", "temp_max"], "percentiles": [10, 50, 90]}
+        far = nbmwin.pull([{"id": k, "lat": points[k]["lat"], "lon": points[k]["lon"]} for k in sorted(keys)], now, getter=getter, cfg=cfg)
+    except Exception as x:  # noqa: BLE001 - the number then stays as it was
+        return {}, [f"town temperature curve: the Blend: {type(x).__name__}: {x}"[:140]]
+    return far["by_place"], [f"town temperature curve: {g}" for g in far["gaps"]]
+
+
 def pull(case_id: str, run: str, now: datetime | None = None, getter=grib.http_get,
          session: net.Session | None = None, members_fn=None,
          deadline_s: float | None = None, snow_fn=None, history_fn=None, families_fn=None, nbm_snow_fn=None,
@@ -163,6 +181,8 @@ def pull(case_id: str, run: str, now: datetime | None = None, getter=grib.http_g
     fcfg = config.load("snapshot")["full"]
     deadline_s = float(fcfg.get("deadline_s") or 0) if deadline_s is None else deadline_s
     deadline = (time.monotonic() + deadline_s - float(fcfg.get("reserve_s") or 0)) if deadline_s else None
+    from bb import route
+    route.settle_case(case_id, now=now)        # a drive's number is counted at its likeliest stop
     q = json.loads((bbcase.case_path(case_id) / "question.json").read_text())
     gaps: list[str] = []
     partial_why: list[str] = []
@@ -201,6 +221,8 @@ def pull(case_id: str, run: str, now: datetime | None = None, getter=grib.http_g
     gaps += nbm["gaps"]
     if not nbm.get("cycle_utc"):
         partial_why.append("nbm: failed (no cycle)")
+    town_rows, g = town_blend(parsed, points, nbm, now, getter)
+    gaps += g
     wpc_by_point: dict[str, dict] = {}
     blobs: dict = {}
     for key, p in points.items():
@@ -290,6 +312,22 @@ def pull(case_id: str, run: str, now: datetime | None = None, getter=grib.http_g
         if entry:
             inputs["nbm"][eid] = entry
         day = yrlive.nbm_day_entry(ev, nbm["by_place"].get(key, []))   # the fitted blend's NBM input (4.4a)
+        if key in town_rows and ev.kind in TEMP:                       # level D2: a town's own height and valley (bb.townlive)
+            try:
+                recs = [m for m in members if m["point"] == key]
+                more = townlive.more_members(ev, recs, now, getter) if members_fn is None else []
+                town, why = townlive.temp_entry(ev, [x for m in recs + more for x in events.from_ens(m)], town_rows[key])
+            except Exception as x:  # noqa: BLE001 - the number then stays as it was
+                town, why = None, f"town temperature curve: {type(x).__name__}: {x}"[:140]
+            gaps += [f"{eid} {why}"] if why else []
+            day = (day or {}) | {"town": town} if town else day
+        if ev.kind == "ice_total":                                     # level D2 part 3 (bb.icelive)
+            try:
+                ice, why = icelive.entry(ev, now) if deadline is None or time.monotonic() < deadline - ICE_S else (None, "freezing rain from the ensembles: skipped, out of time")
+            except Exception as x:  # noqa: BLE001 - the number then stays as it was
+                ice, why = None, f"freezing rain from the ensembles: {type(x).__name__}: {x}"[:140]
+            gaps += [f"{eid} {why}"] if why else []
+            day = {"ice": ice} if ice else day
         if day:
             inputs.setdefault("nbm_day", {})[eid] = day
         if ev.kind in quickpull.WPC_KIND:

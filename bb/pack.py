@@ -195,14 +195,12 @@ def forecaster_card(now: datetime | None = None, root: Path | None = None) -> st
     now = now or datetime.now(timezone.utc)
     root = root or ROOT
     here = whereabouts.at(now, root=root)
-    rows = whereabouts._rows(whereabouts._cfg(None))
-    cur = whereabouts.home_base(now, None)
-    nxt = []
-    for r in (rows[rows.index(cur) + 1:] if cur in rows else []):
-        if r.get("place") not in nxt and r.get("place") != cur.get("place"):
-            nxt.append(r.get("place"))
+    nxt = []                                  # trips and home-base moves alike, in the order they come
+    for s in whereabouts.stays(now, root=root)[1:]:
+        if s["place"] != (nxt[-1] if nxt else here["place"]):
+            nxt.append(s["place"])
     where = (f"Owner is on a trip to {here['place']}" if here["source"] == "trip" else f"Owner is in {here['place']}")
-    where += (f"; next {', then '.join(nxt[:2])}." if nxt else ".")
+    where += (f"; next {', then '.join(nxt[:3])}." if nxt else ".")
     soon = [p for p in plans.upcoming(now, root) if _parse(p["start"]) <= now + timedelta(days=PLAN_DAYS)]
     lines = []
     for p in soon[:5]:

@@ -89,14 +89,25 @@ async function lsSkyOpen(key, spot) {
 }
 /** The model's hours that haven't passed: the hour it is, and the ones after it. */
 function lsSkyAhead(list) { return arr(list).filter((m) => Date.parse(m.look.at) >= Date.now() - 1800000); }
+/** A look without its depth (the server's, until it works that out itself) borrows it from the stored look of the same sky, for as
+ * long as the model's hour is near. Without one to borrow, the words say the depth is a guess. */
+function lsSkyDeep(l, s) {
+  const o = obj(l.over), thick = isNum(o.cover) && o.cover >= 0.6 && o.thick >= 4, w = obj(l.words); if (!l.near || l.under || w.guess) return l;
+  if (s && s.under && lsKm(s, l) < 8 && Math.abs(Date.parse(s.under.valid) - Date.parse(l.at)) <= 6e6) {
+    const g = str(obj(s.words).guess), said = thick && /^Estimated below:/.test(g) ? g : null;
+    return Object.assign({}, l, { under: s.under, far_under: s.far_under, lent: { at: s.at, near: s.near, far: s.far }, low: s.low ? l.low : null, words: said ? Object.assign({}, w, { guess: said }) : l.words });
+  }
+  return thick ? Object.assign({}, l, { words: Object.assign({}, w, { guess: "The satellite can't see below the cloud's top, so its depth here is a rough guess." }) }) : l;
+}
 /** Put a look on screen, and get its last hour and the model's version ready to step through. */
 async function lsSkyTake(look, land, box, mine) {
+  const kept = lsSkyCard(look), stored = kept && kept.p.look; look = lsSkyDeep(look, stored);
   const snow = lsSkySnow(look), opened = await window.BBSky.prepare(look, land && lsOpenLand(land), box && lsOpenGrid(box), snow); if (!mine()) return;
   SKY.data = opened;
   const looks = [{ look, d: opened, env: lsSkyEnv(Date.parse(look.at), look.lat, look.lon) }];
-  for (const f of arr(look.loop)) { const l = Object.assign({}, look, { rain: null, low: null, over: null, words: null, missing: [] }, f, { photo: null, model: null, loop: null, past: true }), d = await window.BBSky.prepare(l, land, box, snow); looks.push({ look: l, d, env: lsSkyEnv(Date.parse(f.at), look.lat, look.lon) }); }
+  for (const f of arr(look.loop)) { const l = lsSkyDeep(Object.assign({}, look, { rain: null, low: null, over: null, words: null, missing: [], under: null, far_under: null, lent: null }, f, { photo: null, model: null, loop: null, past: true }), stored), d = await window.BBSky.prepare(l, land, box, snow); looks.push({ look: l, d, env: lsSkyEnv(Date.parse(f.at), look.lat, look.lon) }); }
   const m = obj(look.model), model = [];
-  for (const f of arr(m.frames)) { const l = Object.assign({}, look, { photo: null, low: null, rain: null, far: null, missing: [] }, f), d = await window.BBSky.prepare(l, land, box, snow); model.push({ look: l, d, env: lsSkyEnv(Date.parse(f.at), look.lat, look.lon) }); }
+  for (const f of arr(m.frames)) { const l = Object.assign({}, look, { photo: null, low: null, rain: null, far: null, under: null, far_under: null, lent: null, missing: [] }, f), d = await window.BBSky.prepare(l, land, box, snow); model.push({ look: l, d, env: lsSkyEnv(Date.parse(f.at), look.lat, look.lon) }); }
   if (!mine()) return;
   looks.sort((a, b) => Date.parse(b.look.at) - Date.parse(a.look.at)); SKY.looks = looks; SKY.model = lsSkyAhead(model); SKY.at = 0;
   if (!SKY.up) { SKY.up = { box: false, yaw: lsSkyFace(look, looks[0].env, land), pitch: 0.36, fov: 66 }; SKY.box = { box: true, yaw: 0.6, pitch: 0.5, fov: 36, dist: 300, lift: 14, stretch: 3 }; SKY.view = store.get("sky-view") === "box" ? SKY.box : SKY.up; }
@@ -187,7 +198,7 @@ function lsSkyWords() {
   const top = host.querySelector(".sk-words"), bar = host.querySelector(".sk-bar"), pill = host.querySelector(".sk-pill"); if (!top) return;
   const w = obj(look && look.words), more = arr(w.more);
   pill.replaceChildren(lsSkyPill() || "");
-  top.replaceChildren(h("h1", SKY.err ? "Your sky" : !look ? "Looking up…" : (SKY.src === "real" && !SKY.at && Date.now() - Date.parse(look.at) > 5.4e6 ? "An old look: " + str(w.line).charAt(0).toLowerCase() + str(w.line).slice(1) : str(w.line))), SKY.err ? h("p", SKY.err) : more.length ? h("p", str(more[0])) : "", !SKY.err && arr(look && look.missing).includes("radar") ? h("p", "No radar right now, so rain and snow aren't drawn.") : "", SKY.note ? h("p", SKY.note) : "");
+  top.replaceChildren(h("h1", SKY.err ? "Your sky" : !look ? "Looking up…" : (SKY.src === "real" && !SKY.at && Date.now() - Date.parse(look.at) > 5.4e6 ? "An old look: " + str(w.line).charAt(0).toLowerCase() + str(w.line).slice(1) : str(w.line))), SKY.err ? h("p", SKY.err) : more.length ? h("p", str(more[0])) : "", !SKY.err && w.guess ? h("p.sk-guess", str(w.guess)) : "", !SKY.err && arr(look && look.missing).includes("radar") ? h("p", "No radar right now, so rain and snow aren't drawn.") : "", !SKY.err && arr(look && look.missing).includes("airports") ? h("p", "The airports' reports didn't come, so no measured cloud heights this time.") : "", SKY.note ? h("p", SKY.note) : "");
   const boxed = SKY.view && SKY.view.box, models = arr(SKY.model).length > 0, can = (SKY.src === "model" ? SKY.model : SKY.looks).length > 1;
   const see = (v) => () => { SKY.view = v; store.set("sky-view", v.box ? "box" : "up"); lsSkySoon(true); lsSkyWords(); };
   bar.replaceChildren(...(!look ? [] : [
@@ -203,7 +214,7 @@ function lsSkySheet() {
   const cover = isNum(o.cover) ? (o.cover >= 0.95 ? "All of it" : o.cover < 0.05 ? "None" : Math.round(o.cover * 100) + "%") : null;
   const near = arr(L.airports).slice(0, 4).map((a) => lsRow(str(a.name), a.clear ? "No low cloud" : arr(a.layers).map(([s, m]) => ({ FEW: "a few", SCT: "scattered", BKN: "broken", OVC: "solid", OVX: "hidden", VV: "hidden" }[s] || s) + " " + ft(m + (a.elev || 0))).join(", "), clock(a.at, tz)));
   openSheet(model ? "The HRRR model's sky" : "Your sky right now", h("div.stack",
-    ...arr(obj(L.words).more).map((t) => h("p", str(t))),
+    ...arr(obj(L.words).more).map((t) => h("p", str(t))), obj(L.words).guess ? h("p", str(L.words.guess) + (L.lent ? " Worked out at " + clock(L.lent.at, tz) + "." : "") + (L.under ? " The satellite sees only the top of a thick cloud. What stands under it comes from the HRRR model’s cloud at each height, moved to match what nearby airports measure and the rain on radar." : "")) : null,
     lsRows(lsRow("Cloud over you", cover, model ? "HRRR" : "within 3 miles"), o.top_m ? lsRow("Cloud tops", ft(o.top_m), model ? "HRRR" : "satellite") : null, model ? null : lsRow("Satellite scan", clock(L.at, tz), str(L.sat)), !model && L.rain ? lsRow("Radar scan", clock(L.rain.at, tz), "national radar") : null),
     !model && near.length ? h("h3", "Airports near you") : null, !model && near.length ? lsRows(...near) : null, layers ? h("h3", "Draw") : null, layers, col ? h("a.btn", { href: "#column-" + col.p.key, onclick: closeSheet }, "The HRRR model's sky, layer by layer") : null,
     h("p.small", model ? "This is what the HRRR model says for the hour shown, on its own 2-mile grid. Each hour is the model's own; nothing between hours is made up."

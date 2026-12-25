@@ -32,6 +32,7 @@
       "properties": {
         "id": {"type": "string", "pattern": "^E[1-9]$"},
         "wording": {"type": "string", "minLength": 1, "maxLength": 200},
+        "asked": {"type": "boolean", "description": "He asked for exactly this line in chat (bb.asked): the briefing gives its number, and the push leads with it"},
         "place": {"$ref": "#/$defs/place"},
         "window": {
           "type": "object",

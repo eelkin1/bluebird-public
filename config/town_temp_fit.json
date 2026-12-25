@@ -1,0 +1,80 @@
+{
+ "made_utc": "2026-12-24T01:16:17Z",
+ "rules": "ops/prereg/d2-temperature.md",
+ "max": {
+  "rows": 1563851,
+  "names": [
+   "one",
+   "cos",
+   "sin",
+   "far",
+   "members",
+   "blend",
+   "above_members",
+   "above_blend",
+   "hot",
+   "w_one",
+   "w_members",
+   "w_blend",
+   "w_far",
+   "w_valley",
+   "w_hot"
+  ],
+  "par": [
+   0.47698,
+   0.15036,
+   0.19818,
+   -0.02649,
+   0.4816,
+   0.52129,
+   2.97117,
+   3.66729,
+   -0.40828,
+   0.48484,
+   0.18794,
+   0.52116,
+   -0.03216,
+   0.05177,
+   -0.19881
+  ]
+ },
+ "min": {
+  "rows": 1392447,
+  "names": [
+   "one",
+   "cos",
+   "sin",
+   "far",
+   "members",
+   "blend",
+   "above_members",
+   "above_blend",
+   "range",
+   "valley",
+   "valley_range",
+   "w_one",
+   "w_members",
+   "w_blend",
+   "w_far",
+   "w_valley"
+  ],
+  "par": [
+   -0.48888,
+   -0.31039,
+   0.08997,
+   0.01783,
+   0.5345,
+   0.46419,
+   2.29298,
+   -0.49726,
+   -1.24984,
+   0.2161,
+   -0.23847,
+   0.64678,
+   0.13421,
+   0.42166,
+   0.0153,
+   0.09399
+  ]
+ }
+}

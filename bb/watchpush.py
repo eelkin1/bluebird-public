@@ -29,17 +29,18 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from bb import cards, config, planpush, pushtable, pushwords, render, watch, watchspots
+from bb import cards, config, planpush, pushtable, pushwords, render, units, watch, watchspots
 
 SENT, NOTHING, REFUSED, FAILED = 0, 10, 2, 3
 TZ = ZoneInfo("America/New_York")
 WHAT = {"snow": "Snow", "snow_major": "A major snowstorm", "ice": "Ice", "ice_hi": "Heavy ice", "wind": "Damaging wind gusts", "cold": "Hard cold",
-        "rain": "Heavy rain", "severe": "Severe storms", "heat": "Dangerous heat", "tropical": "A tropical storm",
+        "rain": "Heavy rain", "severe": "Severe storms", "heat": "Dangerous heat", "tropical": "A tropical storm", "coastal": "Coastal flooding",
         "jump": "A big model shift"}
 
 
@@ -141,12 +142,74 @@ def _told(card: dict, rec: dict) -> tuple[str, str]:
 
 def heads_up_line(card: dict, rec: dict, today: date) -> str:
     """"""
-    firm = f"{_cap(sharpen(card['first'], today))}."
+    firm = f"{_cap(sharpen(card['first'], today))}." if card["last"] > today.isoformat() else ""        # over by tonight: nothing firmer is coming
     if card.get("official") and card.get("p_max") is None:
         # D1: forecasters' own product, named as issued (e.g. "Hurricane Warning", "SPC moderate risk of severe storms")
-        return pushwords.fit([f"{_subject(card, rec, today)}: {card['official']}."], [firm])
+        return pushwords.fit([f"{_subject(card, rec, today)}: {card['official']}.", _tide(card, rec) or _town(card) or _storm(card)], [_official_do(card), firm])
     what, do = _told(card, rec)
+    if card.get("official"):                 # a Flood Watch beside the odds of heavy rain: both are said
+        return pushwords.fit([f"{_subject(card, rec, today)}: {card['official']}.", _storm(card) or f"{_cap(pushwords.chance(what, planpush.said_number(card, rec)))}."],
+                             [do, _official_do(card), firm])
     return pushwords.fit([f"{_subject(card, rec, today)}: {pushwords.chance(what, planpush.said_number(card, rec))}.", planpush.one_model(card, rec), do], [firm])
+
+
+def _tide(card: dict, rec: dict) -> str:
+    """When the water peaks, on a coastal flooding card with a gauge near, and the flooding forecast there. A gauge that stays short of flooding is
+    left to the card: beside an advisory it reads as "you're fine", and the water that matters may be on another shore."""
+    from bb import tide
+    return tide.words(card["tide"], _utc(rec), short=False) if card.get("tide") else ""
+
+
+def _storm(card: dict) -> str:
+    """The chance of each amount over the whole storm, on a heavy-rain card: a Flood Watch alone says no amount."""
+    odds = (card.get("storm") or {}).get("odds") or []
+    if not odds:
+        return ""
+    since = f", {storm_when(card)}" if card["storm"].get("first", card["first"]) < card["first"] else ""
+    return (f"Rain in all{since}: {', '.join(f'{units.render(x["m"], "length", 0)} or more {render.pct_text(x["p"])}' for x in odds)}"
+            f"{'' if card['storm'].get('tested') else ' (not tested here)'}.")
+
+
+def storm_when(card: dict) -> str:
+    """The days a heavy-rain card's whole-storm chance covers: the storm's own, also once its first is past."""
+    s = card["storm"]
+    return _when(s.get("first", card["first"]), s.get("last", card["last"]))
+
+
+def _town(card: dict) -> str:
+    """Tomorrow's tested chance of strong wind at a town, beside the Weather Service's words."""
+    return f"{card['town']['words']}." if card.get("town") else ""
+
+
+def _official_do(card: dict) -> str:
+    return (wpcfg().get("official_do") or {}).get(card["group"], "")
+
+
+def _utc(rec: dict) -> datetime:
+    return datetime.fromisoformat(rec["at_utc"].replace("Z", "+00:00"))
+
+
+def says(line: str, product: str) -> bool:
+    """The line names this product, not one whose name ends the same way ("Flood Watch" in "Coastal Flood Watch")."""
+    return re.search(rf"(?<!Flash )(?<!Coastal )(?<!Lakeshore )\b{re.escape(product)}\b", line) is not None
+
+
+def named_lately(card: dict, rec: dict, hist: list[dict], now: datetime) -> bool:
+    """"""
+    name = card.get("official")
+    if not name or warnings(card):
+        return False
+    same = {c["place"] for c in rec.get("cards", []) if c["group"] == card["group"] and c.get("official") == name
+            and c["first"] <= card["last"] and card["first"] <= c["last"]}
+    towns = {pushwords.place(p.get("name")) for p in rec.get("places", []) if p["id"] in same} - {""}
+    for h in hist:
+        at = h.get("sending_utc") or h.get("sent_utc")
+        if h.get("status") not in ("sent", "sending") or not at \
+                or not timedelta(0) <= now - datetime.fromisoformat(at.replace("Z", "+00:00")) <= timedelta(hours=float(wpcfg()["named_hours"])):
+            continue
+        if says(h.get("line") or "", name) and any(t in h["line"] for t in towns):
+            return True
+    return False
 
 
 def _heard(before: dict) -> float:
@@ -255,7 +318,8 @@ def decide(rec: dict, prev: dict | None, hist: list[dict], now: datetime, root: 
             continue                       # a watched town: the app shows it, the phone stays quiet
         last = _told_before(c, rec, hist, mode)
         if c["level"] == "heads_up" and last is None:
-            heads.append(c)
+            if not named_lately(c, rec, hist, now):
+                heads.append(c)
         elif c["place"] in own and c["group"] in ("snow", "snow_major"):
             continue                       # the plan's own number: bb.planpush.changed says when it moves
         elif last is not None and c["p_max"] is not None and last.get("p") is not None and not c.get("rest_of_day"):
@@ -366,12 +430,33 @@ def unsent_warnings(card: dict, hist: list[dict], mode: str, rec: dict | None = 
     ids = {card["id"], *_station_cases(card, rec or {}, hist)}
     told = [h.get("line") or "" for h in hist if h.get("status") in ok
             and ids & {h.get("case"), *(e.get("case") for e in h.get("cases") or [])}]
-    return [n for n in warnings(card) if not any(n in line for line in told)]
+    left = [n for n in warnings(card) if not any(says(line, n) for line in told)]
+    return [n for n in left if not _briefing_named(n, card, rec or {}, hist)] if left and not _tide(card, rec or {}) else left
+
+
+def _briefing_named(name: str, card: dict, rec: dict, hist: list[dict]) -> bool:
+    """"""
+    town = pushwords.place(next((p.get("name") for p in rec.get("places", []) if p["id"] == card["place"]), None))
+    if not town:
+        return False
+    first, last = (date.fromisoformat(card[k]) for k in ("first", "last"))
+    day = lambda u: datetime.fromisoformat(u.replace("Z", "+00:00")).astimezone(TZ).date()
+    for h in hist:
+        line = h.get("line") or ""
+        if h.get("kind") != "briefing_ready" or h.get("status") != "sent" or not says(line, name):
+            continue
+        given = re.search(rf"\b{re.escape(name)} for ", line)
+        ours = f"{name} for {town}" in line if given else line.startswith(f"{town}:")
+        if ours and any(day(e["start_utc"]) <= last and first <= day(e["end_utc"]) for e in h.get("events") or []
+                        if e.get("start_utc") and e.get("end_utc")):
+            return True
+    return False
 
 
 def _warn(c: dict, names: list[str], rec: dict, today: date) -> dict:
     """The push for a card's new warnings: it names them, even when the case also has odds."""
-    line = f"{_subject(c, rec, today)}: {' and '.join(names)}."          # in force now: no "firmer forecast by"
+    line = pushwords.fit([f"{_subject(c, rec, today)}: {' and '.join(names)}.", _tide(c, rec) or _town(c)],          # in force now: no "firmer forecast by"
+                         [_official_do(c)])
     return _head(c, rec, today) | {"warning": True, "line": line}
 
 
@@ -427,7 +512,7 @@ def hourly(rec: dict | None, hist: list[dict], now: datetime, root: Path, appsta
     after = hist + _sent(out, now)
     if (hh, mm) <= (loc.hour, loc.minute):
         am = _morning_odds(rec, root)
-        heads = [c for c in rec.get("cards", []) if c.get("level") == "heads_up" and not planpush.gone_by(c, rec)
+        heads = [c for c in rec.get("cards", []) if c.get("level") == "heads_up" and not planpush.gone_by(c, rec) and not planpush.elsewhere(c, rec)
                  and _told_before(c, rec, after, "on") is None
                  and not planpush.told_today(c, rec, after, now, _least(c.get("p_max"), am.get(c["id"])))]
         heads = _one_snow(heads)
@@ -473,7 +558,8 @@ def refresh_warnings(rec: dict, hist: list[dict], now: datetime, root: Path, app
         names = unsent_warnings(c, hist, mode, rec)
         if names:
             warn.append((c, names))
-        elif c.get("level") == "heads_up" and c.get("official") and watchspots.buzzes(c, rec) and _told_before(c, rec, hist, mode) is None:
+        elif c.get("level") == "heads_up" and c.get("official") and watchspots.buzzes(c, rec) and _told_before(c, rec, hist, mode) is None \
+                and not named_lately(c, rec, hist, now):
             heads.append(c)
     want = [w | {"from_refresh": True} for w in _warns(warn, rec, today) + _heads(heads, rec, today)]
     return _check(want, rec, counted(hist, mode), now, root, cfg, mode, appstate)
@@ -571,10 +657,12 @@ def wn3_note(rec: dict) -> str | None:
     order = sorted(rec.get("places", []), key=lambda p: p.get("role") != "home")
     for p in order:
         w = (rec.get("wn3") or {}).get(p["id"])
-        days = [d for d in (w or {}).get("days", []) if d.get("hours", 0) >= 24 and d.get("low_k") is not None]
+        days = [d for d in (w or {}).get("days", []) if d.get("hours", 0) >= 24 and d.get("low_k") is not None and d["date"] not in (p.get("away") or {})
+                and (p.get("from") or "") <= d["date"] <= (p.get("to_date") or "9999")]
         if days:
             d = min(days, key=lambda x: x["low_k"])
-            return f"coldest night {date.fromisoformat(d['date']):%a %-d}, {units.render(d['low_k'], 'temperature', 0)}"
+            return f"coldest night {date.fromisoformat(d['date']):%a %-d}, {units.render(d['low_k'], 'temperature', 0)}" \
+                + (f" in {name}" if (name := pushwords.place(p.get("name"))) else "")
     return None
 
 

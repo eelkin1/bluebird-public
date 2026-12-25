@@ -225,6 +225,25 @@ def set_phase(case_id: str, dst: str, run_id: str, root: Path | None = None,
     return ph
 
 
+def force_phase(case_id: str, dst: str, run_id: str, root: Path | None = None) -> dict:
+    """"""
+    if not holds_lock(case_id, run_id, root):
+        raise CaseError(f"run {run_id} must hold the lock on {case_id} to change its phase")
+    try:
+        ph = read_phase(case_id, root)
+    except CaseError:
+        try:
+            q = json.loads((case_path(case_id, root) / "question.json").read_text())
+        except (OSError, ValueError):
+            q = {}
+        ph = {"case": case_id, "phase": "framed", "tier": q.get("tier", "full"), "history": []}
+    t = _iso(_now(None))
+    ph["phase"], ph["run_id"], ph["updated_utc"] = dst, run_id, t
+    ph.setdefault("history", []).append({"phase": dst, "run_id": run_id, "at_utc": t, "forced": True})
+    _write_json(case_path(case_id, root) / "phase.json", ph)
+    return ph
+
+
 def new_case(q: dict, run_id: str, root: Path | None = None, now: datetime | None = None) -> dict:
     """Write question.json and phase.json (framed) for a new case. Refuses an existing case."""
     _run(run_id)

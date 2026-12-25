@@ -6,6 +6,7 @@ import json
 import sys
 import urllib.error
 from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from bb import config, net, nwsapi
 
@@ -32,11 +33,12 @@ READ = read
 
 
 def standing(events: list[tuple[dict, float | None]], now: datetime) -> list[dict] | None:
-    """[{name, place}] for each product over an event's place in what is left of its window, warnings first, one line per
-    product and town. None when a place's list couldn't be read and nothing was found elsewhere."""
+    """[{name, place, hours?}] for each product over an event's place in what is left of its window, warnings first, one line per
+    product and town."""
     from bb import pushwords
     spots: dict[tuple, list[tuple[datetime, datetime]]] = {}
     names: dict[tuple, str] = {}
+    zones: dict[tuple, str] = {}
     unread = False
     for ev, p in events:
         pl, w = ev.get("place") or {}, ev.get("window") or {}
@@ -47,6 +49,7 @@ def standing(events: list[tuple[dict, float | None]], now: datetime) -> list[dic
             continue
         at = (float(pl["lat"]), float(pl["lon"]))
         names.setdefault(at, pushwords.place(pl.get("name")))
+        zones.setdefault(at, w.get("tz") or pushwords.ET)
         spots.setdefault(at, []).append((max(_t(w["start_utc"]), now), _t(w["end_utc"])))
     out: list[dict] = []
     for at, spans in spots.items():
@@ -58,8 +61,9 @@ def standing(events: list[tuple[dict, float | None]], now: datetime) -> list[dic
                 a0, a1 = _t(a.get("onset")), _t(a.get("ends") or a.get("expires"))
                 if any((a0 is None or a0 < e) and (a1 is None or a1 > s) for s, e in spans):
                     got = {"name": name, "place": names[at]}
-                    if got not in out:
-                        out.append(got)
+                    if not any(got.items() <= g.items() for g in out):
+                        h = hours(a0, _t(a.get("ends")), now, zones[at]) if name.endswith("Warning") else ""
+                        out.append(got | ({"hours": h} if h else {}))
         except Exception as e:  # noqa: BLE001
             print(f"bb.pushofficial: {type(e).__name__}: {str(e)[:120]}", file=sys.stderr)
             unread = True
@@ -69,10 +73,24 @@ def standing(events: list[tuple[dict, float | None]], now: datetime) -> list[dic
     return None if unread and not out else out
 
 
+def hours(a0: datetime | None, a1: datetime | None, now: datetime, tz: str) -> str:
+    """'7 am Thu to 1 am Fri', 'until 1 am Fri' once it has begun, '' when the Weather Service gives no end."""
+    if a0 is None or a1 is None:
+        return ""
+    z = ZoneInfo(tz)
+
+    def at(t: datetime) -> str:
+        t = t.astimezone(z)
+        return f"{t.strftime('%I').lstrip('0')}{f':{t:%M}' if t.minute else ''} {t.strftime('%p').lower()} {t:%a}"
+    return f"until {at(a1)}" if a0 <= now else f"{at(a0)} to {at(a1)}"
+
+
 def sentence(products: list[dict] | None, lead_place: str) -> str:
     """'A Flood Watch and a Wind Advisory are out.' A town other than the push's own is named."""
     here = [g["name"] for g in products or [] if g["place"] == lead_place]
-    said = [_a(n) for n in here] + [f"{_a(g['name'])} for {g['place']}" if g["place"] else _a(g["name"])
+    when = lambda g: f" ({g['hours']})" if g.get("hours") else ""
+    said = [_a(g["name"]) + when(g) for g in products or [] if g["place"] == lead_place] + \
+        [(f"{_a(g['name'])} for {g['place']}" if g["place"] else _a(g["name"])) + when(g)
                                     for g in products or [] if g["place"] != lead_place and g["name"] not in here]
     most = int(config.load("pushofficial")["most"])
     if len(said) > most:

@@ -192,6 +192,10 @@ def event_baseline(ev_json: dict, paths: list[events.MemberPath], nbm_entry: dic
     except events.EventError as e:
         return out | {"kind": None, "p_base": None, "basis": None, "gaps": [str(e)]}
     out["kind"] = ev.kind
+    if nbm_entry and set(nbm_entry) == {"day"}:     # bb.assemble past the Blend's three days: only a town's curve rides here (level D2)
+        nbm_day_entry, nbm_entry = nbm_day_entry or nbm_entry["day"], None
+    elif nbm_day_entry is None and nbm_entry:
+        nbm_day_entry = nbm_entry.get("day")
     rows = events.member_hits(paths, ev, cfg)
     if ev.kind == "temp_max":                # level 5.3 R2 (JC-187): per-centre high bias, where it passed
         from bb import yrlive
@@ -234,10 +238,11 @@ def event_baseline(ev_json: dict, paths: list[events.MemberPath], nbm_entry: dic
     if cfg["member_sources"][ev.kind] and raw is None:
         out["gaps"].append("members: none with a value inside the window")
     pn, gap = p_nbm(nbm_entry, ev, cfg)
+    ice = (nbm_day_entry or {}).get("ice") if ev.kind == "ice_total" else None
     wp = None
     if ev.kind in ("snow_total", "ice_total") and wpc_entry and wpc_entry.get("p") is not None:
         wp = float(wpc_entry["p"])          # section 12 step 5: WPC's probability, taken directly
-    if gap and wp is None:
+    if gap and wp is None and not ice:
         out["gaps"].append(gap)
     if ps is not None and ev.kind in ("snow_total", "precip_total"):
         shorts = [x for x in (pn, wp) if x is not None]
@@ -252,6 +257,8 @@ def event_baseline(ev_json: dict, paths: list[events.MemberPath], nbm_entry: dic
         pb, _ = snowstart.combine(votes, pn)
         basis = "gust_families" + ("+nbm" if pn is not None else "")
         blend = {"votes": {k: v for k, v in votes.items() if v is not None}, "untested": True}
+    elif ice:                               # level D2 part 3: the ensembles' tested freezing rain, half of it where WPC's own odds reach
+        pb, basis = (float(ice["p"]), "ice_members") if wp is None else (0.5 * float(ice["p"]) + 0.5 * wp, "ice_members+wpc")
     elif pn is None and wp is not None:
         pb, basis = wp, "wpc"
     elif pn is not None and wp is not None:
@@ -273,12 +280,17 @@ def event_baseline(ev_json: dict, paths: list[events.MemberPath], nbm_entry: dic
     if ev.kind == "thunder" and pn is not None:
         out["label"] = nbm_entry.get("label", LABEL)       # calibrated only where the correction was tested
         out["thunder"] = {k: nbm_entry.get(k) for k in ("p_nbm", "cycle_utc", "start_utc", "end_utc", "exact", "windows")}
+    if ice:
+        out["ice_members"] = ice
+        if wp is None:                      # the average with WPC wasn't tested
+            out["label"] = ice.get("label", LABEL)
     fb, fwhy = None, None
-    if nbm_day_entry is None and nbm_entry:
-        nbm_day_entry = nbm_entry.get("day")
     if pb is not None:                     # level 4.4a: the fitted blend where T2 shipped (JC-161)
         from bb import yrlive
         fb, fwhy = yrlive.f_entry(ev, paths, nbm_day_entry, wn3_entry)
+    town = (nbm_day_entry or {}).get("town")     # level D2: the town temperature curve, made at the pull (bb.townlive)
+    if fb is None and town:
+        fb = town
     if fwhy:
         out["gaps"].append(fwhy)
     p_g, basis_g = pb, basis

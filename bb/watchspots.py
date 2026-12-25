@@ -163,6 +163,9 @@ def buzz_words(place: dict) -> str:
 
 def buzzes(card: dict, rec: dict) -> bool:
     """"""
+    from bb import planpush
+    if planpush.elsewhere(card, rec):
+        return False
     p = next((p for p in rec.get("places", []) if p["id"] == card["place"]), {})
     return p.get("role") != "place" or card["group"] in cfg()["push"]["always"] or card["group"] in (p.get("also") or [])
 

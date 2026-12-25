@@ -93,6 +93,7 @@ nbm:
     ice_hi: {product: core, var: FICEAC, extra: "prob >2.54", window_h: 6}      # 0.10 in per 6 h (FRAM, all places)
     gust: {product: qmd, var: GUST, extra: "prob >21", window_h: 0}             # 21 m/s = 47 mph, daily max
     rain: {product: qmd, var: APCP, extra: "prob >50.8", window_h: 24}          # 2 in per 24 h
+    rain_hi: {product: qmd, var: APCP, extra: "prob >76.2", window_h: 24}       # 3 in: said beside the 2 in, opens no case
   workers: 8
 
 gefs:
@@ -130,10 +131,31 @@ watch:
     lead_days: 5
     major_from: 0.10
   warning_groups: {Winter Storm Warning: snow, Blizzard Warning: snow_major, Ice Storm Warning: ice, High Wind Warning: wind,
-                   Flash Flood Warning: rain}
+                   Flash Flood Warning: rain, Flood Warning: rain, Coastal Flood Warning: coastal, Lakeshore Flood Warning: coastal}
+  rain_more: {hazard: rain_hi, event_m: 0.0762, days: 5, say_from: 0.02}      # below say_from: "under 2%"
+  rain_storm:
+    amounts_m: [0.0508, 0.0762]
+    least_votes: 2
+    vote: [noaa, ecmwf]
+    back_days: 2                       # a storm under way keeps the days it has already had, up to this many
+    tested: {airports: data/stormrain/airports.json, near_km: 60, days: 2, ahead_days: 4, forecasts: 210}
+  coastal_products: [Coastal Flood Watch, Coastal Flood Advisory, Lakeshore Flood Watch, Lakeshore Flood Advisory]
   # At a town these products, or a Weather Service gust forecast at the event's own speed, open the wind case and speak for it
   # in place of the percentage. A forecast on two mornings running is a Heads-up; these products alone are not.
   wind_products: [Wind Advisory, High Wind Watch]
+  # Tomorrow's chance of a 45 mph gust at an open spot in an inland town (bb.townwind, JC-FL-4). Passed every condition set before
+  # its data was pulled (ops/prereg/town-gust-2.md): 454 stand-in towns, 807 days. Not used by the coast, in summer or further out.
+  town_wind:
+    airports: data/towngust/airports.json
+    shown: false
+    coef: [0.1286, 0.4263, 1.522]     # intercept; logit of the airports' average Blend chance; (Weather Service gust m/s - 20) / 5
+    clip: 0.002
+    near_km: [10, 60]
+    min_airports: 2
+    sea_within_km: 10.0
+    sea_share: 0.10
+    months: [10, 11, 12, 1, 2, 3, 4]
+    event_min_h: 18                    # a question's window must cover most of tomorrow: the chance is for the day's top gust
   # A nearby airport's own chance of strong wind, in words that name the airport. It opens a case and is logged but never
   # sends a push.
   airport_wind:
@@ -141,7 +163,7 @@ watch:
     near_km: 20                  # the airport named is this close to the town
     airports:
       - {id: korh, name: Worcester airport, lat: 42.267, lon: -71.876}     # an example
-  flood_months: [4, 5, 6, 7, 8, 9, 10, 11]   # D2: NWS Flood / Flash Flood Watch as the warm-season rain wire
+  flood_months: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
   heat_months: [5, 6, 7, 8, 9]                     # NWS gridpoint heat index checked these months
   spc_day48: "https://www.spc.noaa.gov/products/exper/day4-8/day{n}prob.lyr.geojson"
   push:
@@ -157,7 +179,10 @@ watch:
     lookahead_slots: [dm, da]
     # When more Heads-ups are due than the day's limit allows (config/alerts.yaml daily_limit), the most dangerous go first
     # (JC-169; the 4.5 rehearsal showed hard-cold Heads-ups using up Boston's week before a snowstorm).
-    priority: [tropical, ice_hi, ice, snow_major, snow, severe, wind, heat, rain, cold, jump]
+    priority: [tropical, ice_hi, ice, snow_major, snow, severe, coastal, wind, heat, rain, cold, jump]
+    # What to do, when an official product speaks for the case and no chance picks the advice.
+    official_do: {coastal: "Stay off low roads by the water around then.", rain: "Don't drive through water on a road."}
+    named_hours: 24               # a watch or advisory another push named this recently, for the same storm, isn't sent again
   nhc:
     months: [6, 7, 8, 9, 10, 11]                   # Atlantic hurricane season
     base: https://mapservices.weather.noaa.gov/tropical/rest/services/tropical/NHC_tropical_weather/MapServer

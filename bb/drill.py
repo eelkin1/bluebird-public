@@ -685,7 +685,7 @@ def d_boston_source_missing(root: Path) -> dict:
         vis.append(f"screen gap named: {gaps[0][:80]}")
     else:
         prob.append(f"no nbm gap: {rec['gaps']}")
-    if summ and "didn't come in" in summ[0]["payload"]["why"]:
+    if summ and "Didn't come in: the National Blend's odds" in summ[0]["payload"]["why"]:
         vis.append("summary card: " + summ[0]["payload"]["why"][-60:])
     else:
         prob.append("the summary card doesn't say data is missing")

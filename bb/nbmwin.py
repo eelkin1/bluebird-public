@@ -82,6 +82,7 @@ def pull(places: list[dict], now: datetime, getter=grib.http_get, cfg: dict | No
             gaps.append(f"nbm {cyc:%Y%m%d%H}: {type(e).__name__}"[:100])
             continue
         wins = windows(cyc, dict(zip(fhours, texts)), pcts)
+        wins = [w for w in wins if w["kind"] in cfg.get("kinds", STATS.values())]
         if not wins:
             gaps.append(f"nbm {cyc:%Y%m%d%H}: no window statistics")
             continue

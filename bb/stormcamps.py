@@ -103,18 +103,46 @@ def storms(pulled: dict, first_h: float = 0.0) -> list[dict]:
     left, out = here.copy(), []
     while len(left) and left.max() >= c["share"]:
         top = left.max()
-        peak = h0 = float(np.mean(hours[left >= top - 0.02]))
-        got = {}
-        for _ in range(3):                       # settle on the pass most members share
-            mid = (np.average([p["side"] for p in got.values()], weights=[w[m] for m in got]) if got else None)
-            got = {m: p for m, v in ps.items() if (p := match(v, h0, mid, c))}
-            if not got:
-                break
-            h0 = float(np.average([p["h"] for p in got.values()], weights=[w[m] for m in got]))
+        tied = np.flatnonzero(left >= top - 0.02)      # only the first stretch of them, no longer than one storm: other storms can tie with it
+        tied = tied[(np.cumsum(np.diff(tied, prepend=tied[0]) > 1) == 0) & (hours[tied] <= hours[tied[0]] + c["window_h"])]
+        peak = h0 = float(np.mean(hours[tied]))
+        h0, got = _settle(ps, w, h0, c)
         if got and sum(w[m] for m in got) >= c["share"]:
-            mid = float(np.average([p["side"] for p in got.values()], weights=[w[m] for m in got]))
-            out.append({"hour": h0, "side_km": mid, "share": sum(w[m] for m in got), "members": got, "away": [m for m in ps if m not in got], "w": w})
-        left[(np.abs(hours - h0) <= c["window_h"]) | (np.abs(hours - peak) <= c["window_h"]) | (left == top)] = 0     # the peak always goes, or this never ends
+            out.append(_storm(h0, got, ps, w))
+        left[(np.abs(hours - h0) <= c["window_h"]) | (np.abs(hours - peak) <= c["window_h"])] = 0
+    return _own(sorted(out, key=lambda s: s["hour"]), ps, w, c)
+
+
+def _settle(ps: dict, w: dict, h0: float, c: dict) -> tuple[float, dict]:
+    """(hour, {member: its pass}): the pass most members share near hour `h0`."""
+    got: dict = {}
+    for _ in range(3):
+        mid = (np.average([p["side"] for p in got.values()], weights=[w[m] for m in got]) if got else None)
+        got = {m: p for m, v in ps.items() if (p := match(v, h0, mid, c))}
+        if not got:
+            break
+        h0 = float(np.average([p["h"] for p in got.values()], weights=[w[m] for m in got]))
+    return h0, got
+
+
+def _storm(hour: float, got: dict, ps: dict, w: dict) -> dict:
+    return {"hour": hour, "side_km": float(np.average([p["side"] for p in got.values()], weights=[w[m] for m in got])),
+            "share": sum(w[m] for m in got), "members": got, "away": [m for m in ps if m not in got], "w": w}
+
+
+def _own(found: list[dict], ps: dict, w: dict, c: dict) -> list[dict]:
+    """One run's low belongs to one storm: the sooner storm keeps it, and the next is settled again from the lows that are left. A
+    "storm" that was only the one before it, seen twice, goes."""
+    out: list[dict] = []
+    for s in found:
+        used = {(m, id(q["members"][m]["track"])) for q in out for m in q["members"]}
+        if any((m, id(p["track"])) in used for m, p in s["members"].items()):
+            free = {m: [p for p in v if (m, id(p["track"])) not in used] for m, v in ps.items()}
+            h0, got = _settle(free, w, s["hour"], c)
+            if not got or sum(w[m] for m in got) < c["share"]:
+                continue
+            s = _storm(h0, got, ps, w)
+        out.append(s)
     return sorted(out, key=lambda s: s["hour"])
 
 
@@ -163,17 +191,18 @@ def whole(shares: list[float], step: int = 1) -> list[int]:
     return [step * n for n in out]
 
 
-def camps(storm: dict, last: list | None = None) -> dict:
+def camps(storm: dict, last: list | None = None, most: int | None = None) -> dict:
     """{camps: [{members, share, pct, side_km, km, hour, pa, middle}], split, far}: nearest the left of the storm's path first."""
     c, w = _cfg(), storm["w"]
+    one = most == 1
     ms = list(storm["members"])
     x = np.array([[storm["members"][m]["side"] / c["side_scale_km"], storm["members"][m]["h"] / c["hour_scale"]] for m in ms])
     ww = np.array([w[m] for m in ms])
     gone = {"members": storm["away"], "share": sum(w[m] for m in storm["away"]), "away": True} if storm["away"] else None
-    apart = bool(gone) and gone["share"] >= c["least_share"] - 1e-9      # "never comes near" is a way of its own, one of the two to four
+    apart = not one and bool(gone) and gone["share"] >= c["least_share"] - 1e-9      # "never comes near" is a way of its own, one of the two to four
     old = np.array([[s / c["side_scale_km"], h / c["hour_scale"]] for s, h in last or []])
     tried = {}
-    for k in range(2, int(c["most"]) + 1 - apart):
+    for k in () if one else range(2, int(c["most"]) + 1 - apart):
         if len(set(map(tuple, x.tolist()))) <= k:
             break
         for start in ([old] if len(old) == k else []) + [None]:
@@ -191,11 +220,10 @@ def camps(storm: dict, last: list | None = None) -> dict:
     for j in sorted(set(lab.tolist())):
         at = np.flatnonzero(lab == j)
         mid = np.average(x[at], axis=0, weights=ww[at])
-        # the one drawn is a real member's track, never a blend: the nearest the middle of those that show the storm coming and going
-        seen = [min(12.0, q["h"] - q["track"][0][0]) + min(12.0, q["track"][-1][0] - q["h"]) for q in (storm["members"][ms[i]] for i in at)]
-        can = at[np.array(seen) >= max(seen) - 1e-9]
-        mm = ms[can[int(np.argmin(((x[can] - mid) ** 2).sum(-1)))]]
+        # the one drawn is a real member's track, never a blend: the nearest the middle of the way all along
         p = [storm["members"][ms[i]] for i in at]
+        off = from_middle(p, ww[at], wmedian([q["h"] for q in p], ww[at]))
+        mm = ms[at[min(range(len(at)), key=lambda i: (off[i], float(((x[at[i]] - mid) ** 2).sum())))]]
         md = lambda key: wmedian([q[key] for q in p], ww[at])
         out.append({"members": [ms[i] for i in at], "share": float(ww[at].sum()), "side_km": md("side"), "km": md("km"),
                     "hour": md("h"), "pa": md("pa"), "middle": mm,
@@ -207,6 +235,23 @@ def camps(storm: dict, last: list | None = None) -> dict:
     for q, p in zip(said, whole([q["share"] for q in said], int(c["pct_step"]))):
         q["pct"] = p
     return {"camps": out, "split": split, "far": None if apart else gone, "tried": {k: round(v[0], 3) for k, v in tried.items()}}
+
+
+def from_middle(p: list[dict], w, hour: float) -> list[float]:
+    """How far each run's storm keeps from the middle of all of them (km, root mean square), over the hours around the pass in which at
+    least half of them have one."""
+    at = [{q[0]: (q[1], q[2]) for q in m["track"]} for m in p]
+    sums, n = [0.0] * len(p), 0
+    for h in sorted({h for a in at for h in a if abs(h - hour) <= _cfg()["middle_h"]}):
+        there = [(a[h], k) for a, k in zip(at, w) if h in a]
+        if sum(k for _, k in there) < 0.5 * sum(w):
+            continue
+        ks = [k for _, k in there]
+        la, lo = wmedian([q[0] for q, _ in there], ks), wmedian([q[1] for q, _ in there], ks)
+        km = [stormtrack.km(la, lo, *a[h]) if h in a else None for a in at]
+        far, n = max(d for d in km if d is not None), n + 1
+        sums = [t + (far if d is None else d) ** 2 for t, d in zip(sums, km)]
+    return [math.sqrt(t / n) if n else 0.0 for t in sums]
 
 
 def wmedian(v: list[float], w) -> float:

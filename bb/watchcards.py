@@ -16,7 +16,7 @@ import sys
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from bb import cards, config, planpush, render, units, watch, watchpush
+from bb import cards, config, lastgood, planpush, render, units, watch, watchpush
 
 HIDE_CLOSED_H = 24
 
@@ -66,6 +66,39 @@ def card_chance_of(c: dict) -> str | None:
     return f"{of} in the rest of today" if of and c.get("rest_of_day") else of
 
 
+def tested_words(p: dict | None, group: str = "snow") -> str:
+    """What was tested at a place: its line, or (level D2, once on) the snow chances themselves, at towns across the country."""
+    from bb import snowlive
+    p = p or {}
+    if p.get("line_place") is not None:
+        return "Tested place."
+    if group in ("snow", "snow_major") and p.get("lat") is not None and snowlive.on("ecmwf", p["lat"], p["lon"]):
+        return "Snow chances tested at towns across the country."
+    return "Line not tested here."
+
+
+def storm_of(c: dict) -> str:
+    """What a heavy-rain card's own number is a chance of, when it covers the whole storm."""
+    return f"{units.render(c['storm']['odds'][0]['m'], 'length', 0)} or more of rain in all, {watchpush.storm_when(c)}"
+
+
+CENTRE = {"noaa": "American", "ecmwf": "European", "canada": "Canadian"}
+
+
+def storm_words(c: dict) -> str:
+    """'Chance of 2 in or more of rain in all, Thu-Fri: 90%. 3 in or more: 30%. The American and European models' average, ...'"""
+    s = c["storm"]
+    first, *more = s["odds"]
+    *some, end = [CENTRE.get(f, f) for f in s.get("used") or sorted(s["votes"])]
+    whose = f"{', '.join(some)} and {end} models' average"
+    n = config.load("tripwires")["watch"]["rain_storm"]["tested"]["forecasts"]
+    how = f"which held up on {n} past forecasts" if s.get("tested") else "not tested for a case like this"
+    return (f"Chance of {storm_of(c)}: {render.pct_text(first['p'])}."
+            + "".join(f" {units.render(x['m'], 'length', 0)} or more: {render.pct_text(x['p'])}." for x in more)
+            + f" That's the {whose}, {how}."
+            + (" It counts the rain these models say has already fallen." if s.get("first", c["first"]) < c["first"] else ""))
+
+
 def case_text(c: dict, rec: dict, today: date) -> tuple[str, str]:
     what = watchpush.WHAT.get(c["group"], c["group"])
     title = f"{'Heads-up' if c['level'] == 'heads_up' else 'Watching'}: {what.lower()} {watchpush.place_words(c, rec)} " \
@@ -92,10 +125,22 @@ def case_text(c: dict, rec: dict, today: date) -> tuple[str, str]:
         why += " The National Blend tends to read low for wind away from airports."
         if c.get("airport_words"):
             why += f" {c['airport_words']}."
+    if c.get("more"):
+        m, low = c["more"], config.load("tripwires")["watch"]["rain_more"]["say_from"]
+        why += f" Chance of {units.render(m['event_m'], 'length', 0)} or more in a day: " + (render.pct_text(m["p"]) if m["p"] >= low else f"under {render.pct_text(low)}") + "."
+    if c.get("storm"):       # the whole storm leads; what opened the case, and the day's chances, follow
+        why = f"{storm_words(c)} {why}"
     if c.get("rest_of_day"):
         why += " What fell earlier today isn't in this number."
     if c.get("warnings") and not all(n in why for n in c["warnings"]):   # a push names it, so the card does too
         why += f" Official: {', '.join(c['warnings'])}."
+    if c.get("official") and c["official"] not in why and not c.get("warnings"):      # a Flood Watch beside the odds of heavy rain
+        why += f" Official: {c['official']}."
+    if c.get("town") and c["town"]["words"] not in why:
+        why += f" {c['town']['words']}."
+    if c.get("tide"):
+        from bb import tide
+        why += " " + tide.card_words(c["tide"], datetime.fromisoformat(rec["at_utc"].replace("Z", "+00:00")))
     if c.get("shift"):
         sh = c["shift"]
         why += (f" Big model shift for {watchpush._day(sh['date'])}: the chance moved from "
@@ -104,10 +149,22 @@ def case_text(c: dict, rec: dict, today: date) -> tuple[str, str]:
     if c.get("new_since_check"):
         why += " New since the 7:12 am check."
     if c.get("untested"):
-        why += " Line not tested here."
+        why += " " + tested_words(next((dict(p, line_place=None) for p in rec["places"] if p["id"] == c["place"]), None), c["group"])
     if c["level"] == "heads_up":
         why += f" {watchpush._cap(watchpush.sharpen(c['first'], today))}."
+    if (town := planpush.elsewhere(c, rec)):
+        why += f" You'll be in {town} then."
     return title, why
+
+
+def _away_words(p: dict, rows: list[dict]) -> str:
+    """' You'll be in Exampleton Sun and Mon.'"""
+    by: dict[str, list[str]] = {}
+    for r in rows:
+        if r.get("date") in (p.get("away") or {}):
+            by.setdefault(p["away"][r["date"]], []).append(watchpush._day(r["date"]))
+    said = [f"in {t} " + (d[0] if len(d) == 1 else ", ".join(d[:-1]) + " and " + d[-1]) for t, d in by.items()]
+    return f" You'll be {'; '.join(said)}." if said else ""
 
 
 def wn3_text(w: dict) -> str:
@@ -141,11 +198,17 @@ def build(rec: dict, prev: dict | None, slot: str, now: datetime, version: str |
     for c in rec["cards"]:
         title, why = case_text(c, rec, today)
         one = planpush.snow_number(c, rec)
+        shown, of = c["p_max"] if one is None or c["p_max"] is None else one, card_chance_of(c)
+        if shown is None and c.get("town"):
+            shown, of = c["town"]["p"], c["town"]["words"].partition(" chance of ")[2]
+        if c.get("storm"):
+            shown, of = c["storm"]["odds"][0]["p"], storm_of(c)
         open_ids.add(c["id"])
         out.append(_card(f"now/{c['id']}/watch", slot, now,
                          {"kind": "standing_watch", "level": c["level"], "title": title,
-                          "probability": c["p_max"] if one is None or c["p_max"] is None else one, "probability_of": card_chance_of(c),
-                          "why": why, "first": c["first"], "last": c["last"], **upd},
+                          "probability": shown, "probability_of": of,
+                          "why": why, "first": c["first"], "last": c["last"],
+                          **({"away": town} if (town := planpush.elsewhere(c, rec)) else {}), **upd},
                          runs, version))
     def merged(c: dict) -> bool:
         """Yesterday's case ran into one of today's (two cold days with a gap became one spell)."""
@@ -182,7 +245,7 @@ def build(rec: dict, prev: dict | None, slot: str, now: datetime, version: str |
         title = "Standing Watch: nothing to screen"
         why = "; ".join(rec["notes"]) or "No US place to screen."
     elif n == 0:
-        title = "All clear for the next 10 days"
+        title = "Can't call it clear yet" if lastgood.blind(rec) else "All clear for the next 10 days"
         why = f"Screened {len(rec['places'])} place{'s' if len(rec['places']) != 1 else ''}. Next check: tomorrow 7:12 am."
     else:
         hu = sum(1 for c in rec["cards"] if c["level"] == "heads_up")
@@ -193,8 +256,8 @@ def build(rec: dict, prev: dict | None, slot: str, now: datetime, version: str |
                           "and close at the 7:12 am check.")
     if rec["places"] and rec.get("notes"):
         why += "".join(f" {n[0].upper()}{n[1:]}." for n in rec["notes"])   # W-8: say where it can't look
-    if rec["gaps"]:
-        why += f" Some data didn't come in ({len(rec['gaps'])} gap{'s' if len(rec['gaps']) != 1 else ''})."
+    why += lastgood.words(rec.get("kept") or [], watch.TZ)
+    why += lastgood.missing_words(rec["gaps"])
     out.append(_card("now/watch/summary", slot, now, {"kind": "standing_watch", "level": "summary", "title": title,
                                                       "why": why, **upd}, runs, version))
     for p in rec["places"]:
@@ -204,16 +267,15 @@ def build(rec: dict, prev: dict | None, slot: str, now: datetime, version: str |
             out.append(_card(f"now/home-{p['id']}/watch" if home else f"now/{p['id']}/trip", slot, now,
                              {"kind": "standing_watch", "level": "shown",
                               "title": f"Snow in {p.get('base') or p.get('name') or 'where you are'}, day by day" if home else "Your trip, day by day",
-                              "why": watchpush.trip_line(rows, home=home) + " " + watchpush.trip_basis(rows)
+                              "why": watchpush.trip_line(rows, home=home, name=p.get("name") if p.get("away") else None) + _away_words(p, rows) + " " + watchpush.trip_basis(rows)
                               + watchpush.trip_state(rows, rec, now) + " "
-                              + ("Line not tested here." if p.get("line_place") is None else "Tested place."), **upd},
+                              + tested_words(p), **upd},
                              runs, version))
     for pid, w in (rec.get("wn3") or {}).items():
         if pid == "label" or not isinstance(w, dict):
             continue
         pl = next((p for p in rec["places"] if p["id"] == pid), {"role": "plan"})
-        title = "WeatherNext, next 15 days" + ("" if pl["role"] == "home" else
-                                                             f", {pl.get('name') or 'where you are headed'}")
+        title = f"WeatherNext, next 15 days, {pl.get('name') or ('where you are' if pl['role'] == 'home' else 'where you are headed')}"
         if w.get("station"):              # its nearest point is the airport's: say so, never pass it off as the town's
             title += f", at {config.place(w['station'])['name']}"
         out.append(_card(f"now/wn3-{pid}/watch", slot, now,

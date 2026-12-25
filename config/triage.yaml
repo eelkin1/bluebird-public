@@ -44,6 +44,8 @@ labels:
   shadow_missing: fix_alone
   context_gap: fix_alone
   note: fix_alone
+  not_answered: fix_alone
+  replay_miss: fix_alone
   takeover: fix_alone
   slow: fix_alone
   late_claim: outside         # the scheduler started late
@@ -71,5 +73,6 @@ reproduce:
   wn3_fetch: "git log origin/wn3-cache (status.npz, arrivals.npz); uv run --frozen python -m bb wn3 point krdu"
   alert: "git show <where>; the run named in the record (run_id) and its state file"
   readings: "uv run --frozen python -m bb.readings context --run <RUN> --now <UTC> on a scratch root"
+  answers: "uv run --frozen python -m bb.asktest add --id <request id> drafts the question for evals/asked/questions.json: fix the cause, complete the entry, then `python -m bb.asktest offline`; if the check misread a good answer, fix bb/askcheck.py instead"
   doctor: "uv run --frozen python -m bb.doctor (it reads main; the finding is gone when it no longer prints it)"
   review: "read the reviewer's evidence quote against the card or push it names"

@@ -56,7 +56,7 @@ function limitRow() {
   return h("div.set-limit", { id: "set-limit-row" },
     h("div", h("div.mr-t", "Notifications a day, at most"),
       h("div.small", "Counts every kind. The last one is kept for storms. Briefings always come through, and K-ville keeps its own " + PUSH_LIMIT.kvilleDay + "."),
-      h("div.small", { id: "set-warnings" }, "Official warnings for winter storms, ice storms, blizzards, high wind, flash floods, extreme heat, hurricanes, tropical storms and storm surge always come through too. From midnight to 7 am they wait until morning. Tornado and severe thunderstorm warnings that cover your spot buzz at any hour, even overnight.")),
+      h("div.small", { id: "set-warnings" }, "Official warnings for winter storms, ice storms, blizzards, high wind, floods, flash floods, coastal floods, extreme heat, hurricanes, tropical storms and storm surge always come through too. From midnight to 7 am they wait until morning. Tornado and severe thunderstorm warnings that cover your spot buzz at any hour, even overnight.")),
     h("div.choices", { role: "group", "aria-label": "Notifications a day, at most" },
       ...PUSH_LIMIT.options.map((n) => h("button.choice", { type: "button", "data-limit": String(n), "aria-pressed": String(n === now), disabled: !state.db }, String(n)))));
 }

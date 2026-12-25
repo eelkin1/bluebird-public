@@ -1,12 +1,12 @@
 # V7 The Storm Table (bb/stormtrack.py): every ensemble member's storm track, grouped into a few ways it could go. SI units.
 sources:                       # one equal vote a centre, the same three ensembles a trip's number is counted from
-  ecmwf: {label: "European", cycles: [0, 12], after_h: 7.8, param: msl, stride: 2, least: 25,   # 0.25 degree, every other point
+  ecmwf: {label: "European", cycles: [0, 12], after_h: 7.8, param: msl, stride: 2, least: 25, step_s: 5,   # 0.25 degree, every other point
           together: {host: "https://data.ecmwf.int/", ranges: 13, at_once: 4}}      # one request for many members: ECMWF asks for few and we get minutes back
   gefs: {label: "American", cycles: [0, 6, 12, 18], after_h: 5.5, path: "gefs.{ymd}/{hh}/atmos/pgrb2ap5/{mem}.t{hh}z.pgrb2a.0p50.f{f3}",
-         members: 30, least: 16}
-  geps: {label: "Canadian", cycles: [0, 12], after_h: 6, members: 20, least: 11,
+         members: 30, least: 16, step_s: 2}
+  geps: {label: "Canadian", cycles: [0, 12], after_h: 6, members: 20, least: 11, step_s: 11,
          cut: "https://nomads.ncep.noaa.gov/cgi-bin/filter_cmcens.pl?dir=%2Fcmce.{ymd}%2F{hh}%2Fpgrb2ap5&file=cmc_{mem}.t{hh}z.pgrb2a.0p50.f{f3}&var_PRMSL=on&all_lev=on"}
-steps: {every_h: 6, reach_h: 156}   # every_h is a whole number of each model's own steps; nothing is read between them
+steps: {every_h: 6, reach_h: 180}   # every_h is a whole number of each model's own steps; nothing is read between them
 workers: 8
 area: {north: 24, south: 22, west: 40, east: 30}    # degrees around the place that are searched for storms
 track:
@@ -28,33 +28,83 @@ camps:                         # which storm, and the ways it could go (bb/storm
   least_share: 0.1             # no way smaller than this
   keep_within: 0.05            # the last table's number of ways stays while its separation is this close to the best
   same_h: 15                   # and only when its storm passed within this many hours of this one
+  middle_h: 24                 # the run drawn for a way is the one nearest its middle for this long before and after it passes
   pct_step: 5                  # odds are shown to the nearest 5: the test on past storms supports no finer
+cone:                          # where a way's storm centre could go (bb/stormcone.py)
+  holds: 0.8                   # this part of the way's runs keep to it, end to end
+  least_runs: 5                # with fewer there is no band, only the runs themselves
+  least_km: 40                 # its half-width is never less: a centre is only found to about this
+  most_km: 900                 # wider than this on each side and it says nothing
+  step_km: 60                  # a point of it this often
+  smooth: 10
+  still_km: 300                # a storm that moves less than this in the hours looked at hardly has a direction: every point of a run counts
+  flare: 1.5                   # it starts where the runs are first this close together, as a multiple of their closest
+  most_of_them: 0.6            # a centre is said to favour a way when this part of all its runs go it; else it is split
+  tries: 4                     # of the runs nearest the middle, so many are tried as the one drawn: the one best centred in its band is
 land: {km: 2800, cells: 288, zoom: 5}      # the map the storms cross (bb/stormland.py)
 live:                          # the page's Storm Table (bb/stormtable.py)
-  first: gefs                  # pulled whole to find the storm; the others only around it
-  around_h: 42                 # this many hours either side of the storm's middle pass
+  first: gefs                  # pulled whole to find the storms; the others only around them
+  around_h: 42                 # from this many hours before the first storm's middle pass to as many after the last one's
   weather_h: 18                # rain, snow and gusts count from this long before the early passes to this long after the late ones
-  reach_h: 132                 # a storm whose middle pass is later isn't shown yet: the odds were tested to here
-  gone_h: 6                    # nor one whose middle pass was this long ago
+  reach_h: 132                 # the odds were tested to here: a storm whose middle pass is later is shown as an early look, without them
+  early_h: 160                 # one later than this isn't shown yet
+  past_h: 12                   # a centre has a say in a storm only when its run goes on this long after the middle pass
+  apart_h: 15                  # two storms' middle passes are at least this far apart
+  most: 4                      # storms listed at once
+  gone_h: 6                    # nor is one whose middle pass was this long ago
 names:                         # how a way is named: by its middle distance, then when it passes
   over_km: 80
   close_km: 250
+  alike_h: 12                  # two ways on the same kind of path this close in time are told apart by what they bring
   sea_m: -20                   # the pass point is at sea below this height
 means:                         # what a way is said to mean; the shares are of its own runs, each centre's vote equal
   wet_m: 0.00254               # 0.1 in: less than this in the middle run is "little or no rain"
   snow_m: 0.0254               # an inch
   snow_say: 0.1                # a chance of an inch of snow is said from here up
   gust_ms: 13.4                # 30 mph: calmer middle gusts aren't mentioned
+fresh:                         # is Open-Meteo's weather really from the tracks' run? (bb/stormfresh.py)
+  members: 4                   # so many members compared with the centre's own files, in the six hours they differ most
+  rain_m: 0.0005               # the same when within this much water ...
+  gust_ms: 1.0                 # ... or this much gust ...
+  gust_edges_h: {ecmwf: [90, 144]}      # the European gusts have another name between these hours, and Open-Meteo doesn't read it
+  part: 0.1                    # ... and this part of the larger value
+  asks: 3                      # times Open-Meteo is asked before its answer is given up on
+  limit_s: 30                  # for one comparison
+  own_s: 90                    # for reading a whole centre's rain from its own files instead
+  snow_water_m: 0.001          # snow holding less water than this isn't compared with the run's rain
+  snow_part: 0.2               # this part of a run's snowy members may hold more than its rain before the two are called different runs
 fields: {km: 3600, cells: 72, most_steps: 14}   # each way's drawn pressure, rain and snow (bb/stormfields.py): 50 km cells, the coarsest model's own
 map:                           # what the storms cross on the page (bb/stormmap.py)
   {km: 4000, cells: 320, zoom: 5, thin_km: 2.5, big_km2: 75000, small_km2: 21000, cities: 10, cities_km: 330, home_km: 120}
 note: {share: 0.2, wet_m: 0.00254, gust_ms: 13.4}      # Today points to the storm when this share of all runs give 0.1 in of water or gusts of 30 mph at the place
 run:                           # the hourly run (bb/stormrun.py, bb/watchdog.py)
   enabled: true
+  made: 3                      # raise it when the way a table is worked out changes: every table is then made again at the next run
   seconds: 420                 # longer than this and the run goes on without it, and tries next hour
-  pull_s: 240                  # no new centre is begun after this long: its turn comes next hour
+  read_s: 340                  # a centre is read only if it should be done by then (`step_s` each step): if not, its turn comes next hour
+  models_s: 270                # each centre's own weather (for the model switch) is read only until then: if not, next hour
+  draw_s: 360                  # no later storm is begun after this long: it keeps the picture it had until the next hour
   late_s: 90                   # when the same step has already used this long, the storm waits an hour
   same_place_km: 8             # a point this close to the last one is the same place
   keep_km: 1500                # storms that never come this close aren't kept in the record
   spare_h: 12                  # tracks kept from an earlier hour may fall this short of the hours now asked for
   stale_h: 14                  # a new American run every 6 h, and a couple of hours to read it
+team:                          # the forecasters' take on each storm (bb/stormteam.py), after a new table is on the page
+  enabled: true                # starts by itself once the rule that lets them start is merged (ops/hooks/seat_policy.py)
+  hours: ["06:00", "23:59"]
+  hold_h: 12                   # their words stand this long unless the ways change
+  moved_pct: 15                # a way's odds moving this far is a change
+  tries: 2                     # a table is asked about at most this often, should the replies fail
+  take_max: 230
+  watch_max: 130
+  office_chars: 1200           # how much of each part of the local office's discussion the brief quotes
+  stale_h: 36
+  models: {ensemble-analyst: sonnet, wildcard: sonnet}
+score:                         # storms on the Scorecard (bb/stormscore.py; rules in ops/prereg/storm-score.md)
+  lead_h: 48                   # each storm is scored once: on the newest forecast made at least this long before it passed ...
+  least_h: 24                  # ... or, when it was found later than that, at least this long
+  chain_h: 30                  # a storm in one table is the same as one in the next when their passes are this close
+  settle_h: 12                 # the airport's last reports are in
+  give_up_h: 96                # after this long, what couldn't be measured stays unmeasured
+  judge_min: 10                # fewer storms than this get no verdict
+  judge_sd: 2                  # and a count must be this many standard deviations from what it is compared with

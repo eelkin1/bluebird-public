@@ -3,8 +3,8 @@
     python -m bb.minute.skydoc --lat 39.7 --lon -105.0 --tz America/Denver --place Denver [--at ...] --out look.json
 
 Measured: where the cloud is, its top and thickness (satellite), its underside (the nearest airports' ceilometers), rain and
-snow (radar), the top of the falling part (radar), ground strikes. Worked out: the underside of cloud no airport measured, from
-how thick it is to light; the page says which. Every height is above sea level:
+snow (radar), the top of the falling part (radar), ground strikes. Worked out: what stands under a thick cloud's top
+(bb.minute.skyunder), and until that is at hand its depth, from how thick it is to light; `words.guess` says so. Every height is above sea level:
 an airport measures from its own ground, so its height is added.
 """
 
@@ -21,6 +21,7 @@ import numpy as np
 from bb.minute import lightning as L
 from bb.minute import radar as R
 from bb.minute import sky as K
+from bb.minute import skyunder
 
 UTC = dt.timezone.utc
 FT = 0.3048
@@ -90,6 +91,17 @@ def bases(c: dict, cell_km: float, aps: list[dict]) -> tuple[np.ndarray, np.ndar
         ok = deep & np.isfinite(h) & (d < far)
         base, said, far = np.where(ok, h, base), said | ok, np.where(ok, d, far)
     return base, said
+
+
+def stand(c: dict, cell_km: float, aps: list[dict], prof: dict | None, rain: dict | None, cfg: dict) -> tuple[np.ndarray, dict | None]:
+    """Where the clouds stand: the underside of the cloud the satellite sees (m), and the layers under it (bb.minute.skyunder), None
+    while the model's cloud isn't there. Thin cloud keeps its own depth; the airports' say for deep cloud is `bases`."""
+    old, _ = bases(c, cell_km, aps)
+    if prof is None:
+        return old, None
+    own = np.maximum(c["top"] - depth_guess(c["thick"], c["kind"]), 60)
+    echo = None if rain is None or rain["top"] is None or rain["top"].shape != c["top"].shape else np.where(rain["dbz"] > 5, rain["top"], np.nan)
+    return skyunder.share_out(c, cell_km, prof, aps, echo, own, SHARE, cfg["under"], prof["cell_km"])
 
 
 def lower(c: dict, cell_km: float, aps: list[dict]) -> dict | None:
@@ -248,25 +260,66 @@ def sun_height(at: dt.datetime, lat: float, lon: float) -> float:
     return math.degrees(math.asin(math.sin(la) * math.sin(dec) + math.cos(la) * math.cos(dec) * math.cos(ha)))
 
 
-def cloud_layers(c: dict, cell_km: float, aps: list[dict], cfg: dict) -> tuple[dict, np.ndarray]:
-    base, said = bases(c, cell_km, aps)
+def drawn_thick(depth: np.ndarray) -> np.ndarray:
+    """How thick to light a layer nobody could measure is drawn: `depth_guess` for water cloud, the other way round."""
+    return np.clip(45 * (np.maximum(depth, 0) / 700) ** (5 / 3), 6, 60)
+
+
+def under_grid(under: dict, half_km: float, cfg: dict) -> dict:
+    lay = {}
+    for k in ("", "2"):
+        t, b = under[f"top{k}"], under[f"base{k}"]
+        dry = np.isnan(t)
+        lay |= {f"top{k}": K.top_byte(t, cfg), f"base{k}": np.where(dry, 0, K.top_byte(np.where(dry, 0, b), cfg)),
+                f"thick{k}": np.where(dry, 0, np.maximum(1, K.thick_byte(drawn_thick(np.where(dry, 0, t - b)))))}
+    return {"half_km": half_km, **K.pack(lay)}
+
+
+def guess_words(stack: list[tuple[float, float]], over: dict, prof: dict | None, cfg: dict) -> str | None:
+    """What stands under the top the satellite sees, said as the estimate it is; None where the satellite sees through."""
+    if over.get("cover") is None or over["cover"] < 0.6 or over.get("thick", 0) < cfg["under"]["see_through"]:
+        return None
+    if prof is None or not stack:
+        return "The satellite can't see below the cloud's top, so its depth here is a rough guess."
+    b = feet(stack[-1][0])
+    say = f"cloud down to {b}" if stack[-1][0] > 150 else "cloud nearly down to the ground"
+    rest = [f"{feet(lo).removesuffix(' feet')} to {feet(hi)}" for lo, hi in reversed(stack[:-1])]
+    if rest:
+        say += f", then {'a layer' if len(rest) == 1 else 'layers'} at {' and '.join(rest)}"
+    return f"Estimated below: {say}."
+
+
+def cloud_layers(c: dict, cell_km: float, aps: list[dict], cfg: dict, base: np.ndarray | None = None) -> tuple[dict, np.ndarray]:
+    old, said = bases(c, cell_km, aps)
+    base = old if base is None else base
     return {"top": K.top_byte(c["top"], cfg), "base": np.where(np.isnan(c["top"]), 0, K.top_byte(np.where(np.isnan(c["top"]), 0, base), cfg)),
             "thick": np.where(np.isnan(c["top"]), 0, np.maximum(1, K.thick_byte(c["thick"])))}, said
 
 
-def document(look: dict, spot: dict, aps: list[dict], rain: dict | None, cfg: dict) -> dict:
+def document(look: dict, spot: dict, aps: list[dict], rain: dict | None, cfg: dict, prof: dict | None = None) -> dict:
     g = cfg["grids"]
     near, cell = look["near"], g["near"]["cell_km"]
-    layers, said = cloud_layers(near, cell, aps, cfg)
+    base, under = stand(near, cell, aps, prof and prof["near"], rain, cfg)
+    far_base, far_under = stand(look["far"], g["far"]["cell_km"], aps, prof and prof["far"], None, cfg)
+    layers, said = cloud_layers(near, cell, aps, cfg, base)
     over = K.over(near, cell, cfg["over"]["km"])
     n = (said.shape[0] - 1) // 2
     low = lower(near, cell, aps)
     sun = sun_height(look["at"], spot["lat"], spot["lon"])
-    under = next((h + a["elev"] for a in aps if a["layers"] for s, h in a["layers"] if SHARE[s] >= 0.4), None) if said[n, n] and not low else None
+    under_said = next((h + a["elev"] for a in aps if a["layers"] for s, h in a["layers"] if SHARE[s] >= 0.4), None) if said[n, n] and not low else None
     out = {"kind": "sky", "v": 1, "place": spot["place"], "lat": spot["lat"], "lon": spot["lon"], "tz": spot["tz"], "at": iso(look["at"]), "sat": look["sat"],
            "top_max_m": cfg["top_max_m"], "thick_max": K.THICK_MAX, "sun_deg": round(sun, 1), "over": over, "low": low, "base_said": bool(said[n, n]),
-           "near": {"half_km": g["near"]["half_km"], **K.pack(layers)}, "far": {"half_km": g["far"]["half_km"], **K.pack(cloud_layers(look["far"], g["far"]["cell_km"], aps, cfg)[0])},
-           "airports": aps, "words": words(near, cell, over, low, aps, rain, sun > 0, under, spot["tz"])}
+           "near": {"half_km": g["near"]["half_km"], **K.pack(layers)}, "far": {"half_km": g["far"]["half_km"], **K.pack(cloud_layers(look["far"], g["far"]["cell_km"], aps, cfg, far_base)[0])},
+           "airports": aps, "words": words(near, cell, over, low, aps, rain, sun > 0, under_said, spot["tz"])}
+    if under is not None:
+        out["under"] = {"run": iso(prof["run"]), "valid": iso(prof["valid"]), **under_grid(under, cfg["model"]["near"]["half_km"], cfg)}
+        out["far_under"] = under_grid(far_under, cfg["model"]["far"]["half_km"], cfg)
+    stack = skyunder.column(under, base, near)
+    guess = guess_words(stack, over, prof, cfg)
+    if len(stack) > 1:
+        out["low"] = None                 # it stands in `under`, drawn at its own height
+    if guess:
+        out["words"]["guess"] = guess
     vis = next((a["vis_m"] for a in aps if a.get("vis_m")), None)
     if vis:
         out["vis_m"] = vis
@@ -281,21 +334,67 @@ def document(look: dict, spot: dict, aps: list[dict], rain: dict | None, cfg: di
     return out
 
 
-def make(spot: dict, at: dt.datetime, cfg: dict, get, get_range, scan: dict | None = None) -> dict:
-    """The whole look. The satellite is a must; an airport or radar that doesn't answer is left out and named in `missing`."""
+def opened(g: dict, cfg: dict) -> dict:
+    """A packed grid of a look as the numbers it was made from, to within its bytes."""
+    q = K.unpack(g)
+    top = np.where(q["top"] == 0, np.nan, q["top"] / 255 * cfg["top_max_m"])
+    return {"top": top, "thick": np.expm1(q["thick"] / 255 * math.log1p(K.THICK_MAX)), "kind": np.where(np.isnan(top), K.CLEAR, np.where(np.nan_to_num(top) > 6000, K.ICE, K.WATER))}
+
+
+def deepen(look: dict, prof: dict | None, cfg: dict) -> dict:
+    """A finished look with what stands under its tops put in, for a look made without it (the hourly run's way)."""
+    if not look.get("near") or not look.get("far") or look.get("under"):
+        return look
+    aps, out = look.get("airports") or [], {**look, "words": dict(look["words"])}
+    near = opened(look["near"], cfg)
+    base = near["top"]
+    under = None
+    if prof is not None:
+        rain, g = None, look.get("rain") or {}
+        if g.get("gz") and "top" in g["n"]:
+            q = K.unpack(g)
+            rain = {"dbz": q["dbz"] / 3.0, "top": np.where(q["top"] == 0, np.nan, q["top"] / 255 * cfg["top_max_m"])}
+        for k, r in (("near", rain), ("far", None)):
+            c = opened(look[k], cfg)
+            b, u = stand(c, cfg["grids"][k]["cell_km"], aps, prof[k], r, cfg)
+            lay = {**K.unpack(look[k])}
+            lay["base"] = np.where(np.isnan(c["top"]), 0, K.top_byte(np.where(np.isnan(c["top"]), 0, b), cfg))
+            out[k] = {**{q: v for q, v in look[k].items() if q not in ("n", "gz")}, **K.pack(lay)}
+            if k == "near":
+                base, under = b, u
+                out["under"] = {"run": iso(prof["run"]), "valid": iso(prof["valid"]), **under_grid(u, cfg["model"]["near"]["half_km"], cfg)}
+            else:
+                out["far_under"] = under_grid(u, cfg["model"]["far"]["half_km"], cfg)
+    stack = skyunder.column(under, base, near)
+    if len(stack) > 1:
+        out["low"] = None
+    guess = guess_words(stack, look["over"], prof, cfg)
+    if guess:
+        out["words"]["guess"] = guess
+    return out
+
+
+def make(spot: dict, at: dt.datetime, cfg: dict, get, get_range, scan: dict | None = None, prof: dict | None = None, kept: dict | None = None) -> dict:
+    """The whole look, with the model's cloud by height (`prof`) under the tops when it is at hand. `kept` holds the last airport
+    reports (`aps`) between looks: their service refuses, or answers with nothing, now and then. The satellite is a must; an airport or radar that doesn't answer is left out and named in `missing`."""
     look = K.look(spot["lat"], spot["lon"], at, cfg, get, get_range)
     missing, aps, rain = [], [], None
     try:
         aps = airports(spot["lat"], spot["lon"], at, cfg, get)
     except Exception:  # noqa: BLE001
         missing.append("airports")
+    if kept is not None:
+        still = [a for a in kept.get("aps", []) if (at - dt.datetime.fromisoformat(a["at"].replace("Z", "+00:00"))).total_seconds() <= 60 * cfg["airports"]["max_age_min"]]
+        if not aps and still:
+            aps, missing = still, []
+        kept["aps"] = aps
     try:
         rain = falling(spot["lat"], spot["lon"], at, cfg, get, scan)
         if rain is None and R.covered(spot["lat"], spot["lon"], 50):
             missing.append("radar")
     except Exception:  # noqa: BLE001 - nor a radar file that won't open
         missing.append("radar")
-    return {**document(look, spot, aps, rain, cfg), "missing": missing}
+    return {**document(look, spot, aps, rain, cfg, prof), "missing": missing}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -307,11 +406,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--place", default="Here")
     ap.add_argument("--at")
     ap.add_argument("--out", required=True)
+    ap.add_argument("--plain", action="store_true", help="without the model's cloud under the tops")
     a = ap.parse_args(argv)
     from bb.minute.service import _get_range
     cfg = yaml.safe_load((Path(__file__).resolve().parents[2] / "config" / "minute.yaml").read_text())["sky"]
     at = dt.datetime.fromisoformat(a.at.replace("Z", "+00:00")) if a.at else dt.datetime.now(UTC)
-    d = make({"place": a.place, "lat": a.lat, "lon": a.lon, "tz": a.tz}, at, cfg, R.http_get, _get_range)
+    d = make({"place": a.place, "lat": a.lat, "lon": a.lon, "tz": a.tz}, at, cfg, R.http_get, _get_range, prof=None if a.plain else skyunder.fetch({"lat": a.lat, "lon": a.lon}, at, cfg, _get_range, 60))
     Path(a.out).write_text(json.dumps(d))
     print(json.dumps({**{k: d[k] for k in ("place", "at", "sat", "over", "low", "base_said", "sun_deg", "words", "missing")}, "kb": round(Path(a.out).stat().st_size / 1024), "airports": [[q["name"], q["layers"], q["wx"]] for q in d["airports"]]}, indent=None))
     return 0

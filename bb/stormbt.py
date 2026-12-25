@@ -16,7 +16,7 @@ from pathlib import Path
 
 import numpy as np
 
-from bb import cards, config, grib, natens, stormcamps, stormtrack
+from bb import cards, config, grib, natens, stormcamps, stormcone, stormtable, stormtrack
 
 UTC = timezone.utc
 DATA = config.ROOT / "data" / "stormbt"
@@ -107,8 +107,23 @@ def observed(ana: dict, init: datetime, lat: float, lon: float) -> list[dict]:
             continue
         p = stormcamps.passing(k, lat, lon)
         if p and p["km"] <= stormtrack.cfg()["camps"]["reach_km"]:
-            out.append(p | {"h": p["h"] - add})
+            out.append(p | {"h": p["h"] - add, "track": [(q[0] - add, *q[1:]) for q in k]})
     return out
+
+
+def in_band(storm: dict, way: dict, got: dict, lat: float, lon: float, init: datetime) -> dict | None:
+    """Did the observed storm keep to the band drawn for the way it went (bb/stormcone.py)? Only told the way after the fact: this tests
+    the band, not the odds. None when the way has no band."""
+    a, b = ((x - init).total_seconds() / 3600 for x in stormtable.window(storm, init))
+    _, q = stormcone.way(storm["members"], storm["w"], way["members"], a, b, lat, lon)
+    cut = q and [f for f in got["track"] if q["hours"][0] <= f[0] - got["h"] <= q["hours"][1]]
+    if not cut or len(cut) < 2:
+        return None
+    band, path = np.array(q["band"], float), stormcone.dense(stormcone.flat(cut, lat, lon), 30.0)
+    gap, beside = stormcone.off(path, band)
+    if not beside.any():
+        return None
+    return {"stayed": bool((gap[beside] <= 0).all()), "in": int((gap[beside] <= 0).sum()), "of": int(beside.sum()), "half_km": round(float(band[:, 2].mean()))}
 
 
 def cases(winter: str, last_h: float = 132) -> tuple[list[dict], list[dict]]:
@@ -130,7 +145,8 @@ def cases(winter: str, last_h: float = 132) -> tuple[list[dict], list[dict]]:
                 sides = [q["side"] for q in s["members"].values()]
                 rows.append({"run": f"{t:%Y-%m-%d}", "place": name, "hour": s["hour"], "shares": [q["share"] for q in ways["camps"]],
                              "away": [bool(q.get("away")) for q in ways["camps"]], "way": k, "split": ways["split"],
-                             "side": p and p["side"], "at": p and p["h"], "outside": bool(p and not min(sides) <= p["side"] <= max(sides))})
+                             "side": p and p["side"], "at": p and p["h"], "outside": bool(p and not min(sides) <= p["side"] <= max(sides)),
+                             "band": in_band(s, ways["camps"][k], p, lat, lon, t) if p and k is not None and not ways["camps"][k].get("away") else None})
             for p in obs:
                 if p["km"] <= stormtrack.cfg()["camps"]["near_km"] and 6 <= p["h"] <= last_h:
                     seen.append({"run": f"{t:%Y-%m-%d}", "place": name, "hour": p["h"],
@@ -175,6 +191,14 @@ def score(rows: list[dict], a: float = 1.0) -> dict:
     return out
 
 
+def bands(rows: list[dict]) -> dict:
+    """How often the real centre was inside its way's band: storms it never left, and the part of its path inside."""
+    got = [r for r in rows if r["band"]]
+    b = [r["band"] for r in got]
+    return {"storms": len(b), "stayed": round(float(np.mean([q["stayed"] for q in b])), 3), "stayed_range": _range(got, lambda rs: float(np.mean([r["band"]["stayed"] for r in rs])) if rs else None),
+            "inside": round(sum(q["in"] for q in b) / sum(q["of"] for q in b), 3), "half_km": round(float(np.mean([q["half_km"] for q in b])))}
+
+
 def report() -> dict:
     got = {w: cases(w) for w in WINTERS}
     rows = [r for w in WINTERS for r in got[w][0]]
@@ -182,6 +206,7 @@ def report() -> dict:
     out = {"all": score(rows), "winters": {w: score(got[w][0]) for w in WINTERS}, "places": {p: score([r for r in rows if r["place"] == p]) for p in PLACES}}
     out["leads"] = {k: score([r for r in rows if a <= r["hour"] < b]) for k, (a, b) in LEADS.items()}
     out["missed"] = {k: {"observed": sum(a <= r["hour"] < b for r in seen), "no_forecast_storm": sum(a <= r["hour"] < b and not r["covered"] for r in seen)} for k, (a, b) in LEADS.items()}
+    out["band"] = {"all": bands(rows)} | {k: bands([r for r in rows if a <= r["hour"] < b]) for k, (a, b) in LEADS.items()}
     return out | {"rows": rows}
 
 

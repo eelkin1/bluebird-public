@@ -1,0 +1,19 @@
+most_days: 16              # the ensembles end about 15 days out
+# The Blend's own day windows, UTC hours from the day's midnight: [start, hours]. Used in the lower 48; elsewhere the same hours at local time.
+blend_windows: {temp_min: [0, 18], temp_max: [12, 18], gust_max: [6, 24]}
+local_windows: {temp_min: [-5, 18], temp_max: [7, 18], gust_max: [0, 24]}
+# A day counts as asked about when its middle falls in the window: a night's coldest hours, an afternoon's warmest.
+core: {temp_min: [6, 12], temp_max: [17, 22], gust_max: [12, 24]}
+local_core: {temp_min: [1, 7], temp_max: [12, 17], gust_max: [6, 18]}
+blend_pcts: [10, 25, 50, 75, 90]
+blend_hours: 264           # the Blend's last day window ends here
+kernel_k: {near: 0.5, far: 1.5}      # each member stands for this much around it; wider past the Blend (reports/day-odds.md)
+few: 15                    # members a family needs
+sure_days: {good: 5, fair: 9}        # days ahead: up to here "good", then "fair", then "rough"
+# Open-Meteo's copies, chosen for reach. `native`: [step hours, to hour].
+families:
+  noaa:   {model: ncep_gefs05, meta: ncep_gefs05, native: [[3, 240], [6, 384]], gusts: true}
+  ecmwf:  {model: ecmwf_ifs025, meta: ecmwf_ifs025, native: [[3, 144], [6, 360]], gusts: true}
+  canada: {model: gem_global_ensemble, meta: cmc_gem_geps, native: [[3, 192], [6, 384]], gusts: false}
+# The American copy the town temperature curve was fitted on (bb.townlive); it stops at day 10.
+curve_family: {model: ncep_gefs025, meta: ncep_gefs025, native: [[3, 240]]}

@@ -1,0 +1,7 @@
+days: 4                 # a question this recent still counts
+km: 25                  # asked about a spot this close to the briefing's place
+max_lines: 2
+kinds: '\b(snow\w*|flurr\w*|blizzard|rain\w*|showers?|drizzle|precip\w*|wet|wind\w*|gust\w*|storm\w*|thunder\w*|lightning|ice|icy|sleet|freez\w*|frost\w*|cold\w*|chilly|hot\w*|heat|warm\w*|temperatures?|temps?|degrees|lows?|highs?|fog\w*|visibility|flood\w*|cloud\w*|sunny|sunshine|inch(es)?|mph)\b'
+# A general briefing: the Standing Watch's own chance orders the lines, likeliest first. A line it has no number for sits here.
+unknown_rank: 0.15
+drop_below: 0.05

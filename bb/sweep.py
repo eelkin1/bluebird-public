@@ -263,6 +263,27 @@ def recent_fallbacks(now: datetime, root: Path, version: str | None = None, writ
 
 # ---------------------------------------------------------------- app cards every hour
 
+def unsent_briefings(now: datetime, root: Path) -> list[dict]:
+    """"""
+    from bb import briefing
+    out = []
+    for p in sorted((root / "cases").glob("*/runs/d*/desk_state.json")):
+        try:
+            at = datetime.strptime(p.parent.name, "d%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
+        except ValueError:
+            continue
+        if now - at > timedelta(hours=float(settings()["resend_h"])) or (_read(p) or {}).get("card") != "failed":
+            continue
+        case, run = p.parts[-4], p.parent.name
+        if _newest(root / "cases" / case, "runs/d*/desk_state.json") != p or not (p.parent / "briefing.md").is_file():
+            continue
+        try:
+            out.append(briefing.card(case, run, now))
+        except Exception:  # noqa: BLE001
+            out.append(briefing.simple_card(case, run, now))
+    return out
+
+
 def schedule_card(now: datetime, root: Path, version: str | None = None, writer: str = WRITER) -> dict:
     from bb import morningbrief
     tz = ZoneInfo(settings()["tz"])
@@ -380,7 +401,7 @@ def where_card(now: datetime, root: Path, version: str | None = None, writer: st
         "writer": writer, "model_runs": [], "payload": setwhere.payload(now, root=root)})
 
 
-DIGEST_KINDS = ("briefing", "briefing_fallback", "push", "plan_added", "case_stuck", "reply", "setting")
+DIGEST_KINDS = ("briefing", "briefing_fallback", "push", "plan_added", "reply", "setting")
 DIGEST_HOURS = 48
 DIGEST_MAX = 30
 
@@ -388,7 +409,6 @@ DIGEST_MAX = 30
 _PLAN_RE = re.compile(r"^Plan saved \((\w+), from ([\w,]+)\): (.*), (\S+) to (\S+)$")
 _PUSH_RE = re.compile(r"^Push \((\w+), (\w+)\): (.*)$", re.S)
 _REPLY_RE = re.compile(r'^Replied \((\w+)\) "(.*?)": (.*)$', re.S)
-_STUCK_RE = re.compile(r"^No finished briefing on record \(case stopped at \w+\): (.*)$", re.S)
 
 
 def _day(iso: str) -> str:
@@ -415,9 +435,7 @@ def plain_event(r: dict) -> str:
     if kind == "briefing" and text.startswith("Briefing published: "):
         return "Briefing ready: " + text[len("Briefing published: "):]
     if kind == "briefing_fallback" and ": " in text:
-        return "The team didn't finish, so you got a short answer: " + text.split(": ", 1)[1]
-    if kind == "case_stuck" and (m := _STUCK_RE.match(text)):
-        return "A briefing didn't finish: " + m[1]
+        return "Short answer ready (models only, no forecasters): " + text.split(": ", 1)[1]
     if kind == "plan_added" and (m := _PLAN_RE.match(text)):
         typ, src, where, a, b = m.groups()
         frm = "your calendar" if "calendar" in src else "chat" if "chat" in src else src
@@ -432,6 +450,17 @@ def plain_event(r: dict) -> str:
     return text
 
 
+def _overtaken(r: dict, root: Path) -> bool:
+    """A note that a briefing had trouble, when that briefing is in the app"""
+    refs = r.get("refs") or {}
+    trouble = r["kind"] == "briefing_fallback" or (r["kind"] == "push" and (
+        str(r.get("text")).startswith("Push (briefing_failed,") or
+        re.match(r"Push \(briefing_ready, (?!sent)", str(r.get("text")))))
+    if not trouble or not refs.get("case"):
+        return False
+    return (_read(root / "cases" / refs["case"] / "phase.json") or {}).get("phase") == "published"
+
+
 def digest_card(now: datetime, root: Path, version: str | None = None, writer: str = WRITER) -> dict:
     """`now/digest/latest` (level R1 seg 9): what Bluebird did in the last two days, newest first. The page
     shows "since you last looked" by filtering on at_utc against its own last visit; `since_hour` counts the last
@@ -439,7 +468,7 @@ def digest_card(now: datetime, root: Path, version: str | None = None, writer: s
     from bb import memory
     since = _utc(now - timedelta(hours=DIGEST_HOURS))
     rows = sorted((r for r in memory.iter_records("events", root)
-                   if r.get("kind") in DIGEST_KINDS and since <= r.get("at_utc", "") <= _utc(now)),
+                   if r.get("kind") in DIGEST_KINDS and since <= r.get("at_utc", "") <= _utc(now) and not _overtaken(r, root)),
                   key=lambda r: r["at_utc"], reverse=True)
     hour = _utc(now - timedelta(hours=1))
     items = [{"at_utc": r["at_utc"], "kind": r["kind"], "text": plain_event(r)[:300], "refs": r.get("refs") or {}}
@@ -619,6 +648,8 @@ def run(now: datetime, run_id: str, root: Path | None = None, batch: Path | None
             cards.add_to_batch(batch, c)
     except Exception as e:  # noqa: BLE001
         done.append({"action": "fallback_again", "ok": False, "error": f"{type(e).__name__}: {str(e)[:120]}"})
+    for c in unsent_briefings(now, root):                     # finished, but its card never reached the app
+        cards.add_to_batch(batch, c)
     settled = bbreq.settle(run_id, now, root, batch=batch, version=version)["settled"]
     for c in bbreq.recent_cards(run_id, now, root, version):      # an answer whose card never reached the app
         cards.add_to_batch(batch, c)

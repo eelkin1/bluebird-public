@@ -155,6 +155,8 @@ def strip_line(s: dict, tz: str) -> str:
         return {"starting": f"{kind} is just starting.", "stopping": f"{kind} is just stopping."}.get(s.get("phase"), f"{kind} on and off right now.")
     if s.get("p_stop"):
         return f"{kind} now. {words.pct(p[60])} chance it ends by {h1}."
+    drawn = [(m["min"], m["p"]) for m in s.get("minutes") or []] if not s.get("p_stop") else []
+    p = {h: max([v, *(x for t, x in drawn if t <= h)]) for h, v in p.items()}
     if p.get(120, p[60]) < 0.2:
         return f"Most likely dry until {h2}."
     two = f"{words.pct(p[120])} by {h2}" if p.get(120, 0) >= 0.5 else f"still less likely than not by {h2}"
@@ -195,6 +197,27 @@ def sky_card(look: dict, run: str, now: datetime) -> dict | None:
         "payload": {"place": look["place"], "lat": look["lat"], "lon": look["lon"], "tz": look["tz"], "at": look["at"], "line": look["words"]["line"], "look": keep}})
 
 
+def depth(look: dict, get_range=None) -> tuple[dict, str | None]:
+    """The look with the cloud under its tops, worked out here when the server sent none, and what went wrong. The model's hour is
+    the one nearest half an hour from now, so the look serves until the next run."""
+    if not look.get("near") or look.get("under"):
+        return look, None
+    from bb.minute import skydoc, skyunder
+    from bb.minute.service import _get_range
+    c, prof, why = config.load("minute"), None, None
+    try:
+        at = datetime.fromisoformat(look["at"].replace("Z", "+00:00"))
+        for late in (0, 60):
+            try:
+                prof = skyunder.fetch(look, at + timedelta(minutes=30), c["sky"], get_range or _get_range, c["hrrr"]["ready_min"] + 30 + late)
+                break
+            except (OSError, LookupError) as e:
+                why = f"cloud under the tops: {type(e).__name__}"
+        return skydoc.deepen(look, prof, c["sky"]), None if prof else why
+    except Exception as e:  # noqa: BLE001 - the look itself is worth more than its depth
+        return look, f"cloud under the tops: {type(e).__name__}"
+
+
 def left(got: list[dict], now: datetime, run: str, root: Path) -> list[dict]:
     """The page loads every card when it opens, so the sky of a place not looked at for a day is emptied. The list of stored
     ones is kept in the server's records (sky.json: card id -> last stored)."""
@@ -210,7 +233,7 @@ def left(got: list[dict], now: datetime, run: str, root: Path) -> list[dict]:
                                  "writer": run, "model_runs": [], "payload": {"gone": True}}) for k in old]
 
 
-def skies(now: datetime, run: str, root: Path | None = None, call=None) -> tuple[list[dict], list[str]]:
+def skies(now: datetime, run: str, root: Path | None = None, call=None, get_range=None) -> tuple[list[dict], list[str]]:
     """The live sky's cards for this hour, and what went wrong"""
     from bb import plans as P
     root, c, out, bad = root or config.ROOT, cfg(), [], []
@@ -226,7 +249,9 @@ def skies(now: datetime, run: str, root: Path | None = None, call=None) -> tuple
         bad.append(f"plans: {type(e).__name__}")
     for a in asks:
         try:
-            card = sky_card(call(c["host"], "/minute/sky", json.dumps(a).encode()), run, now)
+            look, why = depth(call(c["host"], "/minute/sky", json.dumps(a).encode()), get_range)
+            bad += [why] if why else []
+            card = sky_card(look, run, now)
             if card and card["card_id"] not in {x["card_id"] for x in out}:
                 out.append(card)
         except Exception as e:  # noqa: BLE001 - a drawing never breaks the hourly run

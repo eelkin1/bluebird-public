@@ -38,14 +38,15 @@ function lsWhereLanded(b, room) {
   if (!seats.length) return null;
   const pcts = new Map(ev ? lsLanded(room, ev).map((x) => [x.seat, x.pct]) : []), order = seats.slice().sort((x, y) => (pcts.get(y.seat) ?? -1) - (pcts.get(x.seat) ?? -1));
   return lsSec(art_ ? "Where each forecaster landed" : "What each forecaster said", art_ ? h("p.muted", plainPlaces(cap(str(ev.wording))) + ". The higher the perch, the surer they are.") : null, art_,
+    pcts.size ? h("p.small", "Each forecaster's own " + chanceOf(ev) + ":") : null,
     h("div.ls-list.ls-seats", ...order.map((s) => h("a.ls-item", { href: "#room-" + b.id, "aria-label": SEAT_WORD[s.seat] + ": open the notes" }, lsBird(SEAT_BIRD[s.seat], 46),
       h("div", h("div.q", SEAT_WORD[s.seat]), h("div.small", s.filed ? firstSentences(s.memo_summary, 1) : "Didn't finish on this run.")), pcts.has(s.seat) ? h("b.pc", pcts.get(s.seat) + "%") : null, icon("chevron", 18)))),
-    h("div.ls-two", h("a.btn", { href: "#room-" + b.id }, "Everyone's notes"), h("a.btn.primary", { href: "#team-" + b.id }, "Talk to the team")));
+    h("div.ls-two", h("a.btn", { href: "#room-" + b.id }, "Everyone's notes"), h("button.btn.primary", { type: "button", onclick: () => openChat({ about: aboutOf("briefing-" + b.id) }) }, "Ask about this briefing")));
 }
 wireScene = (room) => { const on = new Set(arr(room.seats).map((s) => s && s.seat)), away = DEBATERS.filter((s) => !on.has(s)); return away.length ? h("p.small", "Not on this case: " + away.map((s) => SHORT_WORD[s]).join(", ") + ".") : null; };
 
 // ------------------------------------------------------------------ the list, one briefing, the debate
-const lsLiveBriefings = VIEWS.briefings, lsLiveBriefing = VIEWS.briefing, lsLiveRoom = VIEWS.room, lsLiveTeam = VIEWS.team;
+const lsLiveBriefings = VIEWS.briefings, lsLiveBriefing = VIEWS.briefing, lsLiveRoom = VIEWS.room;
 /** The list of briefings from the live screen; `on` is the one open beside it on the Mac. */
 function lsBriefingList(on) {
   const node = lsLiveBriefings(); for (const n of node.querySelectorAll(":scope > .masthead, :scope > .title-row")) n.remove();
@@ -65,7 +66,7 @@ VIEWS.briefing = (id) => {
   if (!b) return wide ? lsListPage(id, h("div.ls-sheet", ...lsBody(node, ".back"))) : lsPage("briefing", lsHero({ back: ["#briefings", "Briefings"], title: "Briefing" }), lsBody(node, ".back"));
   const meta = node.querySelector(".b-meta"), tags = [...meta.querySelectorAll(".tag")].map((n) => n.textContent), title = node.querySelector("h1").textContent, room = model.room(id), teaser = node.querySelector(".teaser"), landed = room ? lsWhereLanded(b, room) : null;
   if (teaser) { if (landed) teaser.replaceWith(landed); }
-  const kind = [cap(dayLabel(b.issued, tz)) + ", " + clock(b.issued, tz)].concat(tags).join(" · "), lead = b.lead && isNum(b.lead.display_pct) ? [{ n: b.lead.display_pct + "%", u: str(b.lead.word) }] : null;
+  const kind = [cap(dayLabel(b.issued, tz)) + ", " + clock(b.issued, tz)].concat(tags).join(" · "), lead = b.lead && isNum(b.lead.display_pct) ? [{ n: b.lead.display_pct + "%", u: [chanceOf(b.lead), str(b.lead.word)].filter(Boolean).join(", ") }] : null;
   for (const n of node.querySelectorAll(".odds-w")) if (n.textContent.length > 90) n.classList.add("long");
   const body = lsBody(node, ".back, .b-meta, h1").filter(Boolean);
   if (body[0]) body[0].classList.add("first");
@@ -85,10 +86,4 @@ VIEWS.room = (id) => {
   if (body[0]) body[0].classList.add("long");
   const sheet = lsPage("room", lsHero({ back: ["#briefing-" + id, "Briefing"], kind: "The forecasters' debate, " + dayLabel(room.issued_utc || (b && b.issued), tz) + (room.night_desk ? ", overnight" : ""), title, cls: ".birds", extra: h("div", out, art_ ? h("p.ls-perch-q", plainPlaces(cap(str(ev.wording))) + ". The higher the perch, the surer they are.") : null, art_), sky: lsSkyAt(null, noon) }), body);
   return sheet;
-};
-VIEWS.team = (c) => {
-  const node = lsLiveTeam(c), top = node.querySelector(".talk-top"), again = top.querySelector(".team-new"), about = node.querySelector(":scope > .chips .about"), faces = node.querySelector(".team-faces"), one = node.querySelector(".one-claude"), back = top.querySelector(".back");
-  const page = lsPage("team", lsHero({ back: [back.getAttribute("href"), back.textContent.replace(/^‹ /, "")], menu: again, title: "Ask Bluebird", say: null, sub: one ? one.textContent : null, extra: h("div", faces, about) }), [h("section.ls-sec", ...node.querySelectorAll(":scope > .talk-log"))]);
-  page.dataset.thread = node.dataset.thread; page.classList.add("talk", "team");
-  return page;
 };

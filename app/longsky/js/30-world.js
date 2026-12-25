@@ -15,7 +15,7 @@ function lsSpan(p) { const t0 = Date.now(); return { t0, t1: Math.min(Date.parse
 
 /** Paint the week if anything it is made of changed. geo: {w, h, top, px} (phone: rows below `top` are px an hour) or {w, h, px, across}. */
 function lsPaintWorld(p, geo) {
-  const key = [p.place, p.card.issued_utc, Math.floor(Date.now() / 6e5), Object.values(geo).join()].join("|");
+  const key = [p.place, p.card.issued_utc, p === lsWeek.got ? lsWeek.key : "", Math.floor(Date.now() / 6e5), Object.values(geo).join()].join("|");
   if (LSW.key === key) return;
   LSW.key = key; LSW.span = lsSpan(p); LSW.p = p; LSW.geo = geo;
   const { t0 } = LSW.span, across = geo.across, q = across ? 0.4 : 0.42, w = Math.round(geo.w * q), hh = Math.round(geo.h * q);
@@ -31,32 +31,41 @@ function lsPaintWorld(p, geo) {
 }
 
 /** White ground only where snow has fallen or is more likely than not: more than half the runs had snow by then, and it stayed cold. */
-function lsSnowOn(p, t) {
-  let on = !!p.snow_on_ground;
+function lsSnowOn(week, t) {
+  const p = lsPart(week, t).p; let on = !!p.snow_on_ground;
   for (const s of p.steps) { if (Date.parse(s[0]) > t) break; if ((s[5] || 0) > 0.5) on = true; else if (s[1][1] > 276.5 || (s[4] || 0) > 0.5) on = false; }
   return on;
 }
-/** The pictures a moment needs, with how much of each; a picture not drawn yet is asked for and left out. */
-function lsLandMix(doc, m, t, W, H) {
+function lsLandAt(t) { const x = lsPart(LSW.p, t).p; return lsLand(x.lat, x.lon) || lsLand(LSW.p.lat, LSW.p.lon); }
+/** The pictures a moment needs, with how much of each; a picture not drawn yet is asked for and left out. Around a move the two towns'
+ * land melts into each other over `LS_MOVE_H` hours each side. */
+const LS_MOVE_H = 1.5;
+function lsLandMix(m, t, W, H) {
+  const part = lsPart(LSW.p, t), out = [], gap = isFinite(part.until) ? (part.until - t) / HOUR : Infinity, back = part.from > LSW.span.t0 + 60000 ? (t - part.from) / HOUR : Infinity;
+  const near = gap < LS_MOVE_H ? [part.until + 1, gap] : back < LS_MOVE_H ? [part.from - 1, back] : null, other = near ? 0.5 * (1 - near[1] / LS_MOVE_H) : 0;
+  for (const [at, much] of [[t, 1 - other], near && near[0] < LSW.span.t1 ? [near[0], other] : null].filter(Boolean)) { const doc = lsLandAt(at); if (doc && much > 0) out.push(...lsTownMix(doc, m, at, W, H).map(([pic, share, k]) => [pic, share * much, k])); }
+  return out;
+}
+function lsTownMix(doc, m, t, W, H) {
   const snow = lsSnowOn(LSW.p, t), rising = sunElevation(t + 60000, doc.lat, doc.lon) > m.el, noon = doc.lat >= 0 ? 180 : 0;
   return lsLights(m, rising).slice(0, 3).map(([light, share]) => {
     const az = light === "dusk" ? lsLowSun(doc, false) : light === "dawn" ? lsLowSun(doc, true) : light.startsWith("night") ? noon + 40 : noon + 25;
-    return [lsPicture([doc.id, light, snow, W, H].join("|"), () => lsLandscape(doc, { light, snow, az }, W, H)), share, light + snow];
+    return [lsPicture([doc.id, light, snow, W, H].join("|"), () => lsLandscape(doc, { light, snow, az }, W, H)), share, doc.id + light + snow];
   });
 }
 /** The Mac's strip for an hour: its light, softened by the hours on either side, so dawn is a wash and not an edge. */
-function lsLandBlend(doc, t, W, H) {
+function lsLandBlend(t, W, H) {
   const sum = new Map(); let all = 0;
-  for (let k = -5; k <= 5; k++) { const u = lsClamp(t + k * 0.75 * HOUR, LSW.span.t0, LSW.span.t1 - 1), f = 1 + Math.cos(k / 6 * Math.PI); all += f; for (const [pic, share] of lsLandMix(doc, lsMoment(LSW.p, u), u, W, H)) sum.set(pic, (sum.get(pic) || 0) + share * f); }
+  for (let k = -5; k <= 5; k++) { const u = lsClamp(t + k * 0.75 * HOUR, LSW.span.t0, LSW.span.t1 - 1), f = 1 + Math.cos(k / 6 * Math.PI); all += f; for (const [pic, share] of lsLandMix(lsMoment(LSW.p, u), u, W, H)) sum.set(pic, (sum.get(pic) || 0) + share * f); }
   return [...sum].map(([pic, x]) => [pic, x / all]);
 }
 function lsDrawLand(m, w, hh) {
-  const doc = LSG.off ? null : lsLand(LSW.p.lat, LSW.p.lon), cv = LSW.land, d = Math.min(window.devicePixelRatio || 1, 2), W = Math.round(w * d), H = Math.round(hh * d), wide = lsWide();
+  const doc = LSG.off ? null : lsLandAt(LSW.t), cv = LSW.land, d = Math.min(window.devicePixelRatio || 1, 2), W = Math.round(w * d), H = Math.round(hh * d), wide = lsWide();
   if (!doc) return lsDrawHills(m, w, hh);
-  const key = wide ? [doc.id, LSW.key, W, H, LSG.pics.size].join() : null;
+  const key = wide ? [LSW.key, W, H, LSG.pics.size].join() : null;
   if (wide && cv.dataset.key === key) return;
   const at = [], step = wide ? 4 : w;
-  for (let x = 0; x < w; x += step) { const t = wide ? LSW.span.t0 + (x + step / 2) / LSW.px * HOUR : LSW.t; at.push([x, wide ? lsLandBlend(doc, t, W, H) : lsLandMix(doc, m, t, W, H)]); }
+  for (let x = 0; x < w; x += step) { const t = wide ? LSW.span.t0 + (x + step / 2) / LSW.px * HOUR : LSW.t; at.push([x, wide ? lsLandBlend(t, W, H) : lsLandMix(m, t, W, H)]); }
   if (at.some((c) => !c[1].some((x) => x[0]))) return lsDrawHills(m, w, hh);
   const key2 = key || at[0][1].map((x) => x[2] + (x[0] ? 1 : 0) + Math.round(x[1] * 40)).join() + W + H + doc.id + [...LSG.pics.keys()].join();
   if (cv.dataset.key === key2) return;

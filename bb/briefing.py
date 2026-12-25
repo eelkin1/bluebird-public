@@ -16,7 +16,7 @@ Three code steps the `desk-briefing` run calls after `bb render` and `bb lint` p
         Record the result with `python -m bb.alert done --run RUN --alert ID --result sent|failed`.
     python -m bb.briefing fail-alert --case CASE --run RUN --reason CODE [--at UTC]
         the "briefing didn't finish" push (desk reliability addendum D3): a line from
-        config/alerts.yaml `briefing_failed`: the models' answer, or a fixed reason, recorded as
+        config/alerts.yaml `briefing_failed`: the models' answer (no answer, no push), recorded as
         alerts/brief-fail-<case>-<run>.json and committed before `PUSH: LINE`. At most one per case
         per local day and never after this run's own briefing push; quiet hours and ops/PAUSE:
         exit 10, NO PUSH.
@@ -66,6 +66,12 @@ def bottom_line(md: str) -> str:
     return text[:399].rsplit(" ", 1)[0].rstrip(",;:") + "…"   # level R1 seg 7: never cut mid-word
 
 
+def what(ev: dict) -> str:
+    """The event in a few words ("3 inches or more of rain")"""
+    from bb import pushwords
+    return pushwords.phrase(ev)[:80]
+
+
 def card(case_id: str, run_id: str, now: datetime | None = None, partial: bool = False) -> dict:
     now = now or datetime.now(timezone.utc)
     cdir, rdir = bbcase.case_path(case_id), bbcase.run_dir(case_id, run_id)
@@ -80,24 +86,34 @@ def card(case_id: str, run_id: str, now: datetime | None = None, partial: bool =
         raise bbcase.CaseError("no baseline.json in this run")
     by_base = {e["event"]: e for e in base["events"]}
     by_asm = {e["event"]: e for e in (asm or {}).get("events", [])}
-    evs = []
+    evs, blank = [], []
     for e in q["events"]:
         b, a = by_base.get(e["id"], {}), by_asm.get(e["id"], {})
         pt = a.get("p_team", b.get("p_base"))
-        shown = None if pt is None else _render.display_pct(pt)
-        evs.append({"event": e["id"], "wording": e["wording"], "p_base": b.get("p_base"),
-                    "display_pct": shown, "word": None if shown is None else _render.word(shown),
-                    "basis": b.get("basis"), "p_team": pt,
+        best = b.get("p_base") if pt is None else pt
+        if best is None:
+            blank.append(e["wording"].rstrip("."))
+            continue
+        shown = _render.display_pct(best)
+        evs.append({"event": e["id"], "wording": e["wording"], "what": what(e), "p_base": b.get("p_base"),
+                    "display_pct": shown, "word": _render.word(shown),
+                    "basis": a.get("basis") or b.get("basis"), "p_team": pt,
                     "scenarios": [{"name": s.get("name"), "share": s.get("moved", s.get("share"))}
                                   for s in (a.get("scenarios") or []) if isinstance(s, dict)],
                     "sigma_move": a.get("sigma_move")})
-    wo = not any(e.get("p_base") is not None for e in base["events"])
+    wo = not evs
+    if blank:                                      # said in words, never a dash where a number should be
+        md = md.rstrip() + "\n\n**No odds yet for:** " + "; ".join(blank) + ". No model or forecaster could put a number on it.\n"
     payload = {"case": case_id, "run_id": run_id, "question": q["question"], "playbook": q["playbook"],
                "tier": q["tier"], "status": "partial" if partial else "published",
                "label": (config.load("lint")["words_only"]["label"] if wo
                                                        else base.get("label")),
                "words_only": wo, "bottom_line": bottom_line(md), "events": evs,
                "briefing_md": md, **subjects.safe(q, cdir.parent.parent)}
+    from bb import designer
+    page = designer.index_of(case_id, run_id)     # the designed page, once every part of it is in the app
+    if page:
+        payload["design"] = page
     from bb import seatlive                       # level R1 segment 15: an update of an earlier briefing
     fl = seatlive.follows_of(case_id, cdir.parent.parent)
     if fl:
@@ -106,6 +122,21 @@ def card(case_id: str, run_id: str, now: datetime | None = None, partial: bool =
         "card_id": f"briefings/{case_id}/latest", "version": cards.CONTRACT_VERSION,
         "issued_utc": cards.utc_text(now), "stale_after_utc": cards.utc_text(now + timedelta(hours=STALE_H)),
         "desk_version": cards.desk_version(), "writer": WRITER, "model_runs": [], "payload": payload})
+
+
+def simple_card(case_id: str, run_id: str, now: datetime | None = None) -> dict:
+    """"""
+    now = now or datetime.now(timezone.utc)
+    q = _read(bbcase.case_path(case_id) / "question.json") or {}
+    p = bbcase.run_dir(case_id, run_id) / "briefing.md"
+    md = p.read_text() if p.is_file() else "# Your briefing\n\nThis briefing has no new answer. The quick take stands.\n"
+    return cards.validate_card({
+        "card_id": f"briefings/{case_id}/latest", "version": cards.CONTRACT_VERSION, "issued_utc": cards.utc_text(now),
+        "stale_after_utc": cards.utc_text(now + timedelta(hours=STALE_H)), "desk_version": cards.desk_version(),
+        "writer": WRITER, "model_runs": [],
+        "payload": {"case": case_id, "run_id": run_id, "question": q.get("question") or case_id, "playbook": q.get("playbook") or "general",
+                    "tier": q.get("tier") or "full", "status": "partial", "label": "uncalibrated", "words_only": True,
+                    "bottom_line": bottom_line(md), "events": [], "briefing_md": md}})
 
 
 def _held(c: dict, show_from: str | None) -> dict:
@@ -135,7 +166,7 @@ def early_card(case_id: str, run_id: str, show_from: str, late_after: str, now: 
         pb = b.get("p_base")
         shown = None if pb is None else _render.display_pct(pb)
         word = None if shown is None else _render.word(shown)
-        evs.append({"event": e["id"], "wording": e["wording"], "p_base": pb, "display_pct": shown, "word": word,
+        evs.append({"event": e["id"], "wording": e["wording"], "what": what(e), "p_base": pb, "display_pct": shown, "word": word,
                     "basis": b.get("basis"), "p_team": None, "scenarios": [], "sigma_move": None})
         (unnumbered if pb is None else numbered).append((e, b, shown, word))
     if not numbered:
@@ -221,12 +252,22 @@ def fail_alert_id(case_id: str, run_id: str) -> str:
     return f"brief-fail-{case_id}-{run_id}"
 
 
-def fail_line(reason: str, cfg: dict, call: str | None = None) -> tuple[str, str]:
-    """(reason code actually used, push line). Unknown codes become `other`, so a run can never
-    put its own words on the lock screen. `call`: the models' answer, when this run got that far."""
+def fail_line(reason: str, cfg: dict, call: str | None = None) -> tuple[str, str | None]:
+    """(reason code for the record, push line). The line is the models' answer (`call`), or None when there isn't one.
+    Unknown codes become `other`, so a run can never put its own words on the record."""
     bf = cfg["briefing_failed"]
-    code = reason if reason in bf["reasons"] else "other"
-    return code, bf["line_call"].format(call=call) if call else bf["line"].format(reason=bf["reasons"][code])
+    return reason if reason in bf["reasons"] else "other", bf["line"].format(call=call) if call else None
+
+
+def opening(rdir: Path, sentences: int = 1) -> dict:
+    """{line}: the briefing's opening for a push, its first sentence, then up to `sentences` in all if they fit; {} with no text."""
+    from bb import pushwords, render
+    md = rdir / "briefing.md"
+    page = md.read_text().replace(render.words_only_banner(), "").lstrip() if md.is_file() else ""      # a push says the answer, not how it was made
+    text = re.sub(r"[*_`#]+", "", re.sub(r"\s+", " ", bottom_line(page) if page else "")).strip()
+    said = re.split(r"(?<=[.!?])\s+(?=[A-Z])", text)
+    line = pushwords.fit([pushwords.first_sentence(text)], said[1:sentences]) if text else ""
+    return {"line": line} if line else {}
 
 
 def push_words(case_id: str, run_id: str, now: datetime, hist: list[dict], root: Path, models: bool = False) -> dict:
@@ -254,8 +295,9 @@ def push_words(case_id: str, run_id: str, now: datetime, hist: list[dict], root:
         if c is None:
             if models:
                 return {}
-            md = rdir / "briefing.md"
-            return {"line": pushwords.first_sentence(bottom_line(md.read_text()))} if md.is_file() else {}
+            return opening(rdir)
+        if not models and not pid and any((e.get("place") or {}).get("kind") == "route" for e, _ in evs):
+            c = c | opening(rdir, 2)             # a yes-or-no question is answered by the briefing's first sentence, not by rain odds
         lead = own or evs[c["lead"]][0]
         return {"line": c["line"], "do": c["do"], "plan_id": pid if own else None, "p": next(p for e, p in evs if e is lead), "likely_utc": begins,
                 "inch_utc": (when or {}).get("likely_utc"),
@@ -266,8 +308,13 @@ def push_words(case_id: str, run_id: str, now: datetime, hist: list[dict], root:
 
 def make_fail_alert(case_id: str, run_id: str, reason: str, now: datetime, root: Path,
                     do_commit: bool = True, ration: bool = True, appstate: dict | None = None) -> tuple[int, str]:
+    """The models' answer as a push when the forecasters couldn't meet. Never a bare "it failed": a briefing that arrived,
+    or has no answer yet, sends nothing here (the hourly run runs it again or answers it)."""
+    from bb import carryon
     cfg = alert.settings()
-    bbcase.case_path(case_id)
+    case_dir = bbcase.case_path(case_id)
+    if carryon._read(case_dir / "phase.json").get("phase") == "published":
+        return alert.NOTHING, f"NO PUSH: the briefing for {case_id} is out"
     ok, why = pushtable.check("briefing_failed", [], now, root, cfg, key=case_id, appstate=appstate)   # its cap is below
     if not ok:
         return alert.NOTHING, f"NO PUSH: {why}"
@@ -285,6 +332,10 @@ def make_fail_alert(case_id: str, run_id: str, reason: str, now: datetime, root:
         return alert.NOTHING, f"NO PUSH: {aid} already recorded"
     says = push_words(case_id, run_id, now, alert.load_history(root, cfg), root, models=True)
     code, line = fail_line(reason, cfg, says.pop("line", None))
+    if line is None and not carryon.question(case_id).get("events"):
+        line = cfg["briefing_failed"]["ask_again"]
+    if line is None:
+        return alert.NOTHING, "NO PUSH: no answer to send yet; the hourly run runs this briefing again or answers it"
     rec = {"alert_id": aid, "kind": "briefing_failed", "case": case_id, "reason": code, "line": line,
            "local_date": today, "run_id": run_id, "slot": run_id, "status": "sending",
            "sending_utc": cards.utc_text(now), **says}

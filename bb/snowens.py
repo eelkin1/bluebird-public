@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 from bb import cards, config, ens, grib, net, point, tripgefs, tripnbm
 
-PRODUCT = "GEFS members, snowfall = 6-h precipitation x snow fraction x 10 (JC-36 recipe)"
+PRODUCT = "GEFS members, snowfall = 6-h precipitation x snow fraction x 10 (JC-36 recipe), none in air above 3 C at both ends of a step"
 PRODUCT_LIQUID = "GEFS members, 6-h precipitation summed over the window (rain and melted snow, JC-93)"
 
 
@@ -93,6 +93,11 @@ def pull(lat: float, lon: float, start: datetime, end: datetime, now: datetime,
                                msg_getter or (lambda u, r: net.default().get(u, r, cache=False)))
     pts = {"x": (lat, lon)}
     fields = {k: tripnbm.values(m, pts)["x"] for (k, _, _), m in zip(jobs, msgs)}
+    if not liquid:
+        from bb import warmsnow
+        snowy = {(m, f, "x") for m in mems for f in hours if fields.get((m, f, "APCP"), 0) > 0 and fields.get((m, f, "CSNOW"), 0) > 0}
+        for m, f, _ in warmsnow.steps(snowy, init, pts, get, msg_getter, int(c["workers"])):
+            fields[(m, f, "CSNOW")] = 0.0
     tot = totals(fields, mems, hours, liquid)
     gaps = [] if len(tot) == len(mems) else [f"gefs snow: {len(mems) - len(tot)} of {len(mems)} members incomplete"]
     step = int(c["bucket_h"])

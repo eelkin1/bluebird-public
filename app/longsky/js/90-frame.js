@@ -1,28 +1,30 @@
-/* ------------------------------------------------------------------ the frame: four tabs, the Ask bar, page titles */
+/* ------------------------------------------------------------------ the frame: five tabs, the Ask bar, page titles */
 const lsLiveChrome = renderChrome, lsLiveTitle = viewTitle;
 kvTabShown = () => { const a = document.querySelector('#tabs a[data-tab="kville"]'); if (a) a.hidden = true; };      // K-ville lives with the plans now, in season too; its own page stays at #kville
+document.querySelector('#tabs a[data-tab="dashboard"]').after(h("a", { href: "#storm", "data-tab": "storm" }, h("span.ic", { "data-icon": "storms" }), h("span.lb", "Storms"), h("span.bar")));
 renderChrome = function () {
   lsLiveChrome();
   const r = state.route, words = { dashboard: "Today", plans: "Plans", briefings: "Briefings", scorecard: "Scorecard" };
   for (const a of document.querySelectorAll("#tabs a")) {
     const t = a.dataset.tab; a.querySelector(".lb").textContent = words[t] || a.querySelector(".lb").textContent;
+    if (r.sub === "storm") { if (t === "storm") a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); } else if (t === "storm") a.removeAttribute("aria-current");
     if (t === "plans" && (r.tab === "kville" || r.sub === "plan")) a.setAttribute("aria-current", "page");
   }
-  $("ask-input").placeholder = r.sub === "team" ? "Ask Bluebird…" : "Ask, plan, or change anything";
+  $("ask-input").placeholder = "Ask, plan, or change anything";
   const s = lsStatusButton(); s.id = "ls-top-status"; const old = $("ls-top-status"); if (old) morph(old, s); else $("top").append(s);
   lsLayout();
   lsUnder();
 };
-/** Mac: what an open panel covers can't be reached with the keyboard either. */
+/** Mac: what an open panel or the chat covers can't be reached with the keyboard either. */
 function lsUnder() {
-  const panel = document.querySelector(".ls-panel"), q = panel && panel.getBoundingClientRect();
+  const qs = [".ls-panel", "#chat"].map((s) => document.querySelector(s)).map((n) => n && n.getBoundingClientRect()).filter((q) => q && q.width);
   for (const n of document.querySelectorAll(".ls-today.wide .ls-day, .ls-today.wide .ls-ribbon, .ls-today.wide .ls-linehit, .ls-strip > *")) {
     const b = n.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2;
-    n.inert = !!(q && x > q.left && x < q.right && y > q.top && y < q.bottom);
+    n.inert = qs.some((q) => x > q.left && x < q.right && y > q.top && y < q.bottom);
   }
 }
 previewNote = () => null;                                    // the test copy says so at the foot of Today and on Status
-viewTitle = function (r) { return r.sub === "sky" ? "Live sky" : r.sub === "storm" ? "The next storm" : !r.sub && r.tab === "dashboard" ? "Today" : lsLiveTitle(r); };
+viewTitle = function (r) { return r.sub === "sky" ? "Live sky" : r.sub === "storm" ? "Storms" : !r.sub && r.tab === "dashboard" ? "Today" : lsLiveTitle(r); };
 for (const n of document.querySelectorAll("#rail .brand .logo")) n.replaceChildren(lsBird("bluebird"));
 for (const n of document.querySelectorAll("#tabs [data-icon]")) n.replaceChildren(icon(n.dataset.icon, 24));
 { const go = $("ask-send").querySelector("svg"); if (go) go.replaceWith(icon("send", 20)); }

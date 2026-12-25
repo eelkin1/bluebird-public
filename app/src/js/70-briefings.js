@@ -38,6 +38,7 @@ function mdPreamble(md, bottom) {
   const bl = plain(bottom).replace(/(\.\.\.|…)$/, "");
   const lead = [];
   while (paras.length && bl && bl.startsWith(plain(paras[0])) && plain(paras[0])) lead.push(paras.shift());
+  if (!lead.length && paras.length && bl && /(\.\.\.|…)$/.test(plain(bottom)) && plain(paras[0]).startsWith(bl)) lead.push(paras.shift());      // cut inside its first paragraph: show that whole
   return { text: paras.join("\n\n").trim(), lead: lead.join("\n\n") };
 }
 /** "## 3. Scenarios" sections: [{title, key, body}]. */
@@ -63,6 +64,9 @@ function mdItems(body) {
     return m ? { title: m[1].replace(/[.:]$/, ""), text: m[2] } : { title: "", text: t };
   });
 }
+
+/** What a section says before its list, or all of it when there is no list: mdItems reads only the list, and nothing may go missing. */
+const mdIntro = (body) => mdBlocks(str(body).split(/^[ \t]*[-*] /m)[0]);
 
 // ---- data helpers
 function scoredParts(id) { return arr(payload("scorecard/cases/latest").cases).filter((c) => c && c.case === id); }
@@ -131,12 +135,12 @@ function subjectRow(g) {
   const row = h("div.brow-wrap", { "data-subject": g.key },
     h("a.brow", { href: "#briefing-" + b.id },
       h("div", h("div.q", g.title || asked(b)), ...sub.map((t) => h("div.small", t)), briefingTags(b)),
-      h("div.brow-fig", lead ? figure(lead, "s") : h("span.num.s", "–"), b.lead && b.lead.word ? h("div.small", b.lead.word) : null)));
+      h("div.brow-fig", lead ? figure(lead, "s") : h("span.num.s", "–"), lead ? h("div.small.fig-of", chanceOf(b.lead)) : null, b.lead && b.lead.word ? h("div.small", b.lead.word) : null)));
   if (b.status === "team_unfinished") row.append(askAgain(b));
   if (older.length) row.append(h("details.earlier", h("summary", h("span", older.length + " earlier"), icon("chevron", 14)),
     ...older.map((o, i) => h("a.erow", { href: "#briefing-" + o.id },
       h("div", h("div", when(o.issued, tz)), asked(o) === asked(g.list[i]) ? null : h("div.small", asked(o)), briefingTags(o)),
-      h("span.e-pct", leadPct(o) || "–")))));
+      h("span.brow-fig", h("span.e-pct", leadPct(o) || "–"), leadPct(o) ? h("span.small.fig-of", chanceOf(o.lead)) : null)))));
   return row;
 }
 function askAgain(b) {
@@ -222,7 +226,7 @@ VIEWS.briefing = (id) => {
   const scen = pick("scenarios");
   if (scen) {
     used.add(scen.key);
-    root.append(sect(n++, "Scenarios"));
+    root.append(sect(n++, "Scenarios"), ...mdIntro(scen.body));
     const grid = h("div.scen-grid");
     for (const it of mdItems(scen.body)) {
       const k = it.title.toLowerCase();
@@ -237,10 +241,10 @@ VIEWS.briefing = (id) => {
   const chg = pick("what would change");
   if (chg) {
     used.add(chg.key);
-    root.append(sect(n++, "What would change it"));
+    root.append(sect(n++, "What would change it"), ...mdIntro(chg.body));
     const ul = h("ul.card.change-list");
     for (const it of mdItems(chg.body)) ul.append(h("li", icon("eye", 16), h("span", ...mdInline((it.title ? it.title + ". " : "") + it.text))));
-    root.append(ul);
+    if (ul.childNodes.length) root.append(ul);
   }
 
   const dis = pick("dissent");

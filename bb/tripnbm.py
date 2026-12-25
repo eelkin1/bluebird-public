@@ -7,7 +7,7 @@ a file is missing. Day k is the local day D + k - 1, taken as 06Z to 06Z. Per pl
 - snow (1 in, 4 in), ice (0.01 in; 0.10 in for "ice, all locations"): the largest of the day's four
   core 6-hour probabilities (a lower bound on the daily odds), days 1-2 only (core stops at 54 h);
 - gust over 45 mph: the qmd 24-hour maximum P(gust > 21 m/s, 47 mph) for the day;
-- rain 2 in: the larger of the two qmd 12-hour probabilities (lower bound);
+- rain 2 in (and 3 in, `rain_hi`): the larger of the two qmd 12-hour probabilities;
 - cold (low at or below 15 °F): the qmd overnight-minimum window (00Z-18Z) as P(min <= 263.706 K)
   under a normal with the window's deterministic minimum and spread; not day 1.
 
@@ -64,8 +64,9 @@ def plan(issued: date, cyc: dict[str, datetime], live: bool = False) -> list[dic
       probabilities, the four blocks of the 06Z-06Z day (days 1-2; past about 54 h NBM core has
       none, so those jobs are optional and a day missing a block is left out);
     - gust: qmd 24-hour maximum P(gust > 21 m/s) for exactly the 06Z-06Z day;
-    - rain: the larger of the qmd 12-hour P(> 2 in) for 06-18Z and 18-06Z (a lower bound; the
-      00Z run has no 24-hour window ending 06Z past day 3);
+    - rain: the larger of the qmd 12-hour P(> 2 in) for 06-18Z and 18-06Z, and the same for 3 in
+      (rain_hi). Tested on 717 days it is honest for the whole day; the Blend's own 24-hour chance
+      is not: it said 50% or more and it happened 28% of the time (ops/prereg/rain-days.md, JC-FL-2);
     - cold: qmd overnight-minimum window 00Z-18Z of the day (deterministic and spread); not day 1."""
     fc = cfg()["nbm"]["fields"]
     days = list(cfg()["nbm"]["days"]) + list(cfg()["nbm"].get("ext_days", []))
@@ -91,6 +92,8 @@ def plan(issued: date, cyc: dict[str, datetime], live: bool = False) -> list[dic
                 continue
             jobs.append({"key": (day, "rain"), "kind": "qmd", "f": f, "var": "APCP", "level": "surface",
                          "forecast": f"{f - 12}-{f} hour acc fcst", "extra": fc["rain"]["extra"]})
+            jobs.append({"key": (day, "rain_hi"), "kind": "qmd", "f": f, "var": "APCP", "level": "surface", "optional": True,
+                         "forecast": f"{f - 12}-{f} hour acc fcst", "extra": fc["rain_hi"]["extra"]})
         a = end - 30                        # 00Z of the day: the overnight-minimum window 00Z-18Z
         if a >= 12 and day >= 2:            # day 1's window began before 7:12 am
             for name, fore in (("cold_det", f"{a}-{a + 18} hour min fcst"),

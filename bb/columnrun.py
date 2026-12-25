@@ -155,7 +155,8 @@ def bake(run: str, now: dt.datetime, root: Path = ROOT, out_root: Path | None = 
     except Exception as e:  # noqa: BLE001 - a fetch failure is noted, never the run's
         res["errors"].append(f"HRRR cycle: {type(e).__name__}: {str(e)[:120]}")
         return res
-    batch_cards, deletes = [], []
+    from bb import designer
+    batch_cards, deletes = [], designer.old_parts(now, root)
     for t in tg:
         if len(res["baked"]) >= int(s.get("per_run", 1)):
             res["skipped"].append(f"{t['name']}: next hour (one bake per run keeps the watchdog short)")

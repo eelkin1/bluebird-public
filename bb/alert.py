@@ -380,6 +380,12 @@ def done(run: str, aid: str, result: str, now: datetime, root: Path, do_commit: 
     return SENT, f"recorded {aid} as {result}"
 
 
+def told(out: str) -> list[str]:
+    """A push step's own lines, from its PUSH or NO PUSH on."""
+    lines = out.strip().splitlines()
+    return next((lines[i:] for i, x in enumerate(lines) if x.startswith(("PUSH: ", "NO PUSH"))), lines)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m bb.alert", description=__doc__.splitlines()[0])
     ap.add_argument("--root", type=Path, default=Path("."))

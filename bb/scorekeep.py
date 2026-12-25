@@ -1,5 +1,6 @@
 """The Scorekeeper's morning job: explain each big miss in one line (level 5.3 segments 9 and 11, JC-188).
 
+It also looks back at what each forecaster said about every settled storm (bb.lookback; JC-LB-2), so the forecasters learn from it.
 Code finds the misses (bb.misses) and writes every number. This module writes the seat's brief, reads
 its reply back by agent id (bb.handback) and files each line with `bb.misses.explain`.
 
@@ -21,7 +22,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from bb import cards, config, grib, handback, ledger, misses, outcomes, scoring, units
+from bb import cards, config, grib, handback, ledger, lookback, misses, outcomes, scoring, units
 
 SEAT = "scorekeeper"
 BRIEFS = Path("reports/misses/briefs")
@@ -136,15 +137,23 @@ def unexplained(now: datetime, root: Path | None = None) -> list[dict]:
 
 def write_brief(run: str, now: datetime, root: Path | None = None, ms: list[dict] | None = None,
                 get=None) -> Path | None:
-    """The brief for `ms` (default: the unexplained misses of the last 36 hours); None when there are none."""
+    """The brief for `ms` (default: the unexplained misses of the last 36 hours, and the settled storms whose forecasters
+    are owed a look back, bb.lookback); None when there are neither."""
     base = root or config.ROOT
-    ms = unexplained(now, base) if ms is None else ms
-    if not ms:
+    back = ""
+    if ms is None:
+        ms = unexplained(now, base)
+        try:
+            back = lookback.review_section(now, base, get)
+        except Exception as e:                   # noqa: BLE001 - the misses are explained without it
+            print(f"look-back not written: {type(e).__name__}: {e}", file=sys.stderr)
+    if not ms and not back:
         return None
     parts = [f"# Scorekeeper brief, morning run {run}", "",
              "Code found these misses: a number Owner saw that was far from what happened. For each, work out "
              "why in physical terms and hand back one line he can read on his phone. Code puts the numbers on "
-             "the card; your line carries none.", ""]
+             "the card; your line carries none.", ""] if ms else [f"# Scorekeeper brief, morning run {run}", "",
+             "No big miss to explain today: `explanations` is an empty list. The look back below is the job.", ""]
     for m in ms:
         parts += [f"## {m['event']}", "",
                   f"- What we said: {_pct(m['said_p'])} for “{m['wording']}” ({m['issuer']})"
@@ -175,12 +184,14 @@ def write_brief(run: str, now: datetime, root: Path | None = None, ms: list[dict
     parts += ["## What to hand back", "",
               "End with one JSON object and nothing after it:", "",
               "```json",
-              json.dumps({"seat": SEAT, "explanations": [{"event": ms[0]["event"], "line": "...", "cause": "timing",
-                                                          "evidence": ["what you read or ran"]}],
-                          "unexplained": [{"event": "...", "why": "..."}], "lesson": None}, indent=1),
+              json.dumps({"seat": SEAT, "explanations": [{"event": m["event"], "line": "...", "cause": "timing",
+                                                          "evidence": ["what you read or ran"]} for m in ms[:1]],
+                          "unexplained": [{"event": "...", "why": "..."}] if ms else [], "lesson": None}, indent=1),
               "```", "",
               f"`cause` is one of: {', '.join(CAUSES)}. Put a miss under `unexplained` (with what you'd need) "
               "rather than guess.", ""]
+    if back:
+        parts.append(back)
     p = brief_path(run, base)
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text("\n".join(parts))
@@ -247,7 +258,11 @@ def apply(run: str, agent_id: str, root: Path | None = None, memo_root: Path | N
         m["unclear"] = why if len(why) <= 160 else why[:157].rsplit(" ", 1)[0] + "..."
         m["explained_by"] = {"seat": SEAT, "agent_id": agent_id, "run": run}
         p.write_text(json.dumps(m, indent=1, sort_keys=True) + "\n")
-    return {"filed": filed, "refused": refused, "unexplained": left}
+    out = {"filed": filed, "refused": refused, "unexplained": left}
+    if "lookbacks" in rep:
+        done = lookback.file_reviews(rep, run, base)
+        out = {**out, "refused": refused + done["refused"], "lookbacks": done["filed"]}
+    return out
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -27,14 +27,16 @@ declines it, tell him in one line to switch the session's mode menu away from Pl
           "start_local": "YYYY-MM-DDTHH:MM", "end_local": "YYYY-MM-DDTHH:MM", "tz": "IANA zone",
           "place": {"code": "krdu|kbos|khya|kewr|kville"} or {"name": "Town", "lat": 0.0, "lon": 0.0},
           "to": {"...same shape, for a trip, drive, flight or train with a destination..."},
-          "flight_number": "AA 1234 (flights only)"},
+          "flight_number": "AA 1234 (flights only)",
+          "want": {"what": "snow|rain|wind|ice", "prefer": "yes|no"}},
  "remember": [{"words": "the lake", "place": {"name": "Example Lake", "lat": 40.0, "lon": -83.0}}]}
 ```
 
    A trip is a stay somewhere (it moves where Bluebird thinks he is); an outing is there and back the same day (a
    movie, a dinner); a drive, flight or train is the
    journey. A whole day with no times given: 07:00 to 21:00 local. A place is a town or the nearest
-   airport's town, never a street address.
+   airport's town, never a street address. `want` only when he says what the plan is about ("I'm going for the snow", "hoping it
+   stays dry" = rain, no); leave it out otherwise, and Bluebird leads with whatever weather stands out there. Never guess snow.
 5. Run `uv run --frozen python -m bb.plans chat propose out/plan-RUN.json --run RUN`. If `ok` is false,
    fix the file from `why` and run it again (or ask him, if only he can answer).
 6. Reply with the `diff` text exactly as printed, then "Shall I make this change?" End your turn.

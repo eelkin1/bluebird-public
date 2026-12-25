@@ -39,6 +39,12 @@ def want_for(p: dict, now: datetime) -> dict | None:
     return ((c["defaults"].get(p.get("type")) or {}).get(season))
 
 
+def wants_snow(p: dict | None, now: datetime | None = None) -> bool:
+    """"""
+    w = want_for(p or {}, now or datetime.now(timezone.utc)) or {}
+    return w.get("prefer") == "yes" and "snow" in (w.get("groups") or [])
+
+
 def records(root: Path, now: datetime) -> list[dict]:
     """The Standing Watch records of the last `series_days`, oldest first (refresh and morning runs)."""
     since = _utc(now - timedelta(days=int(settings()["series_days"])))
@@ -237,28 +243,62 @@ def _wind_words(p: dict, rec: dict, days: list[dict], groups: list[str]) -> str:
     return f" Wind: {'; '.join(said)}." if said else " The chance of strong wind can read low away from airports."
 
 
+def _official(p: dict, rec: dict, days_of: dict, groups: list[str]) -> list[str]:
+    """The Weather Service's products and gust forecasts standing at the plan's own places on its days."""
+    ids = {i for x in _ends(p) if (r := _row(p, x, rec)) for i in (r["id"], r.get("covered_by")) if i}
+    return list(dict.fromkeys(f["what"] for f in rec.get("flags") or [] if f.get("source") in ("nws", "nws_grid") and f["place"] in ids
+                              and f["group"] in groups + ["coastal"] and days_of["first"] <= f["date"] <= days_of["last"]))
+
+
+def _never_a_false_calm(p: dict, rec: dict, groups: list[str], status: str, meter: dict | None) -> tuple[str, dict | None]:
+    """"""
+    from bb import lastgood, watch
+    from zoneinfo import ZoneInfo
+    s, e = _parse(p.get("start")), _parse(p.get("end"))
+    if s is None or e is None or (meter or {}).get("level") == "high":
+        return status, meter
+    tz = ZoneInfo(p.get("tz") or "America/New_York")
+    said = _official(p, rec, {"first": s.astimezone(tz).date().isoformat(), "last": e.astimezone(tz).date().isoformat()}, groups)
+    level = "high" if any(watch.is_warning(x) for x in said) else "watch" if said else "low"
+    table = settings()["words"]["meter" if p.get("type") == "flight" else "meter_other"]
+    if level != "low" and (meter is None or meter["level"] == "low" or level == "high"):
+        text = next(t for _, lv, t in table if lv == level)
+        base = meter or {"share": None, "groups": groups, "label": "Weather there that day"}
+        return f"{text}: {'; '.join(said)}", dict(base, level=level)
+    if lastgood.blind(rec) and (meter is None or meter["level"] == "low"):
+        return settings()["words"]["blind"], None
+    return status, meter
+
+
 def payload(p: dict, now: datetime, root: Path, recs: list[dict], hours: list[dict] | None = None) -> dict:
     from bb import plans, whereabouts
     want = want_for(p, now)
-    groups = (want or {}).get("groups") or ["snow"]
+    groups = (want or {}).get("groups") or []
+    snowy = wants_snow(p, now)
     latest = recs[-1] if recs else {}
     days = _days(p, latest, groups)
     ended = (_parse(p.get("end")) or now) < now
-    answer = None if ended else _answer(p, root)
-    chance = answer["p"] if answer and answer.get("p") is not None and groups[0] == "snow" else \
-        _chance(p, latest, days, groups[0])
+    answer = None if ended or not snowy else _answer(p, root)
+    chance = answer["p"] if answer and answer.get("p") is not None else \
+        _chance(p, latest, days, groups[0]) if groups else None
     trip, flight = p.get("type") == "trip", p.get("type") == "flight"
     names = [x["name"] for x in _ends(p) if x.get("name") and (not latest or _row(p, x, latest))]
     where = " and ".join(names) or (p.get("place") or {}).get("name") or "the airport"
     status, meter = _status(want, days, where, chance,
-                           _best(days, groups[0]) if trip and (_parse(p.get("start")) or now) < now - timedelta(hours=12) else None,
+                           _best(days, groups[0]) if trip and groups and (_parse(p.get("start")) or now) < now - timedelta(hours=12) else None,
                            flight, _no_odds_yet(p, latest, groups, now))
-    status += _wind_words(p, latest, days, groups)
+    if groups and want.get("prefer") != "yes" and not ended:
+        status, meter = _never_a_false_calm(p, latest, groups, status, meter)
+    if trip and meter:
+        meter["label"] = f"Weather at {where} during your stay"
+    wind = _wind_words(p, latest, days, groups)
+    wind = "" if wind and all(x in status for x in wind.removeprefix(" Wind: ").rstrip(".").split("; ")) else wind     # said already
+    status = (status.rstrip(".") + "." if wind and status else status) + wind
     points = []
     for r in recs:
         d = _days(p, r, groups)
         v = _chance(p, r, d, groups[0]) if (want or {}).get("prefer") == "yes" else _share(d, groups)
-        points.append((r["at_utc"], v, _stay(p, r, groups[0])))
+        points.append((r["at_utc"], v, _stay(p, r, groups[0]) if groups else None))
     whole = (want or {}).get("prefer") == "yes" and any(x[2] is not None for x in points)
     series = [{"at_utc": at, "value": round(v, 3)} for at, any_, stay in points if (v := stay if whole else any_) is not None]
     series = _with_gaps(series)
@@ -273,9 +313,9 @@ def payload(p: dict, now: datetime, root: Path, recs: list[dict], hours: list[di
         status = ("Over. " + (f"{want['what'].capitalize()} happened on {len({o['date'] for o in hit})} day(s)."
                               if hit else f"No {want['what']} on record." if want and outcome else "Not scored."))
     tz = p.get("tz") or whereabouts.tz(now, root=root)
-    dots = None if ended else _dots(own, latest)
-    band = None if ended else _band(own, latest)
-    changed = None if ended else _changed(own, recs, groups, days)
+    dots = None if ended or not snowy else _dots(own, latest)
+    band = None if ended or not snowy else _band(own, latest)
+    changed = None if ended or not snowy else _changed(own, recs, groups, days)
     return {"plan_id": p["id"], "type": p.get("type"), "title": plans.describe(p, tz),
             "spot": {k: pl.get(k) for k in ("name", "lat", "lon")} if pl.get("lat") is not None else None, "start": p.get("start"),
             "end": p.get("end"), "want": want, "status_line": status, "meter": meter if not ended else None,

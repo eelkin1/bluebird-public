@@ -195,9 +195,8 @@ def test_bb_output_hex_refs_are_accepted(m):
     assert bbmemo.check(m) == []
 
 
-def test_question_check_refuses_a_case_with_nothing_to_number():
-    """JC-93: a case whose events the code can't number is refused at intake (the team used to
-    convene and fail); one numbered event is enough, the rest are 'words_only'."""
+def test_question_check_takes_a_case_the_models_cannot_number():
+    """JC-93 refused it, because the team used to convene and fail."""
     import copy
     from pathlib import Path as _P
     from bb import question as bbq
@@ -205,7 +204,7 @@ def test_question_check_refuses_a_case_with_nothing_to_number():
     assert bbq.check(q) == [] and len(bbq.unnumbered(q)) == 1          # E2 precip type on a route
     only = copy.deepcopy(q)
     only["events"] = [e for e in q["events"] if e["id"] == "E2"]
-    assert any("no event has a code number" in e for e in bbq.check(only))
+    assert bbq.check(only) == [] and len(bbq.unnumbered(only)) == 1
 
 
 # ---- strict only where code consumes it (desk reliability segment 4) ----------------------------

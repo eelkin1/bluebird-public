@@ -50,7 +50,7 @@ function skeleton(root, title) {
     ADD.map(([k, l]) => btn(l, { "data-k": k, "aria-pressed": "false" })));
   root.replaceChildren(el("p.speed", { "data-id": "speed", hidden: "" }), tabs,
     el("div.nogl", { "data-id": "nogl" }, "This screen can't draw the 3D view."), stage, bar, fadeNote, bar2, addons,
-    el("div.legend", { "data-id": "legend" }), el("p.dim.small", { "data-id": "src" }, "Loading the model data…"));
+    el("div.legend", { "data-id": "legend" }), el("p.dim.small", { "data-id": "ground", hidden: "" }, "This place's own land and water are still being drawn. They show here by themselves."), el("p.dim.small", { "data-id": "src" }, "Loading the model data…"));
 }
 
 async function mount(root, scene0, opts) {
@@ -72,7 +72,7 @@ const TZ = opts.tz || "America/New_York";
 const TZL = opts.tzLabel != null ? opts.tzLabel : " ET";
 const cleanup = [];
 let dead = false, raf = 0;
-const scenes = { local: scene0, region: opts.wider || null };
+const scenes = { local: scene0, region: opts.wider || null }, lands = Object.assign({ local: null, region: null }, opts.land);
 const NZ = 60, ZTOP = 12000;          // volume texture: 60 layers, 0 to 12 km (the highest level drawn, 200 hPa, is near 11.8)
 const CELL = 3;                        // km
 const LOW = 2000, MID = 6000;          // cloud layer bounds, m
@@ -148,6 +148,13 @@ function volumeTex(fi) {
   return (texCache[fi] = t);
 }
 function terrainTex() {
+  const L = terrain.userData.TV;
+  if (L.land) {                                  // the real ground hides what is behind it, and the box runs half a cell past the outer cells
+    const n = 128, q = new Uint8Array(n * n);
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) q[j * n + i] = Math.max(0, Math.min(255, Math.round(groundAt((i + 0.5) / n * S.nx - 0.5, (j + 0.5) / n * S.ny - 0.5) / 2000 * 255)));
+    const tx = new THREE.DataTexture(q, n, n, THREE.RedFormat, THREE.UnsignedByteType);
+    tx.minFilter = tx.magFilter = THREE.LinearFilter; tx.needsUpdate = true; return tx;
+  }
   const nx = S.nx, ny = S.ny, d = new Uint8Array(nx * ny);
   for (let i = 0; i < nx * ny; i++) d[i] = Math.max(0, Math.min(255, Math.round(S.terrain[i] / 2000 * 255)));
   const t = new THREE.DataTexture(d, nx, ny, THREE.RedFormat, THREE.UnsignedByteType);
@@ -328,7 +335,7 @@ function precipFor(fi) {
     const i0 = ((lo * ny + r) * nx + c) * 4, sa = am(g[i0 + 3]), ra = am(g[i0 + 2]);
     const reaches = lo === firstAbove;
     const n = Math.round(Math.pow(Math.max(sa, ra), 1.6) * (reaches ? 80 : 24) * budget);   // more flakes where the model has more
-    const bottom = reaches ? gr / 1000 : H[lo] / 1000;
+    const bottom = reaches ? Math.max(0, terrain.userData.TV.land ? groundAt(c, r) : gr) / 1000 : H[lo] / 1000;
     const tp = Math.max(bottom + 0.3, (base >= 0 ? Math.min(H[base], H[hi]) : H[hi]) / 1000);
     const rain = ra > sa ? 1 : 0;
     for (let m = 0; m < n; m++) {
@@ -346,7 +353,61 @@ function precipFor(fi) {
   return m;
 }
 
-/* -------- ground: lit hills under snow, a slab edge, the pin -------- */
+/* -------- ground: the place's real land and water, cut out like the plans' floating islands -------- */
+/** Where a grid position is on Earth: HRRR's own map projection (Lambert, 38.5 N, 97.5 W), from the box's middle cell. */
+function gridToEarth() {
+  const RAD = Math.PI / 180, n = Math.sin(38.5 * RAD), R = 6371.229, t = (la) => Math.pow(Math.tan(Math.PI / 4 + la * RAD / 2), n), F = R * Math.cos(38.5 * RAD) * t(38.5) / n;
+  const p = S.place, la0 = p.grid_lat != null ? p.grid_lat : p.lat, lo0 = p.grid_lon != null ? p.grid_lon : p.lon;
+  const rho0 = F / t(la0), th0 = n * (lo0 + 97.5) * RAD, x0 = rho0 * Math.sin(th0), y0 = -rho0 * Math.cos(th0), km = S.dx_m / 1000, mc = Math.floor(S.nx / 2), mr = Math.floor(S.ny / 2);
+  return (c, r) => { const x = x0 + (c - mc) * km, y = y0 + (r - mr) * km; return [2 * Math.atan(Math.pow(F / Math.hypot(x, y), 1 / n)) / RAD - 90, Math.atan2(x, -y) / n / RAD - 97.5]; };
+}
+function buildLand(land) {
+  const lin = (hex) => new THREE.Color(hex).convertSRGBToLinear(), smooth = THREE.MathUtils.smoothstep;
+  const SUB = Math.max(4, Math.round(252 / S.nx)), W = S.nx * SUB + 1, Hh = S.ny * SUB + 1, at = gridToEarth(), cf = (c) => c / SUB - 0.5;      // out to the outer cells' edges, where the cloud ends
+  const h = new Float32Array(W * Hh), sea = new Float32Array(W * Hh), pos = new Float32Array(W * Hh * 3), col = new Float32Array(W * Hh * 3), idx = [];
+  let lo = 1e9, hi = -1e9;
+  for (let r = 0; r < Hh; r++) for (let c = 0; c < W; c++) {
+    const i = r * W + c, q = land(...at(cf(c), cf(r))) || [0, 1];
+    sea[i] = q[1]; h[i] = q[0] * (1 - q[1]); if (q[1] < 0.5) { lo = Math.min(lo, h[i]); hi = Math.max(hi, h[i]); }
+    pos.set([(cf(c) - (S.nx - 1) / 2) * CELL, h[i] / 1000, -(cf(r) - (S.ny - 1) / 2) * CELL], i * 3);
+  }
+  groundAt = (c, r) => { const u = Math.max(0, Math.min(W - 1.001, (c + 0.5) * SUB)), v = Math.max(0, Math.min(Hh - 1.001, (r + 0.5) * SUB)), i = u | 0, j = v | 0, a = u - i, b = v - j, k = j * W + i;
+    return (h[k] * (1 - a) + h[k + 1] * a) * (1 - b) + (h[k + W] * (1 - a) + h[k + W + 1] * a) * b; };
+  const low = lin("#8f9468"), high = lin("#c2b088"), wood = lin("#53683f"), rock = lin("#94794a"), water = lin("#3a80bf"), shoal = lin("#62b0d6"), step = CELL * HS * 1000 / SUB, rise = Math.max(120, (hi - lo) * 0.8), k = new THREE.Color();
+  const dot = (i, j) => { const q = Math.sin(i * 127.1 + j * 311.7) * 43758.5453; return q - Math.floor(q); }, ease = (t) => t * t * (3 - 2 * t);
+  const spots = (x, y) => { const i = Math.floor(x), j = Math.floor(y), u = ease(x - i), v = ease(y - j); return (dot(i, j) * (1 - u) + dot(i + 1, j) * u) * (1 - v) + (dot(i, j + 1) * (1 - u) + dot(i + 1, j + 1) * u) * v; };
+  const TV = { W, Hh, SUB, land: true, sea, off: 0.5, trees: new Float32Array(W * Hh) };
+  for (let r = 0; r < Hh; r++) for (let c = 0; c < W; c++) {
+    const i = r * W + c, x = cf(c), y = cf(r), slope = Math.hypot(h[r * W + Math.min(W - 1, c + 1)] - h[r * W + Math.max(0, c - 1)], h[Math.min(Hh - 1, r + 1) * W + c] - h[Math.max(0, r - 1) * W + c]) / (2 * step);
+    const trees = smooth(0.5 * spots(x * 0.83 + 3, y * 0.83) + 0.3 * spots(x * 2.1, y * 2.1 + 7) + 0.2 * spots(x * 4.7 + 1, y * 4.7), 0.36, 0.64) * 0.7;      // where the woods stand is a drawing
+    TV.trees[i] = trees;
+    k.copy(low).lerp(high, Math.min(1, (h[i] - lo) / rise)).lerp(wood, trees).lerp(rock, Math.min(0.6, Math.max(0, slope * 2.2 - 0.25)));
+    let near = 0; if (sea[i] > 0.5) for (const [a, b] of [[5, 0], [-5, 0], [0, 5], [0, -5]]) near += 1 - sea[Math.max(0, Math.min(Hh - 1, r + b)) * W + Math.max(0, Math.min(W - 1, c + a))];
+    k.lerp(water.clone().lerp(shoal, Math.min(0.8, near * 0.3)), smooth(sea[i], 0.3, 0.7));
+    const v = 1 + (((i * 7919) % 101) / 101 - 0.5) * 0.05; col.set([k.r * v, k.g * v, k.b * v], i * 3);
+  }
+  for (let r = 0; r < Hh - 1; r++) for (let c = 0; c < W - 1; c++) { const a = r * W + c, b = a + 1, d = a + W, e = d + 1; idx.push(a, b, d, b, e, d); }
+  const geom = (p, q, ix) => { const g = new THREE.BufferGeometry(); g.setIndex(ix); g.setAttribute("position", new THREE.Float32BufferAttribute(p, 3)); g.setAttribute("color", new THREE.Float32BufferAttribute(q, 3)); g.computeVertexNormals(); return g; };
+  const mesh = new THREE.Mesh(geom(pos, col, idx), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0, side: THREE.DoubleSide }));
+  // the cut sides in layers of earth (water where the cut runs through the sea), and the ragged underside
+  const side = new THREE.Group(), strata = ["#8a7156", "#75604a", "#614e3d", "#4f4033"].map(lin), deep = lin("#235f9c"), half = S.nx * CELL / 2, base = -0.05 * half / EXD, solid = (o) => new THREE.MeshStandardMaterial(Object.assign({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }, o));
+  const edge = (ids) => { const p = [], q = [], ix = [], R = 8; ids.forEach((i, n) => {
+    for (let j = 0; j <= R; j++) { const y = pos[i * 3 + 1] + (base - pos[i * 3 + 1]) * j / R, s = sea[i] > 0.5 && j < 3 ? deep : strata[Math.min(3, j >> 1)]; p.push(pos[i * 3], y, pos[i * 3 + 2]); q.push(s.r, s.g, s.b); if (n && j) { const a = n * (R + 1) + j, b = a - R - 1; ix.push(b - 1, b, a - 1, a - 1, b, a); } } });
+    side.add(new THREE.Mesh(geom(p, q, ix), solid())); };
+  const line = (n, f) => Array.from({ length: n }, (_, i) => f(i));
+  edge(line(W, (c) => c)); edge(line(W, (c) => (Hh - 1) * W + c)); edge(line(Hh, (r) => r * W)); edge(line(Hh, (r) => r * W + W - 1));
+  const K = 90, up = [], uc = [], ui = [];
+  for (let j = 0; j <= K; j++) for (let i = 0; i <= K; i++) {
+    const u = i / K * 2 - 1, v = j / K * 2 - 1, x = u * 5, z = v * 5, e = 1 - Math.max(Math.abs(u), Math.abs(v));
+    const a = 0.5 + 0.5 * Math.sin(x * 2.3 + Math.sin(z * 1.9) * 1.5) * Math.cos(z * 2.7 + Math.sin(x * 1.4)), b = 0.5 + 0.5 * Math.sin(x * 6.1 + z * 3.3) * Math.cos(z * 7.3 - x * 2), d = e <= 0 ? 0 : e ** 0.4 * (0.62 + 0.38 * a) + 0.08 * b * Math.min(1, e * 6);
+    up.push(u * half, base - d * 0.42 * half / EXD, v * half); const s = strata[Math.min(3, 1 + Math.floor(d * 3))], w = 0.8 + 0.35 * b; uc.push(s.r * w, s.g * w, s.b * w);
+    if (i && j) { const q = j * (K + 1) + i; ui.push(q - K - 2, q - 1, q - K - 1, q - K - 1, q - 1, q); }
+  }
+  side.add(new THREE.Mesh(geom(up, uc, ui), solid({ flatShading: true })));
+  const grp = new THREE.Group(); grp.add(mesh, side); grp.userData = { mesh, TV, base: Float32Array.from(col) }; return grp;
+}
+
+/* -------- without that land yet: the model's own coarse hills, a slab edge -------- */
 function buildTerrain() {
   const nx = S.nx, ny = S.ny, T = S.terrain, SUB = 4;
   const H = (c, r) => T[Math.max(0, Math.min(ny - 1, r)) * nx + Math.max(0, Math.min(nx - 1, c))];
@@ -396,9 +457,9 @@ function cellXZ(c, r) { return [(c - (S.nx - 1) / 2) * CELL, -(r - (S.ny - 1) / 
 function buildPin() {
   const [c, r] = homeCell(), h = groundAt(c, r) / 1000, grp = new THREE.Group();
   const [px, pz] = cellXZ(c, r); grp.position.x = px; grp.position.z = pz;
-  const m = new THREE.MeshBasicMaterial({ color: 0xff8a3d });
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 1, 8), m); pole.position.y = 0.5;
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.9, 20, 14), m); head.name = "head";
+  const m = (color) => new THREE.MeshBasicMaterial({ color, depthTest: false, transparent: true, fog: false });      // seen through the cloud, as on the plans' islands
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 1, 8), m(0xffffff)); pole.position.y = 3;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(1.1, 20, 14), m(new THREE.Color("#ff5a2a").convertSRGBToLinear())); head.name = "head"; head.renderOrder = 99; pole.renderOrder = 98;
   grp.add(pole, head); grp.userData.h = h; return grp;
 }
 function layerPlanes() {
@@ -482,11 +543,14 @@ function build() {
 }
 function buildScene() {   // everything that depends on the area: rebuilt when switching between 150 km and New England
   [terrain, pin, planes, A_roads].forEach((o) => o && scene.remove(o));
+  if (terrain) terrain.traverse((o) => { if (o.geometry) { o.geometry.dispose(); o.material.dispose(); } });
   precip.forEach((p) => p && (scene.remove(p), p.geometry.dispose(), p.material.dispose()));
   over.clear(); texCache.forEach((t) => t && t.dispose()); radarCache.forEach((t) => t && t.dispose()); texCache = []; radarCache = [];
   HS = S.dx_m / 3000; EXD = EX / HS;
-  terrain = buildTerrain(); scene.add(terrain);
-  pin = buildPin(); scene.add(pin);
+  terrain = lands[area] ? buildLand(lands[area]) : buildTerrain(); scene.add(terrain);
+  $("stage").dataset.land = lands[area] ? "real" : "plain"; $("ground").hidden = !!lands[area] || !opts.land;
+  if (lands[area]) $("stage").dataset.water = Math.round(100 * terrain.userData.TV.sea.reduce((t, x) => t + (x > 0.5), 0) / terrain.userData.TV.sea.length);      // % of the ground that is water
+  pin = buildPin(); over.add(pin);      // `over` is drawn after the cloud
   planes = layerPlanes(); planes.visible = view === "layers"; scene.add(planes);
   const half = (S.nx / 2) * CELL, u = vol.material.uniforms;
   if (u.T.value) u.T.value.dispose();
@@ -735,10 +799,11 @@ function paintSnow() {
   if (!on.snow) { col.array.set(base); col.needsUpdate = true; return; }
   const x = ex_(cur), k = new THREE.Color();
   for (let r = 0; r < TV.Hh; r++) for (let c = 0; c < TV.W; c++) {
-    const i = r * TV.W + c, cf = c / TV.SUB, rf = r / TV.SUB, c0 = Math.min(S.nx - 2, Math.floor(cf)), r0 = Math.min(S.ny - 2, Math.floor(rf)), u = cf - c0, v = rf - r0;
+    const i = r * TV.W + c, o = TV.off || 0, cf = Math.max(0, Math.min(S.nx - 1, c / TV.SUB - o)), rf = Math.max(0, Math.min(S.ny - 1, r / TV.SUB - o)), c0 = Math.min(S.nx - 2, Math.floor(cf)), r0 = Math.min(S.ny - 2, Math.floor(rf)), u = cf - c0, v = rf - r0;
     const D = (cc, rr) => x.depth[rr * S.nx + cc];   // blended between the model's cells for the picture only
     const dm = ((D(c0, r0) * (1 - u) + D(c0 + 1, r0) * u) * (1 - v) + (D(c0, r0 + 1) * (1 - u) + D(c0 + 1, r0 + 1) * u) * v) / 1000, cover = Math.min(1, dm / 0.08);
-    k.copy(BARE).lerp(SNOWC, cover).lerp(FOREST, TV.trees[i] * (0.55 + 0.25 * (1 - cover))).lerp(ROCK, TV.rock[i]);
+    if (TV.land) k.fromArray(base, i * 3).lerp(SNOWC, TV.sea[i] > 0.5 ? 0 : cover * (1 - 0.4 * TV.trees[i]));      // snow lies on land, thinner under trees
+    else k.copy(BARE).lerp(SNOWC, cover).lerp(FOREST, TV.trees[i] * (0.55 + 0.25 * (1 - cover))).lerp(ROCK, TV.rock[i]);
     col.array[i * 3] = k.r; col.array[i * 3 + 1] = k.g; col.array[i * 3 + 2] = k.b;
   }
   col.needsUpdate = true;
@@ -1003,7 +1068,7 @@ function setArea(a) {
 // A tall phone screen needs more distance than a wide one to keep the box's corners in view.
 function fitDist() {
   const st = $("stage"), asp = st && st.clientHeight ? st.clientWidth / st.clientHeight : 1.5;
-  orbit.td = Math.max(110, (asp < 1 ? 3.3 : 2.6) * Math.max(S.nx, S.ny) * CELL);
+  orbit.td = Math.max(110, (asp < 1 ? 3.2 : 2.3) * Math.max(S.nx, S.ny) * CELL);
 }
 function start() {
   area = "local"; S = prepScene(scenes.local); fitDist(); orbit.dist = orbit.td;
@@ -1039,6 +1104,12 @@ return {
     get hour() { return cur; },
     get touched() { return touched; },
     show: (i) => show(i),
+    /** The real ground has arrived: { local, region }. The hour and the camera stay where they are. */
+    setLand(l) {
+      const now = l[area] && !lands[area]; Object.assign(lands, l);
+      if (!now || dead) return;
+      const keep = cur; buildScene(); show(keep);
+    },
     scene: () => S,
     three: () => ({ scene, over, camera, EXD, CELL, cellXZ, groundAt, homeCell }),
   },

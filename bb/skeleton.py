@@ -440,11 +440,16 @@ def build(case_id: str, run_id: str, wn3_ref: str | None = None, partial_gaps: l
     lines = [c(f"# {title}") if title and not _has_typed_number(title)
              else "# " + slot("the question in a few words, no typed numbers"), ""]
     moved = next((e for e in numbered if _quick_changed(case_id, e, asm.get(e) or {})), None)
+    after: list[str] = []       # code's lines that follow the answer
     if moved:
         qref = quick_number(case_id, moved)[0]
-        lines += [c(f"Changed from the quick take, which said {ref(qref, 'pctword')}:") + " "
+        note = [c(f"Changed from the quick take, which put {ref(f'q-{moved}.line', 'line')} at {ref(qref, 'pctword')}:") + " "
                   + slot("what changed and why, in a few plain words" + ("" if moved == head else
                                                                           f", naming the {moved} question in plain words")), ""]
+        if moved == head:
+            lines += note
+        else:
+            after += note
     for e in numbered:                  # C3 (JC-S3-20): a forecaster said "drop this source"; code shows both numbers
         w = (asm.get(e) or {}).get("without")
         if not w or (asm.get(e) or {}).get("p_base") is None:
@@ -453,23 +458,22 @@ def build(case_id: str, run_id: str, wn3_ref: str | None = None, partial_gaps: l
             continue
         names = [DROP_NAMES.get(s, s) for s in w.get("dropped") or []]
         them = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1] if names else "them"
-        lines += [c(f"Models {ref(f'asm-{e}.p_base', 'pctword')}. {_who_thinks(w.get('seats') or [])} that is "
+        after += [c(f"The computer models put {ref(f'q-{e}.line', 'line')} at {ref(f'asm-{e}.p_base', 'pctword')}. {_who_thinks(w.get('seats') or [])} that is "
                     f"{'too high' if float(w['p']) < float(asm[e]['p_base']) else 'too low'}:") + " "
                   + slot("why, in the forecasters' plain words" + ("" if e == head else f", naming the {e} question"))
-                  + " " + c(f"Without {them}: {ref(f'asm-{e}.without.p', 'pctword')}."), ""]
+                  + " " + c(f"Without {them}, {ref(f'q-{e}.line', 'line')} is {ref(f'asm-{e}.without.p', 'pctword')}."), ""]
     first_unnumbered = bool(head) and evs[0] != head
     top = ("above the fold, for his phone: the answer to his question as he asked it, "
-           + (f"first saying plainly that code can't put a number on exactly what he asked ({evs[0]}) and "
-              f"answering that in words, then the nearest number code stands behind, "
-              f"{ref(f'asm-{head}.p_team', 'pctword')} for {head}, as the headline; " if first_unnumbered else
-              f"with the team number {ref(f'asm-{head}.p_team', 'pctword')} as the headline; " if head else
-              "in words, saying plainly in the first line that code can't put a number on this yet; ")
+           + (f"first answering {evs[0]} plainly in words, then the nearest number, "
+              f"{ref(f'asm-{head}.p_team', 'pctword')} for {head}, as the headline, naming {ref(f'q-{head}.line', 'line')}; " if first_unnumbered else
+              f"with the team number {ref(f'asm-{head}.p_team', 'pctword')} as the headline, naming {ref(f'q-{head}.line', 'line')}; " if head else
+              "plainly, in words; ")
            + "why in two to four plain sentences; what would change it and when (his time zone too); "
              "what to do only if a plan of his depends on it")
     if partial_gaps:
         top += "; one plain sentence on missing data only if it matters to the answer (" + \
                "; ".join(partial_gaps)[:200] + ")"
-    lines += [slot(top), "", c(FOLD), "",
+    lines += [slot(top), "", *after, c(FOLD), "",
               slot("below the fold, for when he wants more: the scenarios, the team's argument and dissent, "
                    "the model reference, the other sources with their run times, and any gaps")]
     if (_load(rdir / "staff.json") or {}).get("quiet"):       # step 4 Q3: say so when fewer forecasters met
@@ -502,8 +506,8 @@ def stand_in_fill(text: str, words: str = "The team reads this in plain words.")
     """Rehearsals and tests only (no model): fill each slot with plain words, keeping the headline
     placeholder the top slot names, as a real Chief would."""
     def one(m):
-        h = re.search(r"(\{\{ref:[^}]+\}\}) as the headline", m.group(0))
-        return f"{words} The team's number: {h.group(1)}." if h else words
+        h = re.search(r"(\{\{ref:[^}]+\}\})(?: for E\d+,)? as the headline, naming (\{\{ref:[^}]+\}\})", m.group(0))
+        return f"{words} {h.group(2)}: {h.group(1)}." if h else words
     return SLOT.sub(one, text)
 
 

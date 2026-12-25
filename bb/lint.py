@@ -99,7 +99,7 @@ def check(text: str, case_id: str, run_id: str | None, root: Path | None = None,
         if kind == "judgment" and not any(w in _line(text, m.start()).lower() for w in ctx):
             errs.append({"kind": "judgment", "at": m.start(), "text": m.group(0),
                          "why": "judgment numbers only in dissent, bust-story or S-other lines"})
-        if quick and (kind != "computed" or cmd not in cfg["quick_commands"]):
+        if quick and kind != "event" and (kind != "computed" or cmd not in cfg["quick_commands"]):
             errs.append({"kind": "quick_ref", "at": m.start(), "text": m.group(0),
                          "why": f"the quick take cites only baseline, NBM and official refs ({cmd or kind})"})
     if not quick:
@@ -116,7 +116,7 @@ def check(text: str, case_id: str, run_id: str | None, root: Path | None = None,
     for a, b in sentences(text):
         sent = text[a:b]
         for wd in cfg["diagnostic_words"]:
-            if re.search(rf"\b{re.escape(wd)}\b", sent, re.I) and not refs.PLACEHOLDER.search(sent):
+            if re.search(rf"\b{re.escape(wd)}\b", sent, 0 if wd.isupper() else re.I) and not refs.PLACEHOLDER.search(sent):
                 errs.append({"kind": "diagnostic", "at": a, "text": wd,
                              "why": f"diagnostic {wd!r} with no bb number in the sentence"})
     return sorted(errs, key=lambda e: e["at"])
@@ -127,6 +127,7 @@ def check_draft(text: str, case_id: str, run_id: str, root: Path | None = None) 
     errs = check(text, case_id, run_id, root)
     errs += code_line_errors(text, case_id, run_id, root)
     errs += headline_errors(text, case_id, run_id, root)
+    errs += label_errors(text, case_id, run_id, root)
     return sorted(errs, key=lambda e: e["at"])
 
 
@@ -178,7 +179,7 @@ def quick_lead(text: str, case_id: str) -> tuple[str, str | None]:
     n = skeleton.quick_number(case_id, q["events"][0]["id"])
     if n is None or re.search(r"\{\{ref:" + re.escape(qr[0]) + r"\.events\.\d+\.p\|", text):
         return text, None
-    lead = f"Code's first number: {{{{ref:{n[0]}|pctword}}}}."
+    lead = f"{{{{ref:q-{q['events'][0]['id']}.line|line}}}}: {{{{ref:{n[0]}|pctword}}}}."
     return f"{lead} {text}".strip(), lead
 
 
@@ -209,6 +210,33 @@ def headline_errors(text: str, case_id: str, run_id: str, root: Path | None = No
                  "why": "the model baseline comes before the team's number: lead with the team's number; the "
                         "baseline is a reference"}]
     return []
+
+
+def label_errors(text: str, case_id: str, run_id: str, root: Path | None = None) -> list[dict]:
+    """"""
+    from bb import case as bbcase
+    from bb.skeleton import FOLD
+    try:
+        q = json.loads((bbcase.case_path(case_id, root) / "question.json").read_text())
+        asm = json.loads((bbcase.run_dir(case_id, run_id, root) / "assembled.json").read_text())
+    except (OSError, ValueError, bbcase.CaseError):
+        return []
+    if q.get("night_desk"):
+        return []
+    out, top = [], text.split(FOLD)[0]
+    for e in (x["event"] for x in asm.get("events", []) if x.get("p_team") is not None):
+        m = re.search(r"\{\{ref:asm-" + re.escape(e) + r"\.p_team\|", top)
+        if not m:
+            if any(x.get("id") == e and x.get("asked") for x in q.get("events") or []):
+                out.append({"kind": "asked", "at": 0, "text": f"asm-{e}.p_team",
+                            "why": f"he asked for this himself, so its number goes above the fold: {{{{ref:q-{e}.line|line}}}}, "
+                                   f"{{{{ref:asm-{e}.p_team|pctword}}}}"})
+            continue
+        a, b = top.rfind("\n\n", 0, m.start()), top.find("\n\n", m.end())
+        if f"{{{{ref:q-{e}.line|line}}}}" not in top[max(a, 0): b if b != -1 else len(top)]:
+            out.append({"kind": "unlabelled", "at": m.start(), "text": m.group(0),
+                        "why": f"say what this is the chance of, amount included, in the same paragraph: {{{{ref:q-{e}.line|line}}}}"})
+    return out
 
 
 def _near(text: str, e: dict, width: int = 50) -> str:

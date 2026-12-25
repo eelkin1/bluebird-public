@@ -1,0 +1,30 @@
+# The last good answer of each weather source, kept so a source that is down never reads as "nothing to see" (bb/lastgood.py).
+look_back_records: 60     # newest screen and refresh records searched (about two and a half days)
+max_age_h:                # how long a kept answer stands; an official product also stops at its own end time
+  nbm: 24                 # the National Blend's odds
+  gefs: 24                # the American ensemble's odds
+  alerts: 12              # Weather Service watches, warnings and advisories
+  gusts: 24               # the Weather Service's gust forecast
+  spc: 24                 # the Storm Prediction Center's outlook
+names:                    # how a card says it
+  nbm: "the National Blend's odds"
+  gefs: "the American ensemble's odds"
+  alerts: "Weather Service warnings"
+  gusts: "the Weather Service's gust forecast"
+  spc: "the severe storm outlook"
+# What a card calls a source with nothing to show, by the start of its gap note (first match).
+missing:
+  "nbm": "the National Blend's odds"
+  "gefs": "the American ensemble's odds"
+  "nws alerts": "Weather Service warnings"
+  "nws gusts": "the Weather Service's gust forecast"
+  "spc": "the severe storm outlook"
+  "tide": "the tide gauge"
+  "rain": "some rain ensembles"
+  "trip": "some snow ensembles"
+  "blend": "some snow ensembles"
+  "town wind": "the town wind check"
+  "wn3": "WeatherNext"
+  "wpc": "the national snow and ice outlook"
+  "heat index": "the heat index"
+  "nhc": "the hurricane outlook"

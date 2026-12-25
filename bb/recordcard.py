@@ -138,7 +138,7 @@ def roles(r: dict) -> list[dict]:
         "Changes it objected to: " + _gain(rt["objected_to"], "better", "worse")]},
         {"id": "wildcard", "name": "Wildcard", "job": "Looks for what nobody asked about.", "lines": [
             f"It raised {_n(w['in_words'] + w['checkable'], 'what-if')}. " + (f"{w['settled']} of the {w['checkable']} that can be checked are settled: {w['happened']} happened, and its own odds expected about {w['expected']:g}."
-                                                             if w["settled"] else f"{_n(w['checkable'], 'one')} can be checked, still waiting." if w["checkable"] else "They were in words that can't be checked. From 24 Dec it writes them so they can be.")]},
+                                                             if w["settled"] else f"{w['checkable']} of them can be checked, still waiting." if w["checkable"] else "They were in words that can't be checked. From 24 Dec it writes them so they can be.")]},
         {"id": "chief", "name": "Chief", "job": "Makes the final number.", "early": not all(_enough(g) for g in c.values()), "lines": [
             "Against the computers' starting number: " + _gain(c["against_start"], "closer", "further off"),
             "Against the draft, before the Red Team: " + _gain(c["against_draft"], "closer", "further off"),
@@ -161,7 +161,7 @@ def cost(c: dict) -> dict:
     names = records.cfg()["who"]
     rows = sorted(((names.get(k) or {}).get("name", k.replace("-", " ").title()), v) for k, v in c.items())
     total = sum(v["weighted_tokens"] for _, v in rows)
-    return {"line": "What each one uses in a briefing, on average." if rows else "What each one costs is saved from the 24 Dec briefing on.",
+    return {"line": "What each one uses in a briefing, on average. Minutes run from its first step to its last, waiting for the others included." if rows else "What each one costs is saved from the 24 Dec briefing on.",
             "rows": [{"name": n, "share_pct": round(100 * v["weighted_tokens"] / total) if total else 0,
                       "minutes": None if v["minutes"] is None else round(v["minutes"])} for n, v in sorted(rows, key=lambda x: -x[1]["weighted_tokens"])]}
 

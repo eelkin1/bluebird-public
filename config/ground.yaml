@@ -1,0 +1,10 @@
+# What is happening on the ground now (bb/ground.py): official warnings, flooded roads and river crests at the places a
+# case is about, gathered for every briefing whose weather starts soon, so nobody writes "we have no road information".
+starts_within_h: 72        # a question further ahead than this has nothing on the ground yet
+reports_back_h: 18         # storm reports from this long ago until now
+near_km: 40                # a report counts when it is this near a stop or the straight line between two stops
+river_near_km: 40          # the same for a river's flood warning
+max_reports: 40
+text_chars: 700            # of each river warning's own words
+storm_reports: https://mesonet.agron.iastate.edu/geojson/lsr.geojson
+last_reading_h: 12        # when a source is down: how old the hourly watch's own reading may be to stand in for it

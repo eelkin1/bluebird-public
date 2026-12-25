@@ -92,8 +92,8 @@ function lsPlanLead(plan, pg) {
   let day = null; const put = (d, n, u) => { day = day || d; nums.push({ n, u }); }, top = (f) => days.map((d) => [d, f(d)]).filter((x) => isNum(x[1])).sort((a, b) => b[1] - a[1])[0];
   const gust = top((d) => dayMax(d, "gust_ms")), wet = top((d) => dayMax(d, "pop")), hot = top((d) => d.high_k), cold = top((d) => (isNum(d.low_k) ? -d.low_k : null)), a = plan.answer;
   if (gust && gust[1] >= L.gust_ms) put(gust[0], String(round(msToMph(gust[1]))), "mph gusts " + word(gust[0]));
-  if (a && str(a.shown) && isNum(a.line_m) && obj(plan.want).prefer === "yes" && isNum(a.p) && a.p >= L.snow_probability) nums.push({ n: a.shown, u: "chance of " + inchesOf(a.line_m) + " in or more" });
-  if (wet && wet[1] >= L.precip_probability) put(wet[0], pct(wet[1]) + "%", (dayWet(wet[0]).replace(/^\d+% /, "") || "rain") + " " + word(wet[0]));
+  if (a && str(a.shown) && isNum(a.line_m) && obj(plan.want).prefer === "yes" && isNum(a.p) && a.p >= L.snow_probability) nums.push({ n: a.shown, u: "chance of " + inchesOf(a.line_m) + " in or more of snow" });
+  if (wet && wet[1] >= L.precip_probability) put(wet[0], pct(wet[1]) + "%", "chance of " + (dayWet(wet[0]).replace(/^\d+% /, "") || "rain") + " " + word(wet[0]));
   if (cold && -cold[1] <= L.low_k) put(cold[0], tempOf(-cold[1]), cold[0].date === today ? "low tonight" : "low " + word(cold[0]));
   if (hot && (hot[1] >= L.high_k || !nums.length)) put(hot[0], tempOf(hot[1]), "high " + word(hot[0]));
   const start = Date.parse(plan.start), left = Math.round((Date.parse(ymdOf(plan.start, ET)) - Date.parse(today)) / 864e5);
@@ -133,7 +133,7 @@ function lsPlanKind(plan) {
 function lsPlanItem(plan, small) { try { return lsPlanIsland(plan, small); } catch (e) { console.error("plan island", plan.id, e); return small ? null : planCard(plan); } }
 function lsPlanIsland(plan, small) {
   const pg = model.planPage(plan), lead = lsPlanLead(plan, pg), names = pg ? [...new Map(pg.spots.flatMap((s) => s.alerts).map((a) => [a.event, a])).values()] : [];
-  return h("article.ls-plan" + (small ? ".small" : ""), { "data-focus": plan.id }, h("a.cover", { href: "#plan-" + plan.id, "aria-label": planTitle(plan) }), lsIsle(plan) || h("div.ls-isle"),
+  return h("article.ls-plan" + (small ? ".small" : ""), { "data-focus": plan.id }, h("a.cover", { href: "#plan-" + plan.id, "aria-label": planTitle(plan) }), lsIsle(plan) || h("div.ls-isle"), !small && lsLandless(lsPlanSpot(plan, pg)) ? h("p.ls-wait", "Drawing this place's island. It shows here by itself.") : null,
     h("div.w", h("div.kind", lsPlanKind(plan)), h("h3", planTitle(plan)), names.length && !small ? h("div.tags", ...names.map((a) => h("span.tag.tone-" + alertTone(a), a.event))) : null, h("p", lsPlanSay(plan, pg)),
       !small && pg && pg.judgement && plan.want && str(plan.status_line) && plan.status_line !== pg.judgement.headline ? h("p.also", plan.status_line) : null),
     lead.nums.length && !small ? h("div.n", h("b", lead.nums[0].n), h("span", lead.nums[0].u)) : null, small ? null : planMenuButton(plan));
@@ -152,25 +152,25 @@ SUB_TAB.day = "dashboard";
 const lsLiveParse = parseHash;
 parseHash = (hash) => { const m = /^#?day-(\d{4}-\d\d-\d\d)$/.exec(String(hash || "")); return m ? { tab: "dashboard", sub: "day", arg: m[1] } : lsLiveParse(hash); };
 VIEWS.day = (ymd) => {
-  const p = model.hoursHere(), days = p ? (LSW.span = LSW.span || lsSpan(p), lsDays(p)) : [], d = days.find((x) => x.ymd === ymd);
+  const week = lsWeek(), days = week ? (LSW.span = LSW.span || lsSpan(week), lsDays(week)) : [], d = days.find((x) => x.ymd === ymd);
   if (!d) return lsPage("day", lsHero({ back: ["#dashboard", "Today"], title: ymd ? lsWeekday(ymd) : "That day" }), [h("p", "This day isn't on the sky any more, or its forecast hasn't come in yet.")], "panel");
-  const tz = p.tz, noon = lsAt(ymd, 14, tz), sun = computeSun(noon, p.lat, p.lon, tz), nums = d.big.slice(), page = lsHerePage(), have = nums.map((b) => b.u).join(" ");
+  const p = d.chart || week, tz = d.stay.tz, noon = lsAt(ymd, 14, tz), sun = computeSun(noon, d.stay.lat, d.stay.lon, tz), nums = d.big.slice(), have = nums.map((b) => b.u).join(" ");
   if (isNum(d.high) && !/high/.test(have)) nums.push({ n: lsF(d.high) + "°", u: "high" }); if (isNum(d.low) && !/\blow\b/.test(have)) nums.push({ n: lsF(d.low) + "°", u: "low" });
   const wet = Math.max(...d.steps.map((s) => (s[4] || 0) + (s[5] || 0)), 0), at = d.steps.length ? Date.parse(d.steps.reduce((a, s) => ((s[4] || 0) + (s[5] || 0) > (a[4] || 0) + (a[5] || 0) ? s : a))[0]) : noon;
-  const over = lsAlerts().filter((a) => a.raw && (!a.on || a.on < lsAt(ymd, 12, tz) + 12 * HOUR) && (!a.off || a.off > lsAt(ymd, 0, tz))), say = [...new Set(d.lines.map((x) => x.text).concat(d.judged, arr(d.more).map((x) => x.text)))], figs = [...new Set(d.lines.concat(arr(d.more)).flatMap((x) => x.figures))].filter((t) => !/^Watching:/.test(t) && !/\b(watch|advisory|warning)\b/i.test(t) && !/high \d+°F, low/.test(t));      // the rows and the warnings below say those
-  const watch = model.watch().filter((x) => (x.level === "heads_up" || x.level === "watching") && x.title && (d.watch.includes(x) || (str(obj(x.pic).date) === ymd && [p.place, str(here().p.screen)].includes(str(x.pic.place)))));
+  const over = lsAlerts().filter((a) => a.raw && (a.on ? a.from < lsAt(ymd, 12, tz) + 12 * HOUR : townOf(a.stay.place) === d.town) && a.to > lsAt(ymd, 0, tz)), say = [...new Set(d.lines.map((x) => x.text).concat(d.judged, arr(d.more).map((x) => x.text)))], figs = [...new Set(d.lines.concat(arr(d.more)).flatMap((x) => x.figures))].filter((t) => !/^Watching:/.test(t) && !/\b(watch|advisory|warning)\b/i.test(t) && !/high \d+°F, low/.test(t));      // the rows and the warnings below say those
+  const watch = model.watch().filter((x) => (x.level === "heads_up" || x.level === "watching") && x.title && (d.watch.includes(x) || (str(obj(x.pic).date) === ymd && d.rows.includes(str(x.pic.place)))));
   const nextDay = lsYmd(lsAt(ymd, 12, tz) + 24 * HOUR, tz), t0 = lsAt(ymd, 0, tz), t1 = lsAt(nextDay, 0, tz), steps = p.steps.filter((s) => { const t = Date.parse(s[0]); return t > t0 && t <= t1 + HOUR; });
   const chart = steps.length > 2 ? lsNarrow(() => meteogram(Object.assign({}, p, { steps, hourly: p.hourly && steps.length > 7 && Date.parse(steps[steps.length - 1][0]) < Date.now() + 47 * HOUR ? Object.assign({}, p.hourly, { rows: arr(p.hourly.rows).filter((r) => { const t = Date.parse(r[0]); return t >= t0 && t <= t1; }) }) : null }), "day")) : null;
   const mday = arr(p.days).filter((x) => x.date === ymd), md = mday.length ? lsNarrow(() => modelDay(Object.assign({}, p, { days: mday }))) : null;
   if (md) for (const n of md.querySelectorAll("h2, .day-chips, .day-of")) n.remove();
   const first = d.lines.length || d.judged.length ? say : [d.text].concat(say);
-  return lsPage("day", lsHero({ back: ["#dashboard", "Today"], title: ymd === lsYmd(Date.now(), tz) ? "Today" : d.name, sub: str(here().place).split(",")[0] + ", " + zoned(new Date(noon), tz, { day: "numeric", month: "long" }), nums, sky: lsSkyAt(p, wet > 0.4 ? Math.min(noon + 5 * HOUR, Math.max(noon - 5 * HOUR, at)) : noon) }), [
+  return lsPage("day", lsHero({ back: ["#dashboard", "Today"], title: ymd === lsYmd(Date.now(), tz) ? "Today" : d.name, sub: d.town + ", " + zoned(new Date(noon), tz, { day: "numeric", month: "long" }), nums, sky: lsSkyAt(p, wet > 0.4 ? Math.min(noon + 5 * HOUR, Math.max(noon - 5 * HOUR, at)) : noon) }), [
     lsSec("", ...first.map((t, i) => h("p" + (i ? "" : ".lead"), t)),
       lsRows(lsRow("High", isNum(d.high) ? lsF(d.high) + "°F" : null, d.from), lsRow("Low", isNum(d.low) ? lsF(d.low) + "°F" : null, "The night after"), lsRow("Rain or snow", d.pop != null ? Math.round(d.pop * 100) + "%" : null),
         lsRow("Gusts", d.gust != null ? "up to " + Math.round(msToMph(d.gust)) + " mph" : d.gustModels != null ? "about " + Math.round(msToMph(d.gustModels)) + " mph" : null, d.gust == null && d.gustModels != null ? "The middle of the computer models" : null),
         isFinite(sun.sunrise) ? lsRow("Sunrise and sunset", clock(iso(new Date(sun.sunrise)), tz) + " and " + clock(iso(new Date(sun.sunset)), tz)) : null)),
     lsSec("", figs.length ? h("ul.ls-figs", ...figs.map((t) => h("li", t))) : null),
-    over.length ? lsSec("Official warnings", ...over.map((a) => alertCard(a.raw, page ? page.spot : { tz, name: here().place }, false))) : null,
+    over.length ? lsSec("Official warnings", ...over.flatMap((a) => [townOf(a.stay.place) === d.town ? null : h("p.small", "In " + townOf(a.stay.place) + ", before or after you move:"), alertCard(a.raw, a.spot, false)])) : null,
     watch.length ? lsSec("Bluebird is watching", h("div.ls-list", ...watch.map(lsWatchRow))) : null,
     chart ? lsSec("Hour by hour", chartKey(chart), chart.node, h("a.btn.block", { href: "#hours-" + p.place }, "The whole week")) : null,
     md ? lsSec("What each model says", md) : null,
@@ -207,7 +207,7 @@ VIEWS.plans = () => {
   for (const n of node.querySelectorAll(":scope > .masthead, :scope > .plans-head")) n.remove();
   const kids = [...node.children], season = node.querySelector(".kv-season-line"), hint = kids.find((n) => n.matches("p.hint")), list = kids.find((n) => n.matches(".stack:not(.asks)"));
   const secs = lsSections(kids.filter((n) => n !== hint && n !== list && !n.matches(".kv-season-line"))), first = secs[0] && !secs[0].title ? secs.shift() : null, strip = lsLiveStrip();
-  const hr = model.hoursHere(), also = lsAlsoWatching(hr ? lsDays(hr) : []), miss = lsMisses(), news = lsNewest(3);      // the Mac's Today has no foot, so what the phone keeps there is here
+  const hr = lsWeek(), also = lsAlsoWatching(hr ? lsDays(hr) : []), miss = lsMisses(), news = lsNewest(3);      // the Mac's Today has no foot, so what the phone keeps there is here
   return h("div.ls-plansview", lsWide() ? null : h("div.ls-top", lsBrand(), lsStatusButton()), h("h1", "Your plans"), obj(model.top()).foot ? h("p.ls-close", model.top().foot) : null, strip, first ? h("div.ls-first", ...first.nodes) : null,
     live.length ? null : quiet("No plans yet. Tell Bluebird about one and it starts watching the weather for it.", "swift"), h("div.ls-isles", ...live.map((x) => lsPlanItem(x)), kv), hint ? h("p.ls-hint", hint.textContent) : null, season,
     h("div.ls-cols", also ? lsSec("Also watching", also) : null, miss ? lsSec("What we missed", miss) : null, news ? lsSec("Newest briefings", news) : null, ...secs.map((s) => lsSec(s.title, s.nodes))));
@@ -230,8 +230,8 @@ function lsNewest(n) {
   return rows.length ? h("div.blist", ...rows) : null;
 }
 function lsAlsoWatching(days) {
-  const shown = new Set(days.flatMap((d) => d.watch)), home = model.homeSnow(), on = new Set(days.map((d) => d.ymd)), mine = [str(obj(LSW.p).place), str(here().p.screen)];
-  const rest = model.watch().filter((x) => (x.level === "heads_up" || x.level === "watching") && x.title && !shown.has(x) && !(x.pic && on.has(str(x.pic.date)) && mine.includes(str(x.pic.place))));
+  const shown = new Set(days.flatMap((d) => d.watch)), home = model.homeSnow(), on = new Map(days.map((d) => [d.ymd, d.rows]));
+  const rest = model.watch().filter((x) => (x.level === "heads_up" || x.level === "watching") && x.title && !shown.has(x) && !(x.pic && arr(on.get(str(x.pic.date))).includes(str(x.pic.place))));
   const rows = (home ? [h("div.ls-item", { "data-card": home.id }, h("div", h("div.q", home.title), home.why ? h("div.small", home.why) : null, hoursLink(home.place)))] : []).concat(typeof lsStormQuiet === "function" ? [lsStormQuiet()].filter(Boolean) : [], rest.map(lsWatchRow));
   return rows.length ? h("div.ls-list", ...rows) : null;
 }

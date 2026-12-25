@@ -328,6 +328,20 @@
       "wn3": [],
       "wn3_member_layer": []
     },
+    "briefing-designer": {
+      "stage": "before_freeze",
+      "tools": [
+        "Read",
+        "Write",
+        "Edit",
+        "Bash"
+      ],
+      "bb": [
+        "page"
+      ],
+      "wn3": [],
+      "wn3_member_layer": []
+    },
     "scorekeeper": {
       "stage": "before_freeze",
       "tools": [

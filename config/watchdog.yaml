@@ -82,7 +82,13 @@ fired:
   task: desk-briefing
   due_minutes: 60
   what: "briefing you asked for"
-  push: true
+  push: false
+# How a late briefing reads on the app: late and coming, never "failed". Its card is gone before the next hourly check.
+briefings:
+  runs: [fired, brief]
+  title: "The {what} is late"
+  why: "Bluebird is finishing it now. If the forecasters can't, you get the models' answer within the hour."
+  hide_hours: 1
 app:
   what: "update of the app"
   push: "Your Bluebird app hasn't updated since {since}, so its numbers are old. Bluebird keeps trying every hour."

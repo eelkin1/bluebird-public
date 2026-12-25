@@ -72,11 +72,17 @@ def drop_warm(raw: dict, gap: float, line_c: float) -> dict:
     return out
 
 
-def recut(fam: str, body: dict, q: dict, get, ways: bool = False) -> tuple[dict, dict]:
+def recut(fam: str, body: dict, q: dict, get, ways: bool = False, init=None) -> tuple[dict, dict]:
     """(the hourly columns to count from, {way: columns}). The first has the line's snow for a family it is used for, at a
     place Open-Meteo's rule reaches, and is otherwise the pull as it came. `ways` (the scorecard): also that same snow
-    untouched ("own"), with the line ("line") and as Open-Meteo gives it ("om"), for any family; empty where the rule isn't used."""
+    untouched ("own"), with the line ("line") and as Open-Meteo gives it ("om"), for any family; empty where the rule isn't used. `init`, the
+    run's start: in the lower 48, with the town formula on (bb.snowlive), its snow is the first answer instead and ways is {"town": ...}."""
     hourly = body.get("hourly") or {}
+    if init is not None and not ways:
+        from bb import snowlive
+        town = snowlive.recut(fam, body, q, get, init)
+        if town:
+            return hourly | town, {"town": {"time": hourly["time"]} | town}
     live = cfg()["enabled"] and fam in cfg()["families"]
     gap = gap_m(fam, body) if live or ways else None
     if gap is None:

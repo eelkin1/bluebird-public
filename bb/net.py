@@ -99,6 +99,7 @@ class Session:
         self.cache_dir = (root / run_id) if (use_cache and run_id) else None
         self.cache_hits = 0
         self._down: dict[str, float] = {}      # hostname -> wall-clock time it is tried again
+        self._bad: dict[str, tuple[float, float]] = {}      # hostname -> (failures since it last answered, when they began)
 
     # ----- host rules -------------------------------------------------------------------
     def host_rule(self, host: str) -> tuple[str, dict]:
@@ -175,6 +176,30 @@ class Session:
         if marker is not None:
             output.atomic_write(marker, f"{until:.0f}".encode())
 
+    def _patience(self, timeout: float) -> float:
+        """With several hosts already silent the trouble is likely the network's: the rest get a short wait each."""
+        return min(timeout, float(self.d["short_timeout_s"])) if self._many_down() else timeout
+
+    def _many_down(self) -> bool:
+        return sum(until > time.time() for until in list(self._down.values())) >= int(self.d["short_after_hosts"])
+
+    def _failed(self, host: str, weight: float) -> bool:
+        """Count a failed try"""
+        alone = not self._many_down()           # with the network itself bad, one silent wait is enough to move on
+        if not alone and weight > 1:
+            self._bad.pop(host, None)
+            self._mark_down(host, float(self.d["down_many_for_s"]))
+            return True
+        with self._hosts_lock:
+            n, since = self._bad.get(host, (0.0, self.clock()))
+            self._bad[host] = n + weight, since
+            if n + weight < float(self.d["down_after_tries"]) or self.clock() - since < float(self.d["down_after_s"]):
+                return False
+            self._bad.pop(host)
+        many = 0.0 if alone else float(self.d["down_many_for_s"])
+        self._mark_down(host, max(many, float(self.host_rule(host)[1].get("down_for_s") or self.d["down_for_s"])))
+        return True
+
     # ----- cache ------------------------------------------------------------------------
     def _cache_path(self, method: str, url: str, range_header: str | None, body: bytes | None) -> Path | None:
         if self.cache_dir is None:
@@ -199,7 +224,25 @@ class Session:
         return self.request("POST", url, body=body, weight=weight, timeout=timeout,
                             headers={"Content-Type": "application/x-www-form-urlencoded"})
 
-    def request(self, method: str, url: str, *, range_header: str | None = None, body: bytes | None = None,
+    def request(self, method: str, url: str, **kw) -> bytes:
+        """One governed request. When the host is down and config names a second server for the same files, that one is asked."""
+        try:
+            return self._request(method, url, **kw)
+        except (HostDown, urllib.error.HTTPError, OSError) as exc:
+            if isinstance(exc, urllib.error.HTTPError) and exc.code < 500:
+                raise
+            parts = urllib.parse.urlsplit(url)
+            base = (self.cfg.get("mirrors") or {}).get(parts.hostname or "")
+            if not base or method != "GET":
+                raise
+            try:
+                return self._request(method, base + parts.path, **kw)
+            except urllib.error.HTTPError as other:
+                if other.code == 403:         # how NOMADS says "no such file"
+                    raise urllib.error.HTTPError(url, 404, "not on the second server", other.headers, None) from exc
+                raise
+
+    def _request(self, method: str, url: str, *, range_header: str | None = None, body: bytes | None = None,
                 weight: float = 1.0, timeout: float | None = None, headers: dict | None = None,
                 cache: bool = True, even_if_down: bool = False) -> bytes:
         st = self._state(url)
@@ -209,7 +252,7 @@ class Session:
             return cpath.read_bytes()
         host = urllib.parse.urlsplit(url).hostname or ""
         down_for = self.host_rule(host)[1].get("down_for_s")
-        if down_for and not even_if_down:
+        if not even_if_down:
             self._check_down(host)
         hdrs = {"User-Agent": self.cfg.get("user_agent", "Bluebird/0.1")}
         if range_header:
@@ -222,7 +265,7 @@ class Session:
             req = urllib.request.Request(url, data=body, headers=hdrs, method=method)
             try:
                 with st.slots:
-                    data = self.opener(req, float(timeout or self.d["timeout_s"]))
+                    data = self.opener(req, self._patience(float(timeout or self.d["timeout_s"])))
             except urllib.error.HTTPError as exc:
                 ra = retry_after_s(exc.headers.get("Retry-After") if exc.headers else None)
                 if exc.code == 429:
@@ -236,6 +279,10 @@ class Session:
                     self.sleep(min(ra if ra is not None else self._backoff(attempt), float(self.d["retry_after_max_s"])))
                     attempt += 1
                     continue
+                if exc.code >= 500 and not even_if_down and self._failed(host, 1):
+                    raise HostDown(f"{st.name}: HTTP {exc.code}, again and again") from exc
+                if exc.code < 500:
+                    self._bad.pop(host, None)         # a "no such file" is an answer
                 if exc.code >= 500 and attempt < retries:
                     wait = ra if (exc.code == 503 and ra is not None) else self._backoff(attempt)
                     self.sleep(min(wait, float(self.d["retry_after_max_s"])))
@@ -243,6 +290,9 @@ class Session:
                     continue
                 raise
             except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.IncompleteRead) as exc:
+                silent = isinstance(exc, TimeoutError) or isinstance(getattr(exc, "reason", None), TimeoutError)
+                if not even_if_down and self._failed(host, float(self.d["timeout_counts"]) if silent else 1):
+                    raise HostDown(f"{st.name}: {exc}") from exc
                 if attempt < retries:
                     self.sleep(self._backoff(attempt))
                     attempt += 1
@@ -251,6 +301,7 @@ class Session:
                     self._mark_down(host, float(down_for))
                     raise HostDown(f"{st.name}: {exc}") from exc
                 raise OSError(f"{st.name}: {exc}") from exc
+            self._bad.pop(host, None)
             if cpath is not None:
                 output.atomic_write(cpath, data)
             return data

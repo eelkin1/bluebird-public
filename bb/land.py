@@ -215,6 +215,16 @@ def bake_box(lat: float, lon: float, get=None, cfg: dict | None = None) -> dict:
             **pack(heights(lat, lon, b["km"], b["cells"], b["zoom"], get, c["tiles"]), sea), "source": "Terrain Tiles on AWS"}
 
 
+def far_id(lat: float, lon: float) -> str:
+    return "far" + doc_id(lat, lon)[4:]
+
+
+def bake_far(lat: float, lon: float, get=None, cfg: dict | None = None) -> dict:
+    """The coarse land under the 3D sky's wider area, about 300 km across (collection `scenes`, id far-...)."""
+    c = cfg or settings()
+    return {**bake_box(lat, lon, get, {**c, "box": c["far"]}), "kind": "far"}
+
+
 RIDGES = ((16, 34), (9, 16), (4.5, 9), (1.6, 4.5))      # km from the place: the four rows of hills the widget draws, far to near
 FIELD_DEG, ACROSS = 64, 44                              # how wide the widget looks, and in how many steps
 
@@ -298,6 +308,16 @@ def wanted(now, root: Path | None = None) -> list[tuple[float, float]]:
     return list(out.values())
 
 
+def skies(now, root: Path | None = None) -> list[tuple[float, float]]:
+    """The spots with a 3D sky to open now (bb.columnrun): plans under way and the places briefings are about. Each stands
+    on its own land, the wider area included."""
+    from bb import columnrun
+    try:
+        return [(t["lat"], t["lon"]) for t in columnrun.targets(now, root or config.ROOT)]
+    except Exception:  # noqa: BLE001 - a drawing never stops the run
+        return []
+
+
 def on_page(root: Path | None = None) -> set[str]:
     """The places whose land a run has already written: land never changes, so each is written once."""
     have: set[str] = set()
@@ -314,8 +334,8 @@ def due(now, out_dir: Path, root: Path | None = None, get=None) -> tuple[list[di
     next hour and never uses up another's turn; a silent host is left alone after one request (`down_for_s`)."""
     have, docs, errors = on_page(root), [], []
     spots = wanted(now, root)
-    order = [(x, n) for x in spots[:1] for n in (0, 1)] + [(x, n) for n in (0, 1) for x in spots[1:]]
-    todo = [((doc_id, box_id)[n](*x), (bake, bake_box)[n], *x) for x, n in order]
+    order = [(x, n) for x in spots[:1] for n in (0, 1)] + [(x, n) for x in skies(now, root) for n in (0, 1, 2)] + [(x, n) for n in (0, 1) for x in spots[1:]]
+    todo = [((doc_id, box_id, far_id)[n](*x), (bake, bake_box, bake_far)[n], *x) for x, n in dict.fromkeys(order)]
     for k, make, lat, lon in todo:
         if k in have:
             continue
@@ -332,6 +352,27 @@ def due(now, out_dir: Path, root: Path | None = None, get=None) -> tuple[list[di
     return docs, errors
 
 
+def missing(now, root: Path | None = None) -> bool:
+    """"""
+    have = on_page(root)
+    return any(doc_id(*x) not in have for x in wanted(now, root))
+
+
+def for_request(run: str, now, wrote: str | None = None, root: Path | None = None, get=None) -> dict:
+    """"""
+    root = root or config.ROOT
+    listed = root / "out" / "scenes.json"
+    if wrote:
+        from bb import columnrun
+        ids = [d["doc_id"] for d in json.loads(listed.read_text())]
+        columnrun.record(run, now, {"land": ids}, {"parts": wrote}, root)
+        return {"ok": True, "land": ids if wrote == "written" else []}
+    docs, errors = due(now, root / "out" / "land" / run, root, get)
+    listed.parent.mkdir(parents=True, exist_ok=True)
+    listed.write_text(json.dumps([{"doc_id": d["doc_id"], "file_path": d["file"]} for d in docs], indent=1) + "\n")
+    return {"ok": True, "docs": len(docs), **({"errors": errors} if errors else {})}
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m bb.land")
     ap.add_argument("--lat", type=float)
@@ -339,7 +380,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", help="the file for one place")
     ap.add_argument("--cards", help="a JSON list of the app's cards: bake every place they name")
     ap.add_argument("--out-dir", help="with --cards: one <id>.json a place; a file already there is kept, since land never changes")
+    ap.add_argument("--request", metavar="RUN", help="a desk request that added a place: list the land the app lacks in out/scenes.json")
+    ap.add_argument("--wrote", choices=("written", "failed"), help="with --request: record how the writes went")
     a = ap.parse_args(argv)
+    if a.request:
+        from datetime import datetime, timezone
+        print(json.dumps(for_request(a.request, datetime.now(timezone.utc), a.wrote)))
+        return 0
     if a.cards and a.out_dir:
         todo = [(la, lo, Path(a.out_dir) / f"{doc_id(la, lo)}.json") for la, lo in places(json.loads(Path(a.cards).read_text()))]
     elif a.lat is not None and a.lon is not None and a.out:

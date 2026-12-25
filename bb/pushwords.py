@@ -10,7 +10,7 @@ from bb import config, pushofficial, render, skeleton, units
 
 ET = "America/New_York"
 STEPS = ("snow_depth_new", "precip_amount", "ice_accretion", "wind_gust")
-SMALL = {0.5: "half an inch", 1.0: "an inch"}
+phrase = render.phrase            # the event in a few words (bb.render, so a briefing says it the same way)
 
 
 def cfg() -> dict:
@@ -25,36 +25,6 @@ def place(name: str | None) -> str:
     """"""
     s = re.sub(r"\s*\([^)]*\)", "", name or "").strip()
     return re.sub(r",\s*[A-Z]{2}$", "", s)
-
-
-def _amount(m: float) -> str:
-    inches = round(units.from_si(m, "length", "inch"), 2)
-    return SMALL.get(inches) or f"{inches:g} inches"
-
-
-def phrase(ev: dict) -> str:
-    """The event in a few words, from its variable and line; its own wording when code has no phrase for it."""
-    th = ev.get("threshold") or {}
-    v, var, cold = th.get("value"), ev.get("variable"), str(th.get("op", ">=")).startswith("<")
-    if v is not None and var == "snow_depth_new":
-        return "any snow" if v < 0.005 else f"{_amount(v)} or more of snow"
-    if v is not None and var == "ice_accretion":
-        return "freezing rain" if v < 0.001 else f"{_amount(v)} or more of ice"
-    if v is not None and var == "precip_amount":
-        if v < 0.001:
-            return "rain or snow" if "snow" in (ev.get("wording") or "").lower() else "rain"
-        return f"{_amount(v)} or more of rain"
-    if v is not None and var == "wind_gust":
-        return f"gusts of {units.render(v, 'speed', 0)} or more"
-    if var == "thunderstorm":
-        return "a thunderstorm"
-    if v is not None and var == "air_temperature":
-        deg = units.render(v, "temperature", 0)
-        strict = str(th.get("op")) in ("<", ">")
-        if cold:
-            return f"a low below {deg}" if strict else f"a low of {deg} or colder"
-        return f"a high above {deg}" if strict else f"a high of {deg} or hotter"
-    return (ev.get("wording") or "the weather you asked about").rstrip(".")
 
 
 def chance(what: str, p: float) -> str:
@@ -147,12 +117,14 @@ def call(events: list[tuple[dict, float | None]], now: datetime, plan_type: str 
     first = next((i for i, (e, x) in enumerate(events) if x is not None and _implied(e, events[top][0])
                   and events[top][0].get("variable") in STEPS
                   and e["threshold"]["value"] < events[top][0]["threshold"]["value"] - 1e-9), top)
+    first = next((i for i, (e, x) in enumerate(events) if e.get("asked") and x is not None), first)
     ev, p = events[first]
     w, tz = ev.get("window") or {}, (ev.get("window") or {}).get("tz") or ET
     name = place((ev.get("place") or {}).get("name"))
     said = chance(phrase(ev), p)
     if first != top:
-        said += ", " + chance(re.sub(r" of (snow|rain|ice)$", "", phrase(events[top][0])), events[top][1])
+        both = phrase(events[top][0])
+        said += ", " + chance(re.sub(r" of (snow|rain|ice)$", "", both) if events[top][0].get("variable") == ev.get("variable") else both, events[top][1])
     span = when(w["start_utc"], w["end_utc"], now, tz) if w.get("start_utc") and w.get("end_utc") else ""
     if down and span == "today" and _snow_group(ev):
         began = _parse(w["start_utc"]).astimezone(ZoneInfo(tz)).date()

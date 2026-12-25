@@ -16,6 +16,20 @@ from bb import cards, config, output, runmeta  # noqa: E402
 from bb import case as bbcase  # noqa: E402
 
 SCREEN_DIRS = ("watch/runs", "watch/refresh")
+SNOW = "snow_depth_new"
+# A Standing Watch group as an event, so it is worded like every other push. The rest (severe storms, heat, tropical,
+# a model shift, NWS products) keep their own words.
+GROUP_VAR = {"snow": (SNOW, ">="), "snow_major": (SNOW, ">="), "wind": ("wind_gust", ">="),
+             "cold": ("air_temperature", "<="), "rain": ("precip_amount", ">="), "ice": ("ice_accretion", ">="),
+             "ice_hi": ("ice_accretion", ">=")}
+
+
+def group_line(group: str) -> float | None:
+    hz = config.load("tripwires")["hazards"]
+    return {"snow": lambda: min(hz["snow"]["event_m"].values()), "snow_major": lambda: min(hz["snow_major"]["event_m"].values()),
+            "wind": lambda: hz["wind"]["event_gust_ms"], "cold": lambda: hz["cold"]["event_min_k"],
+            "rain": lambda: hz["rain"]["event_24h_m"], "ice": lambda: 0.000254, "ice_hi": lambda: 0.00254
+            }.get(group, lambda: None)()
 
 
 def _utc(text: str) -> datetime:

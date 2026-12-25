@@ -1,4 +1,5 @@
-const GROUP_WORD = { snow: "1 in+ snow", snow_major: "4 in+ snow", ice_hi: "ice", wind: "strong wind", rain: "rain", cold: "cold", heat: "heat" };
+const GROUP_WORD = { snow: "1 in+ snow", snow_major: "4 in+ snow", ice_hi: "ice", wind: "45 mph+ gusts", rain: "2 in+ rain in a day", cold: "cold", heat: "heat", coastal: "coastal flooding" };
+const CHANCE_KEY = "The chance of each kind of weather, each day on its own:";
 const gword = (g) => GROUP_WORD[g] || String(g).replace(/_/g, " ");
 
 function svgEl(tag, attrs) { const n = document.createElementNS(SVGNS, tag); for (const [k, v] of Object.entries(attrs || {})) n.setAttribute(k, String(v)); return n; }
@@ -21,12 +22,13 @@ function meterBar(meter) {
 }
 /** Each day's lines for every group a plan watches (flights watch several). */
 function dayGroups(plan) {
-  const groups = arr(plan.want && plan.want.groups);
-  const list = h("div.dgroups");
+  const quiet = (g) => plan.type === "trip" && /^(snow|snow_major|ice_hi)$/.test(g) && !arr(plan.days).some((d) => d[g] && isNum(d[g].p) && d[g].p >= 0.05);
+  const groups = arr(plan.want && plan.want.groups).filter((g) => !quiet(g));
+  const list = h("div.dgroups", { "data-place": planTitle(plan) });
   for (const d of arr(plan.days)) {
     const gs = (groups.length ? groups : Object.keys(d).filter((k) => k !== "date")).filter((g) => d[g] && isNum(d[g].p));
     if (!gs.length) continue;
-    list.append(h("div.dg", h("span.small", dateLabel(d.date)),
+    list.append(h("div.dg", { "data-day": d.date }, h("span.small", dateLabel(d.date)),
       h("div.tags", ...gs.map((g) => h("span.tag." + (pct(d[g].p) >= 20 ? "tone-amber" : "tone-green"), gword(g) + " " + pct(d[g].p) + "%" + (d[g].untested ? " · untested" : ""))))));
   }
   return list.children.length ? list : null;
@@ -38,7 +40,7 @@ function twentyDots(d) {
   const maxIn = Math.max(2, Math.ceil(Math.max(...vals, d.line_m) / 0.0254));
   const W = 320, H = 78, pad = 14, x = (m) => pad + (m / 0.0254) / maxIn * (W - 2 * pad);
   const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, class: "dots20", role: "img",
-    "aria-label": `${d.at_or_above} of 20 futures give ${inchesOf(d.line_m)} in or more over the stay` });
+    "aria-label": `${d.at_or_above} of 20 futures give ${inchesOf(d.line_m)} in or more of snow over the stay` });
   const used = new Map();     // dots that land on one spot stack, so none hides another
   for (const m of vals) {
     const cx = Math.round(x(m)), key = Math.round(cx / 9), k = used.get(key) || 0; used.set(key, k + 1);
@@ -53,7 +55,7 @@ function twentyDots(d) {
   const fam = { noaa: "American", ecmwf: "European", canada: "Canadian" };
   const names = arr(d.families).map((f) => fam[f] || f);
   return h("figure.dots-fig", svg,
-    h("figcaption", h("b", `${d.at_or_above} of 20 futures`), ` give ${inchesOf(d.line_m)} in or more over the whole stay. The middle ones give ${inchesOf(vals[9])} to ${inchesOf(vals[10])} in; as little as ${inchesOf(vals[0])}, as much as ${inchesOf(vals[19])}.`),
+    h("figcaption", h("b", `${d.at_or_above} of 20 futures`), ` give ${inchesOf(d.line_m)} in or more of snow over the whole stay. The middle ones give ${inchesOf(vals[9])} to ${inchesOf(vals[10])} in; as little as ${inchesOf(vals[0])}, as much as ${inchesOf(vals[19])}.`),
     h("p.small.dots-src", "Each dot is one computer-model future" + (names.length ? " (" + names.join(", ").replace(/, ([^,]*)$/, " and $1") + " in equal shares)" : "") + "; the dashed line is your inch."));
 }
 
@@ -84,7 +86,7 @@ function startBand(d) {
  * already rounded once by code (`shown`), never re-rounded here. */
 function oneAnswer(a) {
   if (!a || !str(a.shown) || !isNum(a.line_m)) return null;
-  const one = h("p.plan-one", h("b", a.shown), ` chance of ${inchesOf(a.line_m)} in or more over the whole stay`);
+  const one = h("p.plan-one", h("b", a.shown), ` chance of ${inchesOf(a.line_m)} in or more of snow over the whole stay`);
   const t = a.team_earlier;
   if (!t || !str(t.shown) || !t.at_utc || t.shown === a.shown) return one;
   return h("div", one, h("p.small", `The team said ${t.shown} at ${shortWhen(t.at_utc, ET)} ET; this is the newer models' number.`));
@@ -98,7 +100,7 @@ function changedSince(c, lineM) {
   const move = (a, b, unit) => b > a ? `up from ${a}${unit} to ${b}${unit}` : `down from ${a}${unit} to ${b}${unit}`;
   const ch = c.chance || c.best_day;
   if (ch && isNum(ch.then) && isNum(ch.now)) {
-    const a = pct(ch.then), b = pct(ch.now), what = c.chance ? `Chance of ${inch} in or more over the stay` : "Best day's chance";
+    const a = pct(ch.then), b = pct(ch.now), what = c.chance ? `Chance of ${inch} in or more of snow over the stay` : `Best day's chance of ${inch} in or more of snow`;
     if (Math.abs(b - a) >= 5) lines.push(`${what}: ${move(a, b, "%")}.`);
   }
   if (c.middle_m && isNum(c.middle_m.then) && isNum(c.middle_m.now) && Math.abs(c.middle_m.now - c.middle_m.then) >= 0.1 * 0.0254)
@@ -120,16 +122,14 @@ function briefingForPlan(plan) {
   return name.length > 2 ? model.briefings().find((b) => b.question.toLowerCase().includes(name)) || null : null;
 }
 /** Review 2.3 (step 3 C2): every plan can be changed, removed (Undo comes back with the change), asked about, and
- * opened at its latest briefing, from the plan itself. Changes go to the desk the way a typed plan does. */
+ * opened at its latest briefing, from the plan itself.  */
 function openPlanMenu(plan) {
   const t = planTitle(plan), b = briefingForPlan(plan);
   openSheet(t, h("div.menu-list",
     menuRow("Change the time", "Shows on the card at once, with Undo", () => openPlanTime(plan)),
-    menuRow("Change something else", "The place, or what you want: type it in the conversation", () => {
-      closeSheet(); go("team"); setTimeout(() => { const i = $("ask-input"); i.value = "Change my plan " + t + ": "; i.focus(); }, 60); }),
+    menuRow("Change something else", "The place, or what you want from the weather", () => { closeSheet(); openChat({ about: aboutOf("plan-" + plan.id), hint: "What should change?" }); }),
     menuRow("Remove", "Gone at once, with Undo", () => { closeSheet(); removePlan(str(plan.id), str(plan.title) || t); }),
-    menuRow("Ask about this trip", "Opens the conversation" + (b && model.room(b.id) ? " about its latest briefing" : ""), () => {
-      closeSheet(); openTeam(b && model.room(b.id) ? b.id : "", ""); setTimeout(() => { const i = $("ask-input"); if (!b || !model.room(b.id)) i.value = "About my plan " + t + ": "; i.focus(); }, 60); }),
+    menuRow("Ask about this trip", "", () => { closeSheet(); openChat({ about: aboutOf("plan-" + plan.id) }); }),
     b ? menuRow("Open the latest briefing", dayLabel(b.issued, model.where().tz), null, "#briefing-" + b.id) : null));
 }
 /** The National Weather Service forecast for the plan's own hours (bb.planhours), one line for each end of it. */
@@ -261,7 +261,7 @@ VIEWS.plans = () => {
   const root = h("div.plans");
   root.append(masthead(live.length + " upcoming · " + live.filter((p) => p.want).length + " you care about", clock(nowDate(), model.where().tz)));
   root.append(h("div.between.plans-head", h("h1.title-xl", "Plans")));
-  root.append(h("p.serif.i.hint", "To add one, type it in the bar: “Skiing at Example Mountain on Saturday, I want fresh snow.” You'll see it before it's saved."));
+  root.append(h("p.serif.i.hint", "To add one, type it in the bar: “Skiing at Example Mountain on Saturday, I want fresh snow.”"));
   const ns = model.notices().filter((n) => n.kind !== "commit");
   if (ns.length) root.append(h("div.plans-notices", h("div.eyebrow", "From this morning's plans check"), noticeList(ns, model.where().tz)));
   const asks = model.asks();

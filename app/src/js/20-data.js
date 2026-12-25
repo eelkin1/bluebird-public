@@ -174,7 +174,7 @@ const model = {
       return { id: str(p.case) || c.card_id.split("/")[1], question: str(p.question), bottom: str(p.bottom_line), md: str(p.briefing_md),
         subject: [p.subject, subjects[str(p.case)]].find((x) => x && str(x.id) && str(x.title)) || null,
         events: ev, lead, status: str(p.status), label: str(p.label), run: str(p.run_id), tier: str(p.tier), retry: p.retry || null,
-        fallback: str(p.fallback_source), late: str(p.status) === "team_meeting" && Date.parse(p.late_after_utc) < now, follows: p.follows || null, issued: c.issued_utc, card: c, stale: false };
+        fallback: str(p.fallback_source), late: str(p.status) === "team_meeting" && Date.parse(p.late_after_utc) < now, follows: p.follows || null, design: arr(obj(p.design).parts).length ? p.design : null, issued: c.issued_utc, card: c, stale: false };
     });
     return list.sort((a, b) => str(b.issued).localeCompare(str(a.issued)));
   },

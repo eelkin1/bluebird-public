@@ -109,7 +109,7 @@ def preflight(case_id: str, run_id: str | None = None, now: datetime | None = No
     except (bbcase.CaseError, OSError, ValueError) as e:
         q, stops = None, [f"the case can't be read ({e})"]
     if q is not None:
-        errs = [e for e in question.check(q) if "no event has a code number" not in e]
+        errs = question.check(q)
         if errs:
             stops.append("the framed question isn't valid: " + "; ".join(errs[:3]))
         st, nt = case_state(case_id, run_id, now)

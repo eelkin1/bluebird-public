@@ -1,0 +1,52 @@
+# The models' main runs, storm by storm (bb/stormmodels.py; past-storm test bb/stormmodelbt.py, rules ops/prereg/storm-models.md). SI units.
+models:
+  gfs:   {label: American, after_h: 4.6, cycles: [0, 6, 12, 18], reach_h: 180,
+          url: "https://noaa-gfs-bdp-pds.s3.amazonaws.com/gfs.{t:%Y%m%d}/{t:%H}/atmos/gfs.t{t:%H}z.pgrb2.0p25.f{f:03d}", stride: 2}
+  ecmwf: {label: European, after_h: 7.8, cycles: [0, 12], reach_h: 180,
+          key: "{t:%Y%m%d}/{t:%H}z/ifs/0p25/oper/{t:%Y%m%d%H}0000-{f}h-oper-fc", stride: 2}
+  geps:  {label: Canadian, after_h: 6, cycles: [0, 12], reach_h: 180, member: gec00, stride: 1}   # its ensemble's main run: the big one isn't free to us
+truth: {apart_km: 250}           # both analyses have the storm this close to each other
+region: {south: 28, north: 50, west: -100, east: -62}
+match: {km: 1000, times: 2}
+trend:                           # "How each model has moved" (bb/stormtrend.py)
+  enabled: true
+  every_h: 12                    # the runs compared: 00Z and 12Z, which all three have
+  back_h: 120                    # this many hours of runs
+  keep_h: {gfs: 216, ecmwf: 90, geps: 40}      # a run older than this is no longer on a server we can read quickly
+  missing: 2                     # a run with more steps than this unread is asked for again next hour
+  seconds: 270                   # the hourly run goes on without it and the grading after this
+  read_s: 100                    # no other run is begun after this
+  area: [66, 16, -130, -41]      # north, south, west, east: storms anywhere here
+  edge_deg: 18                   # a place nearer the edge than this gets its own area
+  since_h: 48                    # "moved since two days ago"
+  still_km: 60                   # less than this is "hardly moved"
+  close_km: 110                  # models this near each other agree
+past:                            # the past-storm test
+  bases: ["https://storage.googleapis.com/ecmwf-open-data"]     # the archive with every run (build only)
+  seasons: {"2024-25": ["2024-10-01", "2025-04-15"], "2025-26": ["2025-10-01", "2026-04-15"], "fall 2026": ["2026-10-01", "2026-12-22"]}
+  winters: ["2024-25", "2025-26"]
+  reach_h: 132
+  area: [66, 16, -118, -41]
+  days: [1, 2, 3, 4, 5]
+  judge_day: 3
+  storms_min: 30
+snow: {near_km: 800, cell_km: 50, least_m: 0.01, least_km2: 50000, ratio: 10, days: [1, 2, 3],
+       url: "https://www.nohrsc.noaa.gov/snowfall_v2/data/{t:%Y%m}/sfav2_CONUS_6h_{t:%Y%m%d%H}.nc"}
+grade:                           # live storms, graded as the past ones were (bb/stormgrade.py)
+  from: "2026-12-24T06:00:00Z"   # the past-storm test stops here
+  back_h: 288                    # hours of analyses kept
+  after_h: 9                     # both centres' analyses are out by then
+  over_h: 18                     # a storm is finished this long after its last fix
+  give_up_h: 120                 # snow that couldn't be read by then stays unmeasured
+  seconds: 60                    # no storm's snow is begun after this long in the hour
+calls:                           # the forecasters' calls about the models (ops/prereg/storm-model-calls.md)
+  lead_h: 48
+  least_h: 24
+  same_km: 25                    # two models this near each other's miss count as level
+  shift_h: 24
+  snow_share: 0.1                # asked about back-side snow when a way has this chance of an inch
+  snow_day: 2                    # graded on the American runs made about two days ahead (day 1 or 3 if there is none)
+  much: 1.25                     # made over measured above this is "too much" ...
+  little: 0.8                    # ... and below this "too little"
+  spots_m: 0.02                  # less measured and made snow behind the storm than this, summed over its spots, can't be judged
+  judge_min: 10

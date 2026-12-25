@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 from dataclasses import asdict, dataclass
@@ -227,6 +228,22 @@ def check_season_facts(root: Path, now: datetime, **_) -> list[Fault]:
                   "prints it); the builder sets each value in config/kville.yaml.", "R9")]
 
 
+DAILY = {"ledger/daytruth/": "what the airports measured", "data/records/models/": "each model's forecasts where he was"}
+
+
+def check_score_records(root: Path, refs, now: datetime, **_) -> list[Fault]:
+    """The Scorecard's two daily files (the 9 am watchdog run, bb.watchdog.step_daytruth): a failure there is only noted, so two days
+    without a new one is said here."""
+    out = []
+    for folder, what in DAILY.items():
+        got = [m[1] for p in refs.files(MAIN) if p.startswith(folder) and (m := re.search(r"/w(\d{8}T\d{6}Z)[^/]*\.jsonl$", p))]
+        last = max(got, default=None)
+        if last and now - datetime.strptime(last, "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc) > timedelta(hours=50):
+            out.append(Fault("flaw", f"the Scorecard's daily record of {what} has stopped", f"newest file under {folder}: {last}",
+                             "Read `daytruth` and `placemodels` in that morning's ops/runs/watchdog record for the error; the next 9 am run catches up by itself.", "R2", last))
+    return out
+
+
 def check_inventory(root: Path, refs, wcfg: dict, now: datetime, **_) -> list[Fault]:
     """Level Q5: what should exist outside the repository, against the code and the last look at the account."""
     from bb import inventory
@@ -239,9 +256,9 @@ def check_inventory(root: Path, refs, wcfg: dict, now: datetime, **_) -> list[Fa
 
 
 CHECKS = (check_pause, check_config, check_run_steps, check_runs, check_pushes, check_smoke, check_wn3, check_integrity,
-          check_watchdog, check_season_facts, check_inventory)
+          check_watchdog, check_season_facts, check_inventory, check_score_records)
 
-OWN = (check_config, check_run_steps, check_integrity, check_inventory)
+OWN = (check_config, check_run_steps, check_integrity, check_inventory, check_score_records)
 
 FIXES = {
     "R1": "Open claude.ai/code/routines: is the routine on, and its last run there? A GitHub disconnect skips runs "

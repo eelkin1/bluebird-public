@@ -186,7 +186,12 @@ def test_a_signed_ask_goes_through_the_server_and_an_unsigned_one_does_not():
         with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=5) as r:
             return json.loads(r.read())
     try:
-        assert json.loads(ask(key)["body"])["x"][0] == "é" and m.used()["calls"] == 1 and m.used()["sent_mb"] > 0
+        assert json.loads(ask(key)["body"])["x"][0] == "é" and m.used()["calls"] == 1
+        for _ in range(200):                                  # the server counts the bytes just after it has sent them
+            if m.used()["sent_mb"] > 0:
+                break
+            V.time.sleep(0.01)
+        assert m.used()["sent_mb"] > 0
         with pytest.raises(urllib.error.HTTPError):
             ask(b"wrong")
         assert m.used()["calls"] == 1

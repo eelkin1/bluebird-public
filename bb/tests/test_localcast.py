@@ -86,7 +86,7 @@ def test_a_question_about_a_town_brings_its_forecast_back_with_the_answer(root):
     out = requests.take(RUN, ask_line(), NOW, root)
     assert "Aspen, CO's own forecast" in out["local"] and "Winter Storm Warning" in out["local"]
     ans = root / "a.md"
-    ans.write_text("chief: Snow is likely in Aspen on Friday, with a high near 28 and a 40% chance.\nNOT SCORED: he asked in general")
+    ans.write_text("chief: Snow is likely in Aspen on Friday, with a high near 28, a light wind and a 40% chance.\nNOT SCORED: he asked in general")
     got = chat.reply(RUN, "q-aspen001", ans.read_text(), NOW, root, confirm="chg-1")
     assert got["ok"], got
     data = {w["data"]["card_id"]: w["data"] for w in json.loads(Path(got["batch"]).read_text())["writes"]}

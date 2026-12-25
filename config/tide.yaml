@@ -1,0 +1,6 @@
+# bb.tide: the nearest tide gauge's own flood forecast, read only where a coastal flood product is out.
+api: https://api.water.noaa.gov/nwps/v1
+within_km: 40            # farther than this the water can behave differently, so no gauge is named
+box_deg: [0.37, 0.55]    # latitude, longitude: the box asked for, a little over within_km (to about 48 N)
+max_age_h: 24            # an older forecast is not used
+timeout_s: 15

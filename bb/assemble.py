@@ -296,7 +296,7 @@ def share(vals: dict[str, float], w: dict[str, float], ev, members: list[str] | 
 # ---- NBM ---------------------------------------------------------------------------------------
 
 def nbm_moved(entry, ev, delta_k: float, factor: float, cfg=None) -> float | None:
-    if not entry:
+    if not entry or set(entry) == {"day"}:    # nothing, or only the day's own input riding along
         return None
     if ev.kind == "thunder":                  # a ready chance, no percentiles to move (step 4 W1)
         return bl.p_nbm(entry, ev, cfg)[0]
@@ -398,7 +398,7 @@ def event_probability(ev_json, paths, nbm_entry, moves, scen=None, cfg=None, wpc
         fb = base["fitted_blend"]
 
         def pf(mu, sig):
-            F = NormalDist(mu, max(sig, 1e-6)).cdf(ev.threshold)
+            F = NormalDist(mu, max(sig, 1e-6)).cdf(fb.get("line_k", ev.threshold))
             return F if ev.op in ("<", "<=") else 1 - F
         p = expit(logit(p0) + logit(pf(fb["mu_k"] + dk, fb["sigma_k"] * f)) - logit(pf(fb["mu_k"], fb["sigma_k"])))
     elif base["basis"] in ("wpc", "nbm+wpc"):
@@ -448,10 +448,8 @@ def assemble_event(ev_json, paths, nbm_entry, moves, scen=None, cfg=None, mcfg=N
     mine = [dict(m) for m in moves if m["event"] == eid]
     kind = None
     try:
-        kind = events.classify(ev_json, cfg)
+        kind = events.parse(ev_json, cfg).kind
     except events.EventError as e:
-        # An event code can't count (precip type, say) stays in the case in words (level BQ, JC-118):
-        # it gets no number, its moves have nothing to act on, and the other events still assemble.
         for m in mine:
             if m.get("status") in ("novel", "applied"):
                 m["status"], m["why"] = "refused", f"{eid} has no number to move ({e})"
@@ -562,8 +560,8 @@ def assemble(q: dict, inputs: dict, accept: dict, scenarios: dict | None = None,
         scen = (scenarios or {}).get(e["id"])
         src = [inputs.get(k, {}).get(e["id"]) for k in ("nbm", "wpc", "wn3", "snow", "history")]
         day = inputs.get("nbm_day", {}).get(e["id"])
-        if src[0] and day:                    # the fitted blend's NBM input rides on the event's NBM entry,
-            src[0] = dict(src[0], day=day)    # so every recomputation below sees the same p_base (4.4a)
+        if day and (src[0] or day.get("town") or day.get("ice")):   # the fitted blend's NBM input rides on the event's NBM entry, so every
+            src[0] = dict(src[0] or {}, day=day)  # recomputation below sees the same p_base (4.4a); a town's curve or ice also rides alone (D2)
         fam = (inputs.get("snow_families") or {}).get(e["id"])   # the same three-family snow start as bb baseline
         row = assemble_event(e, paths, src[0], moves, scen, cfg, mcfg, *src[1:], family_entries=fam)
         if row.get("p_team") is not None and q.get("asked_utc") and "confidence" in cfg:

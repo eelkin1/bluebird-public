@@ -6,14 +6,16 @@ function lsThree() {
   if (window.THREE) return Promise.resolve();
   return LSG.three || (LSG.three = new Promise((ok, no) => { const s = document.createElement("script"); s.src = LS_THREE; s.async = true; s.onload = ok; s.onerror = () => no(new Error("three.js did not load")); document.head.append(s); }));
 }
+/** The app has looked and this place has no land yet: its picture is still to come. */
+const lsLandless = (at) => { const d = at && LSG.docs.get(lsLandId(at.lat, at.lon)); return !!(d && !d.near && d.tries) && !LSG.off; };
 /** A place's land, once it has arrived; asks for it the first time. */
 function lsLand(lat, lon) {
   const id = lsLandId(lat, lon), have = LSG.docs.get(id);
-  if ((have && !(have.none && Date.now() - have.none > HOUR)) || !state.db) return have && have.near ? have : null;      // a place with no land yet is asked for again after an hour
-  LSG.docs.set(id, { waiting: true });
+  if ((have && !(have.none && Date.now() - have.none > (have.tries < 10 ? 55000 : HOUR))) || !state.db) return have && have.near ? have : null;      // a new place's land comes within a minute or two of its plan, or with the hourly run
+  const tries = (have && have.tries) || 0; LSG.docs.set(id, { waiting: true, tries });
   state.db.collection("scenes").doc(id).get().then((d) => {
     const raw0 = d && d.exists ? obj(d.data()) : null, v = raw0 && raw0.kind === "land" ? Object.assign({}, raw0, { near: Object.assign({}, raw0.near), wide: Object.assign({}, raw0.wide) }) : null;      // the database's own copy is frozen
-    if (!v) { LSG.docs.set(id, { none: Date.now() }); return; }
+    if (!v) { LSG.docs.set(id, { none: Date.now(), tries: tries + 1 }); if (!tries) lsSoon(() => render(false)); if (tries < 9) setTimeout(() => lsLand(lat, lon), 60000); return; }
     for (const k of ["near", "wide"]) {
       const g = v[k], raw = atob(g.h), n = raw.length; g.m = new Float32Array(n); g.sea = new Uint8Array(n);
       for (let i = 0; i < n; i++) { const b = raw.charCodeAt(i); g.sea[i] = b ? 0 : 1; g.m[i] = b ? g.lo + g.span * ((b - 1) / 254) ** 2 : 0; }
@@ -69,7 +71,7 @@ function lsDrawNext() {
   if (!q) { LSG.busy = false; return; }
   try { const t = performance.now(), cv = q.make(); LSG.pics.set(q.key, { cv, used: Date.now(), ms: Math.round(performance.now() - t) }); }
   catch (e) { LSG.off = true; LSG.busy = false; LSG.queue.length = 0; console.warn("no 3D land:", e.message); return; }
-  if (LSG.pics.size > 26) { const old = [...LSG.pics].sort((a, b) => a[1].used - b[1].used)[0]; LSG.pics.delete(old[0]); }
+  if (LSG.pics.size > 26 + 12 * (LSW.p && LSW.p.parts ? LSW.p.parts.length - 1 : 0)) { const old = [...LSG.pics].sort((a, b) => a[1].used - b[1].used)[0]; LSG.pics.delete(old[0]); }
   lsLandReady();
   setTimeout(lsDrawNext, 30);
 }

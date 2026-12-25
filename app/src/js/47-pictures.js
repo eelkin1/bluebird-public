@@ -184,12 +184,13 @@ Object.assign(model, {
     return cardsUnder("now/").filter((c) => /^now\/[^/]+\/hours$/.test(c.card_id)).map((c) => model.hours(c.card_id.split("/")[1])).filter(Boolean)
       .sort((a, b) => /^at-/.test(a.place) - /^at-/.test(b.place) || a.title.localeCompare(b.title));
   },
-  hoursHere() {
-    const w = here(), all = model.hoursAll(), mine = model.hours(str(w.p.screen));
+  hoursHere() { return model.hoursFor(staysAhead()[0]); },
+  /** The chart for one stay (staysAhead): the screen's own row for it, its trip's, else the nearest in the same town. */
+  hoursFor(s) {
+    const mine = model.hours(s.screen) || model.hours(s.plan_id);
     if (mine) return mine;
-    if (!isNum(w.lat) || !isNum(w.lon)) return null;
-    const far = (p) => Math.hypot(p.lat - w.lat, (p.lon - w.lon) * Math.cos(w.lat * Math.PI / 180));
-    return all.filter((p) => far(p) < 0.36).sort((a, b) => far(a) - far(b))[0] || null;
+    if (!isNum(s.lat) || !isNum(s.lon)) return null;
+    return model.hoursAll().filter((p) => kmBetween(s, p) <= SAME_TOWN_KM).sort((a, b) => kmBetween(s, a) - kmBetween(s, b))[0] || null;
   },
 });
 /** Straight to a place's chart if there is one, else ask code to draw it; the screen opens either way. */
@@ -211,12 +212,29 @@ function seriesWords(plan) {
 }
 const hourWord = (t, tz) => clock(new Date(t), tz).replace(":00", "");
 
+/** What the hours say, one line each, in the chart's own words: {words [{t, say}], icy}. The hourly model's rows first (`hr`), then the steps after them. */
+function hourWords(st, hr, tz) {
+  const near = (t) => st.reduce((a, b) => (Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a), st[0]);
+  const cover = (t) => st.find((s) => s.t >= t) || st[st.length - 1];          // the block those hours belong to
+  const icy = (s) => s.wet >= 0.05 && s.sn < s.wet * 0.75 && s.tk[1] <= 273.15;      // wet, not mostly snow, at or below freezing
+  const wetWord = (s) => pct(s.wet) + "% " + (s.wet > 0 && s.sn >= s.wet * 0.75 ? "snow" : s.sn <= s.wet * 0.25 ? "rain" : "rain or snow") + (icy(s) ? " (could be ice)" : "");
+  const say = (t, r) => {
+    const s = near(t), T = (v) => round(kToF(v)) + "°", head = zoned(new Date(t), tz, { weekday: "short" }) + " " + hourWord(t, tz) + ": ";
+    if (r) return head + [T(r.k), wetWord(cover(t)), r.snow >= 0.00127 ? inchesOf(r.snow) + " in of snow that hour" : r.rain >= 0.00127 ? "rain falling" : "", isNum(r.g) ? "gusts " + round(msToMph(r.g)) + " mph" : ""].filter(Boolean).join(", ");
+    return head + [`${T(s.tk[1])} (${T(s.tk[0])} to ${T(s.tk[2])})`, wetWord(s), s.g ? "gusts " + round(msToMph(s.g[1])) + " mph" : ""].filter(Boolean).join(", ");
+  };
+  const last = hr.length ? hr[hr.length - 1].t : -Infinity;
+  return { icy, words: hr.map((r) => ({ t: r.t, say: say(r.t, r) })).concat(st.filter((s) => s.t > last).map((s) => ({ t: s.t, say: say(s.t) }))) };
+}
+const hourSteps = (p) => p.steps.map((s) => ({ t: Date.parse(s[0]), tk: s[1], g: s[2], cl: s[3], wet: s[4], sn: s[5] }));
+const hourRows = (p) => (p.hourly ? arr(p.hourly.rows).map((r) => ({ t: Date.parse(r[0]), k: r[1], g: r[2], cl: r[3], rain: r[4], snow: r[5] })) : []);
+
 /** The stacked picture: temperature, chance of rain or snow, gusts, cloud, on one time axis. `span`: "2d" and "7d" run from
  *  now; "day" is one day, any day, exactly the steps it is given, with the clock under it as in "2d". */
 function meteogram(p, span) {
   const tz = p.tz, now = Date.now(), byClock = span === "2d" || span === "day", end = span === "2d" ? now + 48 * HOUR : Infinity;
-  const st = p.steps.map((s) => ({ t: Date.parse(s[0]), tk: s[1], g: s[2], cl: s[3], wet: s[4], sn: s[5] })).filter((s) => s.t <= end + 3 * HOUR);
-  const hr = byClock && p.hourly ? arr(p.hourly.rows).map((r) => ({ t: Date.parse(r[0]), k: r[1], g: r[2], cl: r[3], rain: r[4], snow: r[5] })).filter((r) => r.t >= now - HOUR && r.t <= end) : [];
+  const st = hourSteps(p).filter((s) => s.t <= end + 3 * HOUR);
+  const hr = byClock ? hourRows(p).filter((r) => r.t >= now - HOUR && r.t <= end) : [];
   const hourly = hr.length >= 12;
   const W = wide() ? 640 : 326, L = 34, R = 10, t0 = Math.min(st[0].t - 3 * HOUR, hourly ? hr[0].t : Infinity), t1 = st[st.length - 1].t;
   const x = (t) => L + (t - t0) / (t1 - t0) * (W - L - R);
@@ -277,18 +295,9 @@ function meteogram(p, span) {
   for (const [[top], words] of [[P.t, "Temperature, °F"], [P.w, "Chance of rain or snow"], [P.g, "Wind gusts, mph"], [P.c, "Cloud (darker is cloudier)"]]) svg.append(svgText(0, top - 14, words, "ptitle", "start"));
   svg.append(svgEl("line", { class: "cursor", y1: P.t[0], y2: P.c[0] + P.c[1], x1: 0, x2: 0 }));
 
-  const near = (t) => st.reduce((a, b) => (Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a), st[0]);
-  const cover = (t) => st.find((s) => s.t >= t) || st[st.length - 1];          // the block those hours belong to
-  const icy = (s) => s.wet >= 0.05 && s.sn < s.wet * 0.75 && s.tk[1] <= 273.15;      // wet, not mostly snow, at or below freezing
-  const wetWord = (s) => pct(s.wet) + "% " + (s.wet > 0 && s.sn >= s.wet * 0.75 ? "snow" : s.sn <= s.wet * 0.25 ? "rain" : "rain or snow") + (icy(s) ? " (could be ice)" : "");
-  const say = (t, r) => {
-    const s = near(t), T = (v) => round(kToF(v)) + "°", head = zoned(new Date(t), tz, { weekday: "short" }) + " " + hourWord(t, tz) + ": ";
-    if (r) return head + [T(r.k), wetWord(cover(t)), r.snow >= 0.00127 ? inchesOf(r.snow) + " in of snow that hour" : r.rain >= 0.00127 ? "rain falling" : "", isNum(r.g) ? "gusts " + round(msToMph(r.g)) + " mph" : ""].filter(Boolean).join(", ");
-    return head + [`${T(s.tk[1])} (${T(s.tk[0])} to ${T(s.tk[2])})`, wetWord(s), s.g ? "gusts " + round(msToMph(s.g[1])) + " mph" : ""].filter(Boolean).join(", ");
-  };
-  const marks = hourly ? hr.map((r) => ({ x: x(r.t), say: say(r.t, r) })).concat(st.filter((s) => s.t > hr[hr.length - 1].t).map((s) => ({ x: x(s.t), say: say(s.t) }))) : st.map((s) => ({ x: x(s.t), say: say(s.t) }));
+  const hw = hourWords(st, hourly ? hr : [], tz), marks = hw.words.map((w) => ({ x: x(w.t), say: w.say }));
   const first = marks.find((m) => m.x >= x(Math.max(now, t0))) || marks[0];
-  return { node: scrubber(svg, marks, first.say), hourly, snow: st.some((s) => s.sn >= 0.02), ice: st.some(icy) };
+  return { node: scrubber(svg, marks, first.say), hourly, snow: st.some((s) => s.sn >= 0.02), ice: st.some(hw.icy) };
 }
 
 function chartKey(m) {
@@ -300,7 +309,7 @@ function segment(cls, options, value, pick) {
 }
 function placeChips(cur) {
   return h("div.chips.hour-places", ...model.hoursAll().map((p) => h("a.chip" + (p.place === cur ? ".on" : ""), { href: "#hours-" + p.place, "aria-current": p.place === cur ? "true" : null }, p.title)),
-    h("button.chip", { type: "button", onclick: () => { const i = $("ask-input"); i.value = "Hour by hour in "; i.focus(); } }, "Another place…"));
+    h("button.chip", { type: "button", onclick: () => openChat({ hint: "Which town?", draft: "Hour by hour in " }) }, "Another place…"));
 }
 function modelDay(p) {
   const days = arr(p.days).filter((d) => d.date >= ymdIn(p.tz) && arr(p.models).some((m) => m.ensemble && obj(d.models)[m.id])).slice(0, 7);
@@ -309,7 +318,7 @@ function modelDay(p) {
   const snowy = days.some((d) => Object.values(obj(d.models)).some((m) => Math.max(...[].concat(obj(m).snow_m ?? 0)) >= 0.0025));
   const qs = Object.keys(PIC_Q).filter((q) => q !== "snow_m" || snowy), q = qs.includes(pic.q) ? pic.q : "high_k";
   const part = (days.find((d) => d.date === day) || {}).partial;
-  return h("section.model-day", h("h2.title-m", "What each model says"),
+  return h("section.model-day", { "data-day": day, "data-place": p.title, "data-of": "the day's " + PIC_Q[q].label.toLowerCase() + ", model by model" }, h("h2.title-m", "What each model says"),
     h("div.segctl.q" + qs.length, { role: "group", "aria-label": "Show" }, ...qs.map((k) => h("button", { type: "button", "aria-current": String(k === q), onclick: () => { pic.q = k; render(false); } }, PIC_Q[k].label))),
     h("div.chips.day-chips", ...days.map((d) => h("button.chip" + (d.date === day ? ".on" : ""), { type: "button", "aria-pressed": String(d.date === day), onclick: () => { pic.day = d.date; render(false); } }, dateLabel(d.date).split(" ").slice(0, 2).join(" ").replace(",", "")))),
     h("p.small.day-of", dateLabel(day) + (part ? ", what is left of the day" : "") + (PIC_Q[q].name ? ": " + PIC_Q[q].name : "")),

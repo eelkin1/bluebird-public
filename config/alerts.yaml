@@ -14,22 +14,10 @@ state_branch: main
 briefing_ready:
   line: "Full briefing ready. Open Bluebird's Briefings tab."
 briefing_failed:
-  line: "Your briefing didn't finish: {reason}. The quick take stands."
-  # Step 4 Q2: when the run got as far as the models' numbers, the push is their answer.
-  line_call: "The forecasters didn't finish. Models only: {call}"
-  reasons:
-    no_number: "Bluebird can't put a number on this question yet"
-    preflight: "a check before the team met found a problem"
-    pull_failed: "the model data didn't come in"
-    case_state: "the case was in a state the run couldn't use"
-    seats_failed: "the team didn't hand back usable notes"
-    assemble_failed: "the team's moves couldn't be combined"
-    lint_failed: "the draft didn't pass its checks"
-    render_failed: "the briefing couldn't be rendered"
-    card_failed: "the briefing couldn't be written to the app"
-    other: "something went wrong partway"
-    paused: "Bluebird is paused"
-    locked: "a protected file changed without your approval, so the team waits until that is fixed"
+  line: "Models only, no forecasters this time: {call}"
+  ask_again: "Please ask Bluebird your last question again: it arrived garbled."   # the one thing no later run can mend
+  reasons: [no_number, preflight, pull_failed, case_state, seats_failed, assemble_failed, lint_failed, render_failed,
+            card_failed, paused, locked, other]     # kept on the record, never shown
 kville:
   daily_cap: 3               # "at most 3 K-ville pushes a day" (local date)
   outlook:

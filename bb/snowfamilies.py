@@ -8,7 +8,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode
 
-from bb import cards, config, valleysnow
+from bb import cards, config, snowlive, valleysnow
 
 UTC = timezone.utc
 OM_SNOW_10TO1 = 10.0 / 7.0          # Open-Meteo snowfall cm (7:1) -> 10:1 depth
@@ -32,6 +32,7 @@ URL = "https://ensemble-api.open-meteo.com/v1/ensemble"
 GUST_FAMILIES = {"gefs": GEFS_OM, **FAMILIES}
 SLACK_H = 1.5
 UNREADABLE = "Open-Meteo run metadata unreadable"
+OLD_GUSTS = "Open-Meteo's copy of these hours is from an older run"
 
 
 def _get(url: str) -> bytes:
@@ -114,8 +115,9 @@ def _past_days(first: datetime, now: datetime) -> int:
 
 def begun_gefs_entry(ev, now: datetime, get=None) -> tuple[dict | None, list[str]] | None:
     """The American vote for a window that has already begun: Open-Meteo's GEFS copy, which carries the hours before
-    the run (NOAA's member files, bb.snowens, start at the run). None when the window has not begun, or for gusts."""
-    if ev.start >= now or ev.kind not in ("snow_total", "precip_total"):
+    the run (NOAA's member files, bb.snowens, start at the run). None when the window has not begun, or for gusts.
+    With the town snow formula on, every snow window: the formula needs the copy's temperatures (NOAA's files stay the backup)."""
+    if ev.kind not in ("snow_total", "precip_total") or (ev.start >= now and not (ev.kind == "snow_total" and snowlive.on("gefs", ev.lat, ev.lon))):
         return None
     got, gaps = event_entries(ev, now, get, families={"gefs": GEFS_OM})
     return got.get("gefs"), gaps
@@ -211,6 +213,14 @@ def member_max(hourly: dict, ends: list[tuple[datetime, int]], key: str) -> dict
     return out
 
 
+def _old_gusts(fam: str, init: datetime, ends: list) -> bool:
+    """The window has European gust hours that Open-Meteo never refreshes"""
+    if fam != "ecmwf":
+        return False
+    lo, hi = config.load("natens")["ecmwf"]["om_old_gust_h"]
+    return any(lo <= (e - init).total_seconds() / 3600 <= hi for e, _ in ends)
+
+
 def one(fam: str, ev, now: datetime, get=None, families: dict | None = None) -> tuple[dict | None, list[str]]:
     get = get or _get
     f = (families or (GUST_FAMILIES if ev.kind == "gust_max" else FAMILIES))[fam]
@@ -225,6 +235,8 @@ def one(fam: str, ev, now: datetime, get=None, families: dict | None = None) -> 
         return None, [f"{fam} {what}: the window ends past the run's {f['native'][-1][1]} h reach"]
     if not ends:
         return None, [f"{fam} {what}: no whole native block fits the window"]
+    if gust and _old_gusts(fam, before, ends):
+        return None, [f"{fam} gusts: {OLD_GUSTS}"]
     days = max(1, min(16, (ends[-1][0].date() - now.date()).days + 1))
     key = "wind_gusts_10m" if gust else "precipitation" if liquid else "snowfall"
     q = {"latitude": f"{ev.lat:.4f}", "longitude": f"{ev.lon:.4f}", "models": f["model"], "hourly": key,
@@ -235,7 +247,7 @@ def one(fam: str, ev, now: datetime, get=None, families: dict | None = None) -> 
     body = json.loads(get(f"{URL}?{urlencode(q)}").decode())
     hourly, ways = (body.get("hourly") or {}), {}
     if key == "snowfall":
-        hourly, ways = valleysnow.recut(fam, body, q, get)
+        hourly, ways = valleysnow.recut(fam, body, q, get, init=before)
     after = _meta(f["meta"], get)
     if after is None:                    # refused half way: nobody can say it is one run, so the same backup as a refusal
         return None, [f"{fam} {what}: {UNREADABLE}"]
@@ -255,7 +267,11 @@ def one(fam: str, ev, now: datetime, get=None, families: dict | None = None) -> 
     def qn(x: float) -> float:          # nearest rank, as bb.snowens
         return round(vals[min(len(vals) - 1, max(0, round(x * (len(vals) - 1))))], 5)
     hit = sum(1 for v in tot.values() if ev.hit(v))
-    return {"family": fam, "label": f["label"], "p": hit / len(tot), "n": len(tot), "members_hit": hit,
+    town = "town" in ways
+    p = snowlive.event_chance(vals, ev) if town else hit / len(tot)
+    if town:
+        qn = lambda x: snowlive.amount(vals, x)       # noqa: E731 - the amounts that go with that chance
+    return {"family": fam, "label": f["label"], "p": p, "n": len(tot), "members_hit": hit,
             "liquid": liquid, "init_utc": cards.utc_text(before),
             "used_start_utc": cards.utc_text(ends[0][0] - timedelta(hours=ends[0][1])),
             "used_end_utc": cards.utc_text(ends[-1][0]),
@@ -263,8 +279,9 @@ def one(fam: str, ev, now: datetime, get=None, families: dict | None = None) -> 
             "max_member_m": round(vals[-1], 4),
             "product": f"{f['label']} members via Open-Meteo, whole native blocks ({ends[0][1]}-{ends[-1][1]} h)"
                        + (", peak gust at the model's own steps (untested)" if gust else
-                          "" if liquid else ", snow at 10:1 (Open-Meteo snowfall x 10/7)")
-                       + (f", none counted in hours at {valleysnow.cfg()['line_c']:g} C or warmer at the town's height" if ways else "")}, []
+                          "" if liquid else ", snow by the town formula (how cold the air is, and the town's height)" if town
+                          else ", snow at 10:1 (Open-Meteo snowfall x 10/7)")
+                       + (f", none counted in hours at {valleysnow.cfg()['line_c']:g} C or warmer at the town's height" if ways and not town else "")}, []
 
 
 def event_entries(ev, now: datetime | None = None, get=None, families: dict | None = None,
@@ -281,7 +298,7 @@ def event_entries(ev, now: datetime | None = None, get=None, families: dict | No
         unread = False
         try:
             e, g = one(fam, ev, now, get, families)
-            unread = e is None and any(UNREADABLE in x for x in g)
+            unread = e is None and any(UNREADABLE in x or OLD_GUSTS in x for x in g)
         except Exception as x:  # noqa: BLE001 - one family failing is a gap
             e, g, unread = None, [f"{fam}: {type(x).__name__}: {x}"[:140]], True
         if unread and backup:                # Open-Meteo refused or is down: the centre's own files (JC-AT-8)
@@ -325,7 +342,7 @@ def windows(lat: float, lon: float, wins: list[tuple[str, datetime, datetime]], 
     last = max(w[2] for w in wins)
 
     def kept(fam: str, init: datetime | None) -> dict:
-        got = {} if keep is None else {k: keep.find(enskeep.key(lat, lon, fam, a, b), init, k in timing_keys)
+        got = {} if keep is None else {k: keep.find(enskeep.key(lat, lon, fam, a, b, var), init, k in timing_keys)
                                        for k, a, b in wins}
         return {k: e for k, e in got.items() if e}
 
@@ -359,7 +376,7 @@ def windows(lat: float, lon: float, wins: list[tuple[str, datetime, datetime]], 
             body = json.loads(get(f"{URL}?{urlencode(q)}").decode())
             hourly, ways = (body.get("hourly") or {}), {}
             if var == "snowfall" and not own_split:
-                hourly, ways = valleysnow.recut(fam, body, q, get, ways=split)
+                hourly, ways = valleysnow.recut(fam, body, q, get, ways=split, init=before)
             after = _meta(f["meta"], get)
             if after != before:
                 refused(fam, f"{fam} snow: {UNREADABLE}" if after is None else
@@ -376,9 +393,10 @@ def windows(lat: float, lon: float, wins: list[tuple[str, datetime, datetime]], 
             mt = member_split_totals(hourly, ends) if own_split else {m: v * scale for m, v in member_totals(hourly, ends, var).items()}
             tot = list(mt.values())
             if tot:
-                out.setdefault(key, {})[fam] = {hz: sum(1 for v in tot if v >= thr - 1e-9) / len(tot)
+                town = "town" in ways
+                out.setdefault(key, {})[fam] = {hz: snowlive.chance(tot, thr) if town else sum(1 for v in tot if v >= thr - 1e-9) / len(tot)
                                                 for hz, thr in thresholds.items()} | {"n": len(tot), "members": mt,
-                                                                                    "init_utc": cards.utc_text(before)}
+                                                                                    "init_utc": cards.utc_text(before)} | ({"town": True} if town else {})
                 if both:
                     sp = list(member_split_totals(hourly, ends).values())
                     if sp:
@@ -391,5 +409,5 @@ def windows(lat: float, lon: float, wins: list[tuple[str, datetime, datetime]], 
                 if key in timing_keys:
                     out[key][fam]["timing"] = member_timing(hourly, ends, "snowfall")
                 if keep is not None:
-                    keep.add(enskeep.key(lat, lon, fam, start, end), out[key][fam])
+                    keep.add(enskeep.key(lat, lon, fam, start, end, var), out[key][fam])
     return out, gaps

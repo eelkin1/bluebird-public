@@ -1,0 +1,150 @@
+FOUS51 KBOX 101705
+PFMBOX
+
+Point Forecast Matrices
+National Weather Service Boston/Norton MA
+105 PM EDT Wed Jul 10 2024
+
+MAZ015-102000-
+Boston-Suffolk MA
+42.36N  71.04W Elev. 20 ft
+105 PM EDT Wed Jul 10 2024
+
+Date             Wed 07/10/24            Thu 07/11/24            Fri 07/12/24
+EDT 3hrly     05 08 11 14 17 20 23 02 05 08 11 14 17 20 23 02 05 08 11 14 17 20
+UTC 3hrly     09 12 15 18 21 00 03 06 09 12 15 18 21 00 03 06 09 12 15 18 21 00
+
+Max/Min                      91          75          86          74          88
+Temp                   89 85 78 76 75 76 76 80 83 84 81 78 76 75 78 81 86 86 81
+Dewpt                  71 72 72 69 69 70 72 73 73 73 72 72 72 71 71 71 70 71 70
+RH                     56 65 82 79 82 82 87 79 72 70 74 82 87 87 79 72 59 61 69
+Wind dir                S  S  S  S  S  S  S  S  S SW SW SW SW SW SW SW SW SW SW
+Wind spd               13 16 14 13 13 13 13 14 18 17 13 10  8  6  8 11 13 13 10
+Wind gust                 26 29 29 29 26 24 25 28 27                21 24 24   
+Clouds                 B2 SC OV OV B2 B2 OV B2 SC FW SC FW FW FW SC SC SC SC SC
+PoP 12hr                     20          20          20          10          20
+QPF 12hr                      0           0           0           0        0.04
+Snow 12hr                 00-00       00-00       00-00                        
+Rain shwrs              S              S  S  S  S                    S  S  S  S
+Tstms                                                                S  S  S  S
+Heat index             95 91                      90                   91 91   
+Max heat               97    96                93    94                95    95
+Heat                    Y  Y                                                   
+
+
+Date          Sat 07/13/24  Sun 07/14/24  Mon 07/15/24  Tue 07/16/24
+EDT 6hrly     02 08 14 20   02 08 14 20   02 08 14 20   02 08 14 20
+UTC 6hrly     06 12 18 00   06 12 18 00   06 12 18 00   06 12 18 00
+
+Min/Max          73    86      71    89      73    91      74    91
+Temp          74 75 82 79   72 76 87 82   74 79 89 82   75 78 88 83
+Dewpt         70 70 70 69   67 67 65 67   66 68 68 70   69 69 68 70
+PWind dir        SW    SW       W    SW      SW    SW      SW    SW
+Wind char        LT    LT      LT    LT      LT    GN      LT    GN
+Avg clouds    B1 B1 B1 SC   FW FW FW FW   FW FW FW SC   SC SC SC SC
+PoP 12hr         60    50      20     5       5    20      20    20
+Rain shwrs     C  L  C  C    S                      S    S     S  S
+Tstms          C  C  C  S    S                      S    S     S  S
+
+$$
+
+FOUS51 KBOX 101405
+PFMBOX
+
+Point Forecast Matrices
+National Weather Service Boston/Norton MA
+1005 AM EDT Wed Jul 10 2024
+
+MAZ015-102000-
+Boston-Suffolk MA
+42.36N  71.04W Elev. 20 ft
+1005 AM EDT Wed Jul 10 2024
+
+Date             Wed 07/10/24            Thu 07/11/24            Fri 07/12/24
+EDT 3hrly     05 08 11 14 17 20 23 02 05 08 11 14 17 20 23 02 05 08 11 14 17 20
+UTC 3hrly     09 12 15 18 21 00 03 06 09 12 15 18 21 00 03 06 09 12 15 18 21 00
+
+Max/Min                      91          75          86          74          88
+Temp                85 89 85 78 76 75 76 76 80 83 84 81 78 76 75 78 81 86 86 81
+Dewpt               73 71 72 72 69 69 70 72 73 73 73 72 72 72 71 71 71 70 71 70
+RH                  67 56 65 82 79 82 82 87 79 72 70 74 82 87 87 79 72 59 61 69
+Wind dir            SW  S  S  S  S  S  S  S  S SW SW SW  S SW SW SW SW SW SW SW
+Wind spd             9 13 16 14 12 12 10 12 13 16 17 13 11  9  9  9 11 13 13 10
+Wind gust                    29 25 24       25 26 29 24             21 24 24   
+Clouds              B1 B2 SC B2 B2 OV OV OV OV B2 B1 B1 SC B1 B1 SC SC SC SC SC
+PoP 12hr                     10          20          20          30          20
+QPF 12hr                   0.01           0           0           0        0.04
+Snow 12hr                 00-00       00-00       00-00                        
+Rain shwrs                                S  S           S  S  S  S  S  S  S  S
+Tstms                                     S  S           S  S  S  S  S  S  S  S
+Heat index          91 95 91                      90                   91 91   
+Max heat               97    96                93    94                95    95
+Heat                 Y  Y  Y                                                   
+
+
+Date          Sat 07/13/24  Sun 07/14/24  Mon 07/15/24  Tue 07/16/24
+EDT 6hrly     02 08 14 20   02 08 14 20   02 08 14 20   02 08 14 20
+UTC 6hrly     06 12 18 00   06 12 18 00   06 12 18 00   06 12 18 00
+
+Min/Max          73    86      71    89      73    91      74    91
+Temp          74 75 82 79   72 76 87 82   74 79 89 82   75 78 88 83
+Dewpt         70 70 70 69   67 67 65 67   66 68 68 70   69 69 68 70
+PWind dir        SW    SW       W    SW      SW    SW      SW    SW
+Wind char        LT    LT      LT    LT      LT    GN      LT    GN
+Avg clouds    B1 B1 B1 SC   FW FW FW FW   FW FW FW SC   SC SC SC SC
+PoP 12hr         60    50      20     5       5    20      20    20
+Rain shwrs     C  L  C  C    S                      S    S     S  S
+Tstms          C  C  C  S    S                      S    S     S  S
+
+$$
+
+FOUS51 KBOX 101106
+PFMBOX
+
+Point Forecast Matrices
+National Weather Service Boston/Norton MA
+706 AM EDT Wed Jul 10 2024
+
+MAZ015-102000-
+Boston-Suffolk MA
+42.36N  71.04W Elev. 20 ft
+706 AM EDT Wed Jul 10 2024
+
+Date             Wed 07/10/24            Thu 07/11/24            Fri 07/12/24
+EDT 3hrly     05 08 11 14 17 20 23 02 05 08 11 14 17 20 23 02 05 08 11 14 17 20
+UTC 3hrly     09 12 15 18 21 00 03 06 09 12 15 18 21 00 03 06 09 12 15 18 21 00
+
+Max/Min                      91          75          86          74          88
+Temp             79 86 89 87 80 76 75 76 76 80 83 84 81 78 76 75 78 81 86 86 81
+Dewpt            72 73 71 71 71 69 69 70 72 73 73 73 72 72 72 71 71 71 70 71 70
+RH               79 65 56 59 74 79 82 82 87 79 72 70 74 82 87 87 79 72 59 61 69
+Wind dir         SW  S SW SW SW  S  S  S  S  S SW SW SW  S SW SW SW SW SW SW SW
+Wind spd          6 10 12 12 13 12 12 10 12 13 16 17 13 11  9  9  9 11 13 13 10
+Wind gust                 24 26 25 24       25 26 29 24             21 24 24   
+Clouds           B2 SC B1 SC B1 B2 OV OV OV OV B2 B1 B1 SC B1 B1 SC SC SC SC SC
+PoP 12hr                     10          20          20          30          20
+QPF 12hr                      0           0           0           0        0.04
+Snow 12hr                 00-00       00-00       00-00                        
+Rain shwrs                                S  S           S  S  S  S  S  S  S  S
+Tstms                                     S  S           S  S  S  S  S  S  S  S
+Heat index          93 96 93                      90                   91 91   
+Max heat               97    96                93    94                95    95
+Heat              Y  Y  Y  Y                                                   
+
+
+Date          Sat 07/13/24  Sun 07/14/24  Mon 07/15/24  Tue 07/16/24
+EDT 6hrly     02 08 14 20   02 08 14 20   02 08 14 20   02 08 14 20
+UTC 6hrly     06 12 18 00   06 12 18 00   06 12 18 00   06 12 18 00
+
+Min/Max          73    86      71    89      73    91      74    91
+Temp          74 75 82 79   72 76 87 82   74 79 89 82   75 78 88 83
+Dewpt         70 70 70 69   67 67 65 67   66 68 68 70   69 69 68 70
+PWind dir        SW    SW       W    SW      SW    SW      SW    SW
+Wind char        LT    LT      LT    LT      LT    GN      LT    GN
+Avg clouds    B1 B1 B1 SC   FW FW FW FW   FW FW FW SC   SC SC SC SC
+PoP 12hr         60    50      20     5       5    20      20    20
+Rain shwrs     C  L  C  C    S                      S    S     S  S
+Tstms          C  C  C  S    S                      S    S     S  S
+
+$$
+

@@ -67,6 +67,19 @@ sky:
     per_ice: 0.0545
     veil_thick: 0.4                 # high cloud with too little ice to weigh in the files still shows as a veil
     veil_m: [1500, 4500, 9000]      # where cloud with no top in the files is drawn (low, middle, high); never quoted as a height
+  under:                            # the cloud beneath the tops the satellite sees (bb/minute/skyunder.py)
+    levels: 35                      # the HRRR's own heights, counted from the ground; the 35th is near 15 km
+    height_every: 5                 # the height of every fifth one is read, the rest follow within 200 m
+    hold_min: 95                    # an hour of the model further than this from the scan is not used
+    cover: 0.5                      # a height is in cloud when the model covers at least this share of the cell
+    gap_m: 600                      # clear air thinner than this between two layers is not drawn as a gap
+    join_m: 900                     # a model layer that ends within this of the satellite's cloud is that cloud
+    see_through: 4                  # optical depth: through thinner cloud the satellite itself would show what is below
+    airport_km: 35                  # how far an airport's ceilometer speaks for the cloud around it
+    sees_m: 3650                    # and how high it sees (12,000 ft)
+    same_m: 1200                    # a model layer this near the measured height is the same layer, and is moved there
+    added_m: 600                    # how deep a measured layer is drawn where the model has none
+    rain_base_m: 1200               # rain with no known underside anywhere near
   deps:                             # the one library the server lacks; checked against its published fingerprint
     h5py: {url: "https://files.pythonhosted.org/packages/bd/98/ef2b6fe2903e377cbe870c3b2800d62552f1e3dbe81ce49e1923c53d1c5c/h5py-3.16.0-cp313-cp313-manylinux_2_28_x86_64.whl",
            sha256: 9300ad32dea9dfc5171f94d5f6948e159ed93e4701280b0f508773b3f582f402}

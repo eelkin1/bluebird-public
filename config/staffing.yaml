@@ -15,6 +15,7 @@ seats:
   red-team:             {model: opus,   effort: medium, stage: before_freeze}
   wildcard:             {model: sonnet, effort: high,   stage: before_freeze}
   standards-editor:     {model: sonnet, effort: medium, stage: before_freeze}
+  briefing-designer:    {model: opus,   effort: medium, stage: before_freeze}   # not in a tier: bb.designer starts it once a full briefing is in the app
   pattern-analyst:      {model: sonnet, effort: high,   stage: after_tenting}
   climatologist:        {model: sonnet, effort: medium, stage: after_tenting}
   aviation-analyst:     {model: sonnet, effort: medium, stage: after_tenting}

@@ -239,6 +239,14 @@ def minimise(raw: object, c: dict, now: datetime) -> tuple[dict | None, str | No
         rec["type"] = "outing"
     if rec["type"] in ("outing", "outdoor_event") and raw.get("what") in c.get("what_words", []):
         rec["what"] = raw["what"]
+    if raw["source"] == "chat" and isinstance(raw.get("want"), dict):
+        about = c["about"]
+        kinds = raw["want"].get("what")
+        kinds = [k for k in (kinds if isinstance(kinds, list) else [kinds]) if isinstance(k, str) and k in about]
+        if kinds:
+            yes = raw["want"].get("prefer") == "yes"
+            rec["want"] = {"what": " or ".join(dict.fromkeys(kinds)), "prefer": "yes" if yes else "no",
+                           "groups": list(dict.fromkeys(g for k in kinds for g in about[k]))}
     if raw["type"] == "flight" and isinstance(raw.get("flight_number"), str):
         m = FLIGHT.match(raw["flight_number"].strip().upper())
         if m:
@@ -319,7 +327,11 @@ def _alike(a: dict, b: dict, c: dict) -> bool:
     if _kind(a) != _kind(b):
         return False
     dt = abs((_parse_utc(a["start"]) - _parse_utc(b["start"])).total_seconds())
-    return dt <= 3600 * float(c["dedupe"]["start_within_h"]) and distance_m(a["place"], b["place"]) <= float(c["dedupe"]["place_within_m"])
+    if dt > 3600 * float(c["dedupe"]["start_within_h"]):
+        return False
+    near = float(c["dedupe"]["place_within_m"])
+    return distance_m(a["place"], b["place"]) <= near or (
+        a["type"] == b["type"] == "trip" and distance_m(a.get("to") or a["place"], b.get("to") or b["place"]) <= near)
 
 
 def _merge(old: dict, new: dict) -> dict:
@@ -328,8 +340,9 @@ def _merge(old: dict, new: dict) -> dict:
     if old.get("was"):
         out["sources"] = sorted(set(old.get("sources") or []) | set(new.get("sources") or [new["source"]]))
         return out
+    goes = old["type"] == "trip" and old.get("to") and not new.get("to")      # named by its destination alone: keep both ends
     for k in ("start", "end", "tz", "place", "name", "lat", "lon", "to"):
-        if k in new and (k not in ("place", "name", "lat", "lon") or new["place"].get("code") or not old["place"].get("code")):
+        if k in new and not (goes and k in ("tz", "place", "name", "lat", "lon")) and (k not in ("place", "name", "lat", "lon") or new["place"].get("code") or not old["place"].get("code")):
             out[k] = new[k]
     for k in ("flight_number", "what"):
         if new.get(k):
@@ -679,11 +692,15 @@ def chat_propose(prop: object, run_id: str, now: datetime, root: Path | None = N
     if act == "remove":
         diff = f"Remove: {describe(old, tz)}"
     elif act == "change":
+        if old.get("want") and "want" not in raw:
+            rec["want"] = old["want"]
         diff = f"Change: {describe(old, tz)}\nbecomes: {describe(rec, tz)}"
     else:
         diff = f"Add: {describe(rec, tz)}"
     if rec is not None and rec["type"] in config.load("whereabouts").get("trip_types", []):
         diff += f"\nWhile it lasts, Bluebird treats you as being in {rec['place']['name']}."
+    if rec is not None and rec.get("want"):
+        diff += f"\nYou {'hope for' if rec['want']['prefer'] == 'yes' else 'want no'} {rec['want']['what']}, so Bluebird leads with that."
     for r in remember:
         diff += f"\nRemember: \"{r['words']}\" means {r['place']['name']}."
     pending = {"run_id": run_id, "action": act, "id": old["id"] if old else None, "plan": rec,
@@ -779,7 +796,7 @@ def chat_apply(run_id: str, now: datetime, root: Path | None = None, c: dict | N
                 fh.write(json.dumps(dict(r, learned_utc=_utc(now), run_id=run_id), sort_keys=True) + "\n")
         written.append(c["aliases_file"])
     f.unlink()
-    return {"ok": True, "id": p["id"], "status": p["status"], "paths": written}
+    return {"ok": True, "id": p["id"], "status": p["status"], "change_id": f"p-{run_id}", "paths": written}
 
 
 
@@ -963,6 +980,31 @@ def retime(run_id: str, pid: str, start: str, end: str, now: datetime, root: Pat
     with (root / c["registry_file"]).open("a") as fh:
         fh.write(json.dumps(p, sort_keys=True) + "\n")
     return {"id": pid, "status": "active", "words": f"Changed: {describe(p, c['cards']['display_tz'])}."}
+
+
+def undo(run_id: str, change_id: str, now: datetime, root: Path | None = None, c: dict | None = None) -> dict:
+    """Take back what `chat apply` did in run RUN (change id `p-RUN`): the plan goes back to what it was, and one that was
+    added comes off. Taking it back twice changes nothing. -> {id, words, already}. ValueError says what's wrong."""
+    c = c or cfg()
+    root = root or config.ROOT
+    of, path = change_id[2:], root / c["registry_file"]
+    lines = [x for x in map(json.loads, filter(str.strip, path.read_text().splitlines())) if isinstance(x, dict)] if path.exists() else []
+    made = next((i for i, x in enumerate(lines) if x.get("run_id") == of), None)
+    if made is None:
+        raise ValueError("that plan change isn't there any more")
+    pid = lines[made]["id"]
+    if any(x["id"] == pid and x.get("undid") == change_id for x in lines):
+        return {"id": pid, "already": True, "words": "Already undone."}
+    was = max((x for x in lines if x["id"] == pid and x is not lines[made] and str(x.get("updated_utc", "")) <= str(lines[made].get("updated_utc", ""))), key=lambda x: str(x.get("updated_utc", "")), default=None)
+    p = dict(was) if was else dict(read_registry(root, c)[pid], status="removed")
+    p.update(updated_utc=_utc(now), run_id=run_id, undid=change_id)
+    if p["status"] == "active":
+        start = _parse_utc(p["start"])
+        p["horizon"], p["next_check"] = horizon(start, now, c), next_check(start, p["tz"], now, c)
+    with path.open("a") as fh:
+        fh.write(json.dumps(p, sort_keys=True) + "\n")
+    what = describe(p, c["cards"]["display_tz"])
+    return {"id": pid, "already": False, "words": f"Undone. Back to: {what}." if was else f"Undone. {what} is off your plans."}
 
 
 def staged_change(change_id: str, root: Path | None = None, c: dict | None = None) -> dict | None:

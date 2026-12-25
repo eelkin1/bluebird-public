@@ -9,6 +9,7 @@ ecmwf:
   max_back_h: 36
   native: [[3, 144], [6, 360]]
   params: {precip_total: [tp], gust_max: [10fg, 10fg3]}   # the gust field is 10fg3 from 93 to 144 h
+  om_old_gust_h: [93, 144]
   least: 25
 geps:
   url: "https://nomads.ncep.noaa.gov/pub/data/nccf/com/naefs/prod/cmce.{ymd}/{hh}/pgrb2ap5/cmc_{mem}.t{hh}z.pgrb2a.0p50.f{f3}"

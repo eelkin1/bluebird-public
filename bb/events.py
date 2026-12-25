@@ -84,10 +84,33 @@ def classify(ev: dict, cfg: dict | None = None) -> str:
     raise EventError(f"{ev['id']}: {var} {stat} {op} is not a generic baseline event yet")
 
 
+def stops(place: dict) -> list[dict]:
+    return [w for w in place.get("waypoints") or [] if w.get("lat") is not None and w.get("lon") is not None]
+
+
+def route_point(place: dict) -> dict | None:
+    """{lat, lon, name} the route is counted at: the settled stop, else the middle one."""
+    ws = stops(place)
+    if place.get("lat") is not None and place.get("lon") is not None:
+        near = [w for w in ws if abs(w["lat"] - place["lat"]) < 1e-6 and abs(w["lon"] - place["lon"]) < 1e-6]
+        return {"lat": float(place["lat"]), "lon": float(place["lon"]), "name": (near[0] if near else place).get("name")}
+    return dict(ws[len(ws) // 2]) if ws else None
+
+
+def counted_at(ev: dict) -> str | None:
+    """The stop a route's number is for, by name; None for an event that isn't a route."""
+    pl = ev.get("place") or {}
+    got = route_point(pl) if pl.get("kind") == "route" else None
+    return (got or {}).get("name")
+
+
 def point(ev: dict) -> tuple[float, float, str]:
     pl = ev["place"]
     if pl["kind"] == "route":
-        raise EventError(f"{ev['id']}: route places are not in the generic baseline yet")
+        got = route_point(pl)                 # a drive is counted at its likeliest stop (bb/route.py settles which)
+        if got is None:
+            raise EventError(f"{ev['id']}: the route names no stop with a position")
+        return got["lat"], got["lon"], pl["name"]
     if pl.get("lat") is not None and pl.get("lon") is not None:
         return float(pl["lat"]), float(pl["lon"]), pl["name"]
     st = (pl.get("station") or "").upper()
@@ -149,7 +172,7 @@ def from_ens(raw: dict, cfg: dict | None = None) -> list[MemberPath]:
     cfg = cfg or _cfg()
     src, step = raw["source"], float(raw["native_step_h"])
     out = []
-    for mem, series in raw.get("inst", {}).items():
+    for mem, series in (raw.get("inst") or {m: {} for k in ("period_min_end", "period_max_end") for m in raw.get(k) or {}}).items():
         vals = {_t(k): float(v) for k, v in series.items()}
         if raw.get("init_utc"):
             init = _t(raw["init_utc"])

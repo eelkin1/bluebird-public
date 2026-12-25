@@ -34,6 +34,7 @@ def stage(monkeypatch):
     # Chief's path; the editor's own tests (bottom of the file) switch it back on. (.claude is a
     # symlink to the repo's folder in the stage, so the agent file itself is never touched.)
     monkeypatch.setattr(desknext, "editor_staffed", lambda st: None)
+    monkeypatch.setattr(desknext, "design_row", lambda st: None)           # the designed page has its own tests: test_design_run.py
     return root
 
 
@@ -96,15 +97,17 @@ def test_agent_ids_are_recorded(stage):
     assert desknext.load(CASE, RUN)["agents"] == {"local-analyst": "a1", "ensemble-analyst": "a2"}
 
 
-def test_pull_error_fails_with_a_code_worded_push_then_finishes(stage):
+def test_a_failed_pull_is_tried_again_then_the_team_meets_without_it(stage):
     nxt()
-    (stage / "out" / f"pull-{RUN}.log").write_text("bb pull --full: every ensemble failed\n")
+    log = stage / "out" / f"pull-{RUN}.log"
+    log.write_text("bb pull --full: every ensemble failed\n")
     ins = nxt()
-    assert ins["do"] == "push" and "the model data didn't come in" in ins["message"]
-    assert ins["message"].startswith("<routine_summary>")
-    fin = nxt(pushed="sent")
-    assert fin["do"] == "done" and "failed" in fin["closing"] and "push: failure sent" in fin["closing"]
-    assert not bbcase.holds_lock(CASE, RUN)
+    assert ins["do"] == "run_background" and "bb pull --full" in ins["command"]
+    log.write_text("bb pull --full: every ensemble failed\n")
+    ins = nxt()
+    assert ins["do"] == "spawn" and ins["round"] == "r1" and ins["seats"]
+    st = desknext.load(CASE, RUN)
+    assert st["status"] == "ok" and st["words_only"] and any("models" in g for g in st["gaps"])
 
 
 def test_locked_case_stops_quietly(stage):
@@ -115,10 +118,16 @@ def test_locked_case_stops_quietly(stage):
     assert not list((stage / "alerts").glob("*.json")) if (stage / "alerts").is_dir() else True
 
 
-def test_preflight_stop_goes_to_failure_push(stage):
+def test_an_unreadable_case_state_is_written_over(stage):
     (stage / "cases" / CASE / "phase.json").write_text("{")
+    assert nxt()["do"] == "run_background"
+    assert bbcase.read_phase(CASE)["phase"] == "baseline" and desknext.load(CASE, RUN)["carried"]
+
+
+def test_a_question_nobody_can_read_still_tells_him(stage):
+    (stage / "cases" / CASE / "question.json").write_text("{")
     ins = nxt()
-    assert ins["do"] == "push" and "a check before the team met" in ins["message"]
+    assert ins["do"] == "push" and "ask Bluebird your last question again" in ins["message"]
 
 
 def test_no_number_is_words_only_not_failure(stage):
@@ -265,16 +274,29 @@ def test_redraft_after_review(stage):
     assert nxt()["do"] == "write_cards"
 
 
-def test_three_lint_failures_fail_cleanly(stage):
+def test_after_three_tries_the_bad_sentence_goes_and_the_briefing_stays(stage):
     draft = _to_write(stage)
-    draft.write_text("31 percent.\n")
+    text = good(draft).replace("The team reads it in plain words.", "Clouds arrive early and stop the cooling. It was 31 percent.", 1)
+    draft.write_text(text)
     assert nxt()["do"] == "fix"
     assert nxt()["do"] == "fix"
-    ins = nxt()
-    assert ins["do"] == "push" and "The forecasters didn't finish. Models only: Raleigh-Durham" in ins["message"]
+    assert nxt()["do"] == "review"
+    md = (draft.parent / "briefing.md").read_text()
+    assert "Clouds arrive early" in md and "31 percent" not in md and "%" in md
+    nxt()
+    assert "didn't finish" not in nxt(cards="written")["message"]
 
 
-def test_card_write_failure_fails_with_push(stage):
+def test_an_empty_draft_is_written_by_code(stage):
+    draft = _to_write(stage)
+    draft.unlink()
+    nxt(), nxt(), nxt()
+    md = (draft.parent / "briefing.md").read_text()
+    assert "What each forecaster concluded" in md and "%" in md
+
+
+def test_a_card_the_app_refuses_still_leaves_the_answer_in_the_push(stage):
+    from bb import sweep
     draft = _to_write(stage)
     draft.write_text(good(draft))
     nxt()
@@ -282,9 +304,12 @@ def test_card_write_failure_fails_with_push(stage):
     ins = nxt(cards="failed")
     assert ins["do"] == "write_cards" and "--only briefings" in ins["say"]       # once more, its own card alone
     ins = nxt(cards="failed")
-    assert ins["do"] == "push" and "The forecasters didn't finish. Models only: Raleigh-Durham" in ins["message"]
+    assert ins["do"] == "push" and "Raleigh-Durham" in ins["message"] and "didn't finish" not in ins["message"]
     fin = nxt(pushed="sent")
-    assert "card: failed" in fin["closing"] and "push: failure sent" in fin["closing"]
+    assert "card: failed" in fin["closing"] and "push: sent" in fin["closing"]
+    at = desknext.datetime(2026, 12, 9, 18, tzinfo=desknext.timezone.utc)             # the hourly run puts it on screen
+    assert [c["card_id"] for c in sweep.unsent_briefings(at, stage)] == [f"briefings/{CASE}/latest"]
+    assert sweep.unsent_briefings(at + timedelta(hours=9), stage) == []
 
 
 def test_jargon_is_a_review_warning_not_a_refusal(stage):
@@ -506,3 +531,16 @@ def test_every_step_and_call_has_a_wall_clock_time(stage):
     assert labels[0] == "call at start" and "call at pull" in labels
     assert all(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", t[1]) for t in st["timing"])
     assert {ln.split(":")[0] for ln in st["log"]} <= set(labels)        # every logged step is timed
+
+
+def test_a_stopped_run_never_tells_him_the_briefing_failed(tmp_path, monkeypatch):
+    """"""
+    monkeypatch.setattr(desknext.config, "ROOT", tmp_path)
+    (tmp_path / "cases" / "c-1").mkdir(parents=True)
+    (tmp_path / "cases" / "c-1" / "question.json").write_text('{"events": [{"id": "E1"}]}')
+    st = {"case": "c-1", "status": "failed", "reason": "preflight", "notes": ["x"], "partial": False, "card": "none",
+          "push": "none", "records": "pushed"}
+    first = desknext.closing(st).splitlines()[0]
+    assert first == "Bluebird is still on your briefing: the hourly run finishes it or answers from the models."
+    (tmp_path / "cases" / "c-1" / "phase.json").write_text('{"phase": "published"}')
+    assert desknext.closing(st).splitlines()[0] == "Your briefing is in the app."

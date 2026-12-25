@@ -54,6 +54,8 @@ who:
   kalshi: {name: Boston betting market, group: model}
   blend: {name: National Blend, group: official}
   nws: {name: Weather Service, group: official}
+  town_wind: {name: Bluebird's town wind chance, group: code}
+  airports_wind: {name: Nearby airports' wind, group: code}
   wpc: {name: National snow and rain odds, group: official}
 same_as:                                    # other files' names for the same issuer
   weather service: nws

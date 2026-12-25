@@ -5,10 +5,11 @@ const SEASON_WORD = { DJF: "winter", MAM: "spring", JJA: "summer", SON: "autumn"
 function seasonNow(tz) { const m = +ymdIn(tz).slice(5, 7); return ["DJF", "DJF", "MAM", "MAM", "MAM", "JJA", "JJA", "JJA", "SON", "SON", "SON", "DJF"][m - 1]; }
 const fmtSkill = (v) => (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(2);
 
-const SC_PAGES = { questions: "Your questions", calls: "Final calls", timing: "Timing", warnings: "Warnings", models: "Which model to trust", team: "The team",
+const SC_PAGES = { questions: "Your questions", rivals: "Against humans and computers", calls: "Final calls", timing: "Timing", storms: "Storm tracks", warnings: "Warnings", models: "Which model to trust", team: "The team", forecasters: "What each forecaster said",
   misses: "What it got wrong", kville: "K-ville nights", how: "How this is scored" };
-const TILE_PAGE = { questions: "questions", days: "models", words: "timing", watch: "warnings" };
+const TILE_PAGE = { questions: "questions", days: "rivals", words: "timing", watch: "warnings" };
 const scCard = () => payload("scorecard/proof/latest");
+const scLook = () => payload("scorecard/lookback/latest");
 const scSummary = () => obj(scCard().summary);
 const scJudgment = (id) => arr(scSummary().judgments).find((j) => j && j.id === id) || null;
 const scFold = (title, note, ...body) => h("details.card.fold.sc-fold", h("summary", h("span", title, note ? h("span.small", note) : null), icon("chevron", 16)), h("div.fold-body", ...body));
@@ -34,13 +35,13 @@ function scRows() {
   const js = arr(scSummary().judgments).filter((j) => j && SC_PAGES[j.id]);
   if (js.length) return js;
   const said = new Map(arr(scCard().tiles).filter((t) => t && TILE_PAGE[t.id]).map((t) => [TILE_PAGE[t.id], str(t.line)]));
-  return [["questions", str(payload("scorecard/cases/latest").line)], ["timing", ""], ["warnings", ""], ["models", "How each one has done"], ["team", str(payload("scorecard/records/latest").lead) || "What each one has done"]]
+  return [["questions", str(payload("scorecard/cases/latest").line)], ["rivals", ""], ["timing", ""], ["warnings", ""], ["models", "How each one has done"], ["team", str(payload("scorecard/records/latest").lead) || "What each one has done"]]
     .map(([id, line]) => ({ id, label: SC_PAGES[id], verdict: said.get(id) || line, tone: "none" })).filter((r) => r.verdict);
 }
 function scMore() {
   const n = isNum(scCard().miss_count) ? scCard().miss_count : arr(scCard().misses).length;
   const link = (id, note) => h("a.sc-more", { href: "#scorecard-" + id, "data-more": id }, h("span", SC_PAGES[id]), note ? h("span.small", note) : null, icon("chevron", 16));
-  return [link("misses", n ? String(n) : "None yet"), arr(payload("kville/track/record").lines).length || obj(payload("scorecard/kville/reliability").backtest).nights ? link("kville") : null, link("how")];
+  return [arr(scLook().events).length ? link("forecasters", scLook().events.length + " checked") : null, link("misses", n ? String(n) : "None yet"), arr(payload("kville/track/record").lines).length || obj(payload("scorecard/kville/reliability").backtest).nights ? link("kville") : null, link("how")];
 }
 
 VIEWS.scorecard = () => {
@@ -58,11 +59,68 @@ VIEWS.score = (id) => {
   const page = SC_PAGES[id] ? id : "how", j = scJudgment(page), root = h("div.scorecard.sc-page", { "data-page": page });
   root.append(h("a.back", { href: "#scorecard" }, icon("back", 18), "Scorecard"), h("h1.title-xl", SC_PAGES[page]));
   if (j) root.append(h("div.sc-top", h("div", h("p.sc-head.serif", str(j.verdict)), str(j.evidence) ? h("p.sc-sub", str(j.evidence)) : null), str(j.num) ? h("span.sc-num", h("b", str(j.num)), h("span", str(j.unit))) : null));
-  root.append(h("div.sc-body", ...({ questions: questionsPart, calls: callsPart, timing: () => wordsPart(obj(scCard().words)), warnings: () => watchPart(obj(scCard().watch)), models: modelsPart, team: teamPart,
+  root.append(h("div.sc-body", ...({ questions: questionsPart, rivals: rivalsPart, calls: callsPart, timing: () => wordsPart(obj(scCard().words)), storms: stormsPart, warnings: () => watchPart(obj(scCard().watch)), models: modelsPart, team: teamPart, forecasters: forecastersPart,
     misses: missPart, kville: () => [kvilleReplay() || quiet("No nights to show yet.", "owl")], how: howPart }[page]()).flat().filter(Boolean)));
   setTimeout(focusAsked, 0);
   return root;
 };
+
+/** How good each model is with storms (bb.stormgrade): tracks, then snow in front of and behind the storm. Past storms and live ones in one count. */
+function stormModels(m) {
+  const t = obj(obj(m.tracks)[m.judge_day]), root = [], mi = (km) => Math.round(km / 1.609344 / 5) * 5; if (!t.km || typeof lsRow !== "function") return root;
+  const bar = (k, name, w, v) => h("div.sm-bar." + k, h("div", name), h("span", h("i", { style: `width:${Math.max(1, Math.min(100, w))}%` })), h("b", v)), most = Math.max(t.km.ecmwf, t.km.gfs), sn = obj(m.snow), live = obj(m.live), ca = obj(m.canadian);
+  const off = (v) => (v > 10 ? v + "% too much" : v < -10 ? -v + "% too little" : "about right"), days = Object.keys(obj(m.tracks)), hab = obj(m.habits);
+  root.push(sect(1, "Which model to trust on tracks"), h("div.card", bar("eu", "European", 100 * t.km.ecmwf / most, mi(t.km.ecmwf) + " mi"), bar("us", "American", 100 * t.km.gfs / most, mi(t.km.gfs) + " mi"),
+    h("p.small", `How far off each had the storm's center, ${m.judge_day} days ahead, on average over ${t.storms} storms. ${t.closer ? "The " + (t.closer === "ecmwf" ? "European" : "American") + " was closer on " + (t.closer === "ecmwf" ? t.won : 100 - t.won) + "% of them." : "Too close to call."} ${ca.storms ? "The Canadian has " + ca.storms + (ca.storms === 1 ? " storm" : " storms") + " so far and gets a grade at " + ca.needs + "." : "The Canadian has no free past record, so its grade starts with this winter's storms."}`)));
+  if (sn.storms) root.push(sect(2, "Snow: does the American overdo it?"), h("div.card", h("p", h("strong", obj(m.claim).gfs_claim === "holds" ? "Yes, most of all behind the storm." : /overdoes/.test(str(obj(m.claim).gfs_claim)) ? "Yes, on both sides of the storm." : "Not clearly.")),
+    lsRows(lsRow("Behind the storm, American", off(sn.gfs.back)), lsRow("Ahead of it, American", off(sn.gfs.front)), lsRow("Behind the storm, European", off(sn.ecmwf.back)), lsRow("Ahead of it, European", off(sn.ecmwf.front))),
+    h("p.small", `Against measured snow around ${sn.storms} snowstorms, one to three days ahead. ${obj(m.claim).gfs_claim === "holds" ? "" : "The American's extra looks larger behind the storm, but not by enough to rule out luck. "}Snow is drawn at ten inches to one of water, as most snow maps do.`)));
+  root.push(scFold("Every day ahead, and their habits", null, lsRows(...days.map((n) => { const d = m.tracks[n]; return lsRow(n === "1" ? "One day ahead" : n + " days ahead", `${mi(d.km.ecmwf)} and ${mi(d.km.gfs)} mi`, `European and American, ${d.storms} storms${d.closer ? "" : ". Too close to call"}`); })),
+    obj(hab.gfs).right ? h("p", `The American puts storms about ${mi(Math.abs(hab.gfs.right))} miles too far ${hab.gfs.right < 0 ? "left" : "right"} of their real track${hab.gfs.right < 0 ? ", which on the East Coast usually means too far inland" : ""}.`) : null, obj(hab.ecmwf).ahead ? h("p", `The European runs storms about ${mi(Math.abs(hab.ecmwf.ahead))} miles too ${hab.ecmwf.ahead < 0 ? "slow" : "fast"}.`) : null,
+    h("p.small", `Storms over the eastern half of the country, October to mid-April, since fall 2024. ${live.storms ? live.storms + (live.storms === 1 ? " of them was" : " of them were") + " graded live, since Christmas Eve 2026." : "New storms join as they pass."} The real track is the midpoint of the American and European analyses.`)));
+  const cs = arr(m.calls).filter((c) => arr(c.kinds).length), said = arr(m.said);
+  root.push(scFold("The forecasters' calls on the models", null, ...(cs.length ? cs.map((c) => h("div", h("h3.title-s", str(c.name)), lsRows(...c.kinds.map((k) => lsRow(str(k.label), k.right + " of " + k.of, `Always giving the usual answer: ${k.code} of ${k.of}` + (k.verdict ? ". " + cap(k.verdict) + " than that" : "")))))) : [h("p", "For each storm they say which model will come closest, which way the forecast will move next, and, if snow is likely, whether the American model has too much behind the storm. The first are checked once their storm has passed.")]),
+    ...said.map((x) => h("div.sc-call", h("span", h("strong", `${x.label}: ${x.said}`), h("div.small", `${x.name}, ${x.day}. It was: ${x.happened}`)), h("span.tag.tone-" + (x.right ? "green" : "red"), x.right ? "Right" : "Wrong")))));
+  return root;
+}
+
+/** Which way each storm went, and who called it (bb.stormscore): the count for the model runs and each forecaster, then every storm. */
+function stormsPart() {
+  const s = obj(scCard().storms), code = obj(s.code), rows = arr(s.rows), wait = arr(s.waiting), root = stormModels(obj(s.models)), from = root.length ? 2 + (obj(obj(s.models).snow).storms ? 1 : 0) : 1;
+  const line = (name, r, note) => h("div.between", h("span", name, note ? h("div.small", note) : null), h("strong", r.of ? r.right + " of " + r.of : "None yet"));
+  if (code.of) root.push(h("div.card.sc-list.sc-asked", line("Model runs", code, "Their own odds expected about " + code.expected), ...arr(s.team).map((t) => line(str(t.name), t, str(obj(t.beside).verdict)))),
+    h("p.small", "How often each picked the way the storm really went. A blind pick would get about " + code.blind + "." + (obj(s.inside).of ? " Rain and wind fell inside the range given " + s.inside.in + " of " + s.inside.of + " times." : "")));
+  const calls = (list) => list.map((c) => h("div.sc-call", h("span", h("strong", str(c.who)), h("div.small", str(c.said))), c.right == null ? null : h("span.tag.tone-" + (c.right ? "green" : "red"), c.right ? "Right" : "Wrong")));
+  if (wait.length) root.push(sect(from, "Still to come"), ...wait.map((w) => h("div.card.sc-storm", h("strong", str(w.day)), h("div.small", str(w.place) + (w.over ? ". It has passed and is being checked." : w.early ? ". Too early for picks." : ". What each expects now:")), ...calls(arr(w.calls)))));
+  if (rows.length) root.push(sect(from + (wait.length ? 1 : 0), "Checked"), ...rows.map((r) => h("div.card.sc-storm", h("strong", str(r.day)), h("div.small", str(r.place) + (r.ahead ? ", forecast " + r.ahead : "")), r.went ? h("p", "It went: " + str(r.went) + ".") : null,
+    ...calls(arr(r.calls)), str(r.measured) ? h("p.small", str(r.measured) + (str(r.inside) ? ", " + r.inside : "") + ".") : null, str(r.why) ? h("p.small", "Not counted. " + r.why) : null)));
+  if (!rows.length && !wait.length && !root.length) root.push(quiet("No storm has been checked yet.", "owl"));
+  if (str(s.how)) root.push(scFold("How storms are checked", null, h("p", str(s.how))));
+  root.push(scToLook());
+  return root;
+}
+
+/** Links to other Scorecard pages, as the first screen has them. */
+const scAlso = (...rows) => h("div.card.sc-mores", ...rows.map(([id, name, note]) => h("a.sc-more", { href: "#scorecard-" + id, "data-more": id }, h("span", name, note ? h("div.small", note) : null), icon("chevron", 16))));
+
+function forecastersPart() {
+  const c = scLook(), events = arr(c.events), ideas = arr(c.ideas), root = [];
+  if (!events.length) return [quiet("No event has been checked yet.", "owl")];
+  const table = (q) => h("div.lk-q", h("div.lk-ask", h("strong", str(q.ask)), h("span.small", q.happened ? "It happened" : "It didn't happen")),
+    h("table.lk", h("thead", h("tr", h("th", { scope: "col" }, "Said on"), ...arr(q.days).map((d) => h("th", { scope: "col" }, str(d.day), h("span", str(d.date).split(" ")[0]))))),
+      h("tbody", ...arr(q.rows).map((r, i, all) => h("tr" + (!r.forecaster && (!i || all[i - 1].forecaster) ? ".first" : ""), { "data-who": str(r.who) }, h("th", { scope: "row" }, str(r.name)), ...arr(r.pct).map((p) => (isNum(p) ? h("td", p + "%") : h("td.none", { "aria-label": "no number" }, "–"))))))));
+  root.push(h("p", str(c.line) + " " + str(c.caution)), scList(...events.map((e) => h("details.sc-q", { "data-event": str(e.id) }, h("summary", h("div", h("div.q", str(e.title)), h("div.small", str(e.when) + ". " + str(e.result))), icon("chevron", 16)),
+    h("div.sc-facts", str(e.why) ? h("p", str(e.why)) : null, ...arr(e.questions).map(table), h("p.small", "The last number each gave that day. A dash means none."),
+      ...(arr(e.said).length ? [h("h3.title-s", "What each got right and wrong"), ...e.said.map((x) => h("div.lk-why", h("strong", str(x.name)), h("p", str(x.line))))] : []))))));
+  const idea = (x) => h("div.lk-idea", { "data-idea": str(x.id) }, h("p", str(x.idea)), h("div.small", str(x.name) + (str(x.made) ? ", " + str(x.made) : "") + ". ", h("strong", str(x.status) + "."), str(x.first) ? " " + str(x.first) : "")),
+    tried = ideas.filter((x) => x.tests || str(x.first)), fresh = ideas.filter((x) => !tried.includes(x));
+  if (ideas.length) root.push(sect(2, "Their theories"), h("p", "Patterns the forecasters think they see in the models. Each one is checked against later weather. The event it came from doesn't count as a test."),
+    tried.length ? scList(...tried.map(idea)) : null, fresh.length ? scFold("Waiting for weather that can test them", String(fresh.length), scList(...fresh.map(idea))) : null);
+  root.push(sect(3, "More on the forecasters"), scAlso(["storms", "Storm calls and model grades", "Which way each storm went, who called it, and which model to trust"], ["team", "The team", "What each one does, and how close to a score"]));
+  if (str(c.how)) root.push(scFold("How this works", null, h("p", str(c.how))));
+  return root.filter(Boolean);
+}
+const scToLook = () => (arr(scLook().events).length ? scAlso(["forecasters", SC_PAGES.forecasters, "Event by event, what happened and why"]) : null);
 
 /** What it got wrong, newest first: what was said, what happened, and how the official forecast did when one was saved. */
 function missPart() {
@@ -74,10 +132,10 @@ function missPart() {
 }
 
 /** One scored event as a line: the question, which part of it, `said` (what was said and what happened) and a mark. A tap opens
- * everyone's numbers for it. A morning briefing asks the same thing every day, so its line is the event itself. */
+ * everyone's numbers for it. A morning briefing asks the same thing every day, so its line is the event itself; so is the line of a question only partly over. */
 function scoredRow(c, all, said, tone, word) {
-  const part = plainPlaces(c.wording).split(/: | \((?:the Standing|midnight|7 pm|8 am)/)[0].replace(/\.$/, ""), own = c.auto && part;
-  return h("details.sc-q", { "data-case": c.case }, h("summary", h("div", h("div.q", own ? part : cap(str(c.question))), !own && part && all.some((x) => x !== c && x.case === c.case) ? h("div.sc-part", part) : null, h("div.small", said)),
+  const part = plainPlaces(c.wording).split(/: | \((?:the Standing|midnight|7 pm|8 am)/)[0].replace(/\.$/, ""), own = (c.auto || arr(c.still_open).length) && part;
+  return h("details.sc-q", { "data-case": c.case }, h("summary", h("div", h("div.q", own ? part : cap(str(c.question))), !own && part && all.some((x) => x !== c && x.case === c.case) ? h("div.sc-part", part) : own && !c.auto ? h("div.sc-part", "Part of “" + cap(str(c.question)) + "”") : null, h("div.small", said)),
     h("span.tag.tone-" + (tone === "none" ? "blue" : tone), word), icon("chevron", 16)), caseScoreCard(c));
 }
 /** Every question: what was said, what happened, right or wrong. */
@@ -103,8 +161,8 @@ function questionsPart() {
 /** The final number on each scored event beside the computers' starting number, and how the Chief's calls add up. */
 function callsPart() {
   const j = obj(scJudgment("calls")), rows = arr(payload("scorecard/cases/latest").cases).filter((c) => c && str(c.verdict)), root = [];
-  if (isNum(j.closer)) root.push(h("div.card.sc-tally", scPicture(j), h("div.sc-key", ...[["green", "Closer", j.closer], ["none", "The same", j.same], ["red", "Further off", j.further]].map(([t, w, n]) => h("span", h("i.sc-dot." + t, { "aria-hidden": "true" }), w + " ", h("b", String(n)))))));
-  const word = (v) => (/^closer/.test(v) ? ["green", "Closer"] : /^further/.test(v) ? ["red", "Further off"] : ["none", "The same"]);
+  if (isNum(j.closer)) root.push(h("div.card.sc-tally", scPicture(j), h("div.sc-key", ...[["green", "Closer", j.closer], ["none", "About the same", j.same], ["red", "Further off", j.further]].map(([t, w, n]) => h("span", h("i.sc-dot." + t, { "aria-hidden": "true" }), w + " ", h("b", String(n)))))));
+  const word = (v) => (/^closer/.test(v) ? ["green", "Closer"] : /^further/.test(v) ? ["red", "Further off"] : ["none", "About the same"]);
   root.push(rows.length ? scList(...rows.map((c) => scoredRow(c, rows, "Bluebird " + c.team_pct + "%, computers " + c.baseline_pct + "%. " + outcomeWord(c) + ".", ...word(c.verdict)))) : quiet("No final call has been scored yet.", "owl"));
   const roles = arr(payload("scorecard/records/latest").roles), chief = roles.find((r) => r.id === "chief"), arguing = roles.find((r) => r.id === "arguing");
   if (chief) root.push(scFold("Every forecast, updates included", null, ...arr(chief.lines).map((l) => h("p", str(l)))));
@@ -112,31 +170,59 @@ function callsPart() {
   return root;
 }
 
-/** Every model, closest first, for one place and season; a tap opens its highs, lows and lean. Then this winter's live scores. */
+/** Chips that change what a page shows; the choice lasts while the app is open. */
+function scChips(label, key, attr, rows, on) {
+  return h("div.chips.sc-seasons", { role: "group", "aria-label": label }, ...rows.map((r) => h("button.chip", { type: "button", ["data-" + attr]: r.id, "aria-pressed": String(r.id === on), onclick: () => { state[key] = r.id; render(false); } }, str(r.name))));
+}
+/** One forecaster or model on a list: its name, how far off it was, a bar; a tap opens the rest. `share` is its miss beside the worst one's. */
+function scOffRow(r, i, share, note, best, ...facts) {
+  return h("details.sc-q.sc-model", { "data-model": r.id }, h("summary", h("div", h("div.between", h("span.q", (isNum(i) ? i + 1 + ". " : "") + str(r.name)), h("span.sc-off", str(r.off))),
+    h("span.bar-track", h("span.bar-fill" + (best ? ".best" : ""), { style: { width: 100 * share + "%" } })), note ? h("div.small", note) : null), icon("chevron", 16)),
+    h("div.sc-facts", ...facts.filter(Boolean).map((f) => (Array.isArray(f) ? h("div.between", h("span", f[0]), h("strong", f[1])) : h("p", f)))));
+}
+
+const rowNote = (r) => [isNum(r.rain_pct) ? "Rain or no rain: right " + r.rain_pct + "%" : "", str(r.since) ? cap(str(r.since)) : ""].filter(Boolean).join(" · ");
 function modelsPart() {
-  const m = obj(scSummary().models), tz = model.where().tz, root = [];
-  const place = obj(m.cells)[state.scPlace] ? state.scPlace : m.place, season = obj(obj(m.cells)[place])[state.scSeason] ? state.scSeason : str(m.season) || seasonNow(tz), x = obj(obj(obj(m.cells)[place])[season]);
-  const chips = (label, key, rows, on) => h("div.chips.sc-seasons", { role: "group", "aria-label": label }, ...rows.map((r) => h("button.chip", { type: "button", ["data-" + key]: r.id, "aria-pressed": String(r.id === on), onclick: () => { state[key === "place" ? "scPlace" : "scSeason"] = r.id; render(false); } }, r.name)));
+  const m = obj(scSummary().models), cells = obj(m.cells), root = [];
+  const span = cells[state.scSpan] ? state.scSpan : obj(cells.mine).every ? "mine" : "all", place = arr(m.places).some((p) => p.id === state.scPlace) ? state.scPlace : "every", x = obj(obj(cells[span])[place]);
+  if (arr(m.spans).length) root.push(h("div.sc-pick", scChips("Which days", "scSpan", "span", arr(m.spans), span), scChips("Place", "scPlace", "place", arr(m.places), place)));
   if (arr(x.models).length) {
-    const top = Math.max(...x.models.map((r) => r.off_f));
-    root.push(h("div.sc-pick", chips("Place", "place", arr(m.places), place), chips("Season", "season", arr(m.seasons), season)), h("p.sc-lead.serif", str(x.line)),
-      scList(...x.models.map((r, i) => h("details.sc-q.sc-model", { "data-model": r.id }, h("summary", h("div", h("div.between", h("span.q", (i + 1) + ". " + str(r.name)), h("span.sc-off", str(r.off))), h("span.bar-track", h("span.bar-fill" + (i ? "" : ".best"), { style: { width: 100 * r.off_f / top + "%" } }))), icon("chevron", 16)),
-        h("div.sc-facts", h("div.between", h("span", "Highs, typical miss"), h("strong", str(r.highs))), h("div.between", h("span", "Lows, typical miss"), h("strong", str(r.lows))), h("p", str(r.lean)), h("p.small", str(r.near)))))),
-      h("p", str(x.best)), h("p.small.sc-note", str(m.caution)));
-  } else root.push(quiet("The models' record isn't here yet.", "owl"));
-  const days = arr(scCard().tiles).find((t) => t && t.id === "days"), word = SEASON_WORD[season], live = arr(scCard().seasons).filter((s) => s && s.board && (!word || str(s.label).toLowerCase().startsWith(word)));
-  for (const s of live) root.push(scFold(str(s.label) + ", live", s.board.days + (s.board.days === 1 ? " day" : " days") + (s.board.early ? ", too few to rank" : ""), s === arr(scCard().seasons)[0] && days ? h("p", str(days.line)) : null, boardCard(s.board)));
-  const arch = archiveCards(tz, word ? season : null);
+    root.push(h("p.sc-lead.serif", str(x.line)), str(x.rain_line) ? h("p", str(x.rain_line)) : null, h("p.small", x.days.toLocaleString("en-US") + (x.days === 1 ? " day" : " days") + ", since " + str(x.since) + ". Typical miss on temperature, a day or two ahead" + (place === "every" ? "" : ", checked at airport " + place) + "."),
+      scList(...x.models.map((r, i) => scOffRow(r, i, r.share, rowNote(r), i === 0,
+        str(r.by) + ".", str(r.lean), str(r.rain)))), ...arr(x.apart).map((t) => h("p.small", str(t))));
+    const best = place === "every" ? arr(obj(m.best)[span]) : [];
+    if (best.length > 1) root.push(sect(2, "Closest at each place"), h("div.card.sc-list.sc-best", ...best.map((b) => h("button.sc-place", { type: "button", "data-best": b.id, onclick: () => { state.scPlace = b.id; render(true); } },
+      h("span", h("strong", str(b.place)), h("span.small", str(b.note))), h("span.sc-off", str(b.name), h("span.small", str(b.off))), icon("chevron", 16)))));
+  } else if (arr(m.spans).length) root.push(quiet("You haven't been here since Bluebird began keeping track. All time has its record.", "owl"));
+  else root.push(quiet("The models' record isn't here yet.", "owl"));
+  const arch = archiveCards(model.where().tz, null), others = arr(payload("scorecard/records/latest").others);
   if (arch.length) root.push(scFold("Against the usual weather for the date", null, h("div.stack", ...arch)));
-  const others = arr(payload("scorecard/records/latest").others);
   if (others.length) root.push(scFold("Everyone on record", String(others.length), ...others.map((o) => h("div.rec-cell", h("strong", str(o.name)), h("div.small", [str(o.line), str(o.beside)].filter(Boolean).join(" "))))));
   if (str(m.how)) root.push(scFold("How the models are scored", null, h("p", str(m.how))));
+  const unused = arr(x.unused);
+  if (unused.length) root.push(scFold("Models Bluebird doesn't use", String(unused.length), h("p", str(m.unused)), scList(...unused.map((r) => scOffRow(r, null, r.share, rowNote(r), false, str(r.by) + ".", str(r.lean), str(r.rain))))));
+  return root;
+}
+
+function rivalsPart() {
+  const m = obj(scSummary().rivals), cells = obj(m.cells), place = cells[state.scTown] ? state.scTown : m.place, season = obj(cells[place])[state.scSeason] ? state.scSeason : "all", x = obj(obj(cells[place])[season]), root = [];
+  if (arr(x.who).length) {
+    const top = Math.max(...x.who.map((r) => r.off_f));
+    root.push(h("div.sc-pick", scChips("Place", "scTown", "place", arr(m.places), place), scChips("Season", "scSeason", "season", arr(m.seasons).filter((s) => obj(cells[place])[s.id]), season)), h("p.sc-lead.serif", str(x.line)),
+      h("p.small", str(x.what)), scList(...x.who.map((r, i) => scOffRow(r, i, r.off_f / top, null, r.id === "bb", str(r.by) + ".", str(r.highs) ? ["Highs, typical miss", r.highs] : null, str(r.lows) ? ["Lows, typical miss", r.lows] : null, str(r.lean)))),
+      str(x.without) ? h("p", str(x.without)) : null, h("p.small.sc-note", str(m.caution)));
+  } else root.push(quiet("The two-year test isn't here yet.", "owl"));
+  if (arr(m.asked).length) root.push(sect(2, "On your own questions"), h("div.card.sc-list.sc-asked", ...m.asked.map((r) => h("div.between", { "data-who": r.id }, h("span", str(r.name)), h("strong", r.right + " of " + r.n)))),
+    h("p.small", "The questions where an official forecast was saved beside Bluebird's answer."));
+  const days = arr(scCard().tiles).find((t) => t && t.id === "days"), live = arr(scCard().seasons).filter((s) => s && s.board);
+  live.forEach((s, i) => root.push(scFold(str(s.label) + ", live", s.board.days + (s.board.days === 1 ? " day" : " days") + (s.board.early ? ", too few to rank" : ""), !i && days ? h("p", str(days.line)) : null, boardCard(s.board))));
+  if (str(m.how)) root.push(scFold("How they are compared", null, h("p", str(m.how))));
   return root;
 }
 
 function howPart() {
   const r = payload("scorecard/records/latest"), cases = payload("scorecard/cases/latest"), use = model.usage();
-  const secs = [["The record", [str(r.record)]], ["Right or wrong", [str(cases.line), str(cases.note), str(scCard().note)]], ["Judging the team", [str(r.why), str(r.note), str(payload("scorecard/seats/report").note)]], ["Judging the models", [str(obj(scSummary().models).how), str(obj(scSummary().models).caution)]], ["What it costs to run", [str(use)]]];
+  const secs = [["The record", [str(r.record)]], ["Right or wrong", [str(cases.line), str(cases.note), str(scCard().note)]], ["Judging the team", [str(r.why), str(r.note), str(payload("scorecard/seats/report").note)]], ["Judging the models", [str(obj(scSummary().models).how)]], ["Against humans and computers", [str(obj(scSummary().rivals).how), str(obj(scSummary().rivals).caution)]], ["What it costs to run", [str(use)]]];
   return secs.map(([t, ls]) => [t, ls.filter(Boolean)]).filter(([, ls]) => ls.length).flatMap(([t, ls], i) => [sect(i + 1, t), h("div.card.sc-how", ...ls.map((l) => h("p" + (t === "What it costs to run" ? ".sc-use" : ""), l)))]);
 }
 
@@ -370,7 +456,7 @@ function teamPart() {
       ...arr(f.strengths).map((x) => h("div.rec-strength", h("div.between", h("strong", str(x.what)), h("span.tag." + (x.state === "held up" ? "tone-green" : x.state === "early sign" ? "tone-blue" : "tone-red"), cap(str(x.state)))), h("div.small", str(x.line)))),
       str(f.echo) ? h("p", str(f.echo)) : null, t.who === "chief" ? h("p.small", "Counting every update of each forecast:") : null, ...(role ? arr(role.lines).map((l) => h("p", str(l))) : []), role && role.early ? h("p.small", "Too few to judge.") : null,
       str(f.line) ? h("p.small", [str(f.line), str(f.model)].filter(Boolean).join(" ")) : null, seat ? h("p.small", seatFacts(seat)) : null));
-  })), h("p.small.sc-note", "The ring fills as each one is checked. " + str(r.why)));
+  })), h("p.small.sc-note", "The ring fills as each one is checked. " + str(r.why)), scToLook());
   const extra = [...seats.values()].filter((x) => !list.some((t) => t.who === x.seat));
   if (extra.length) root.push(scFold("Also at work", String(extra.length), ...extra.map((x) => h("div.rec-cell", h("strong", str(x.name)), h("div.small", seatFacts(x))))));
   const cuts = arr(r.cuts).filter((c) => arr(c.rows).length), cut = cuts.find((c) => c.id === state.scCut) || cuts[0];

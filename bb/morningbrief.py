@@ -91,6 +91,8 @@ def storm_or_gust(i: int, place: dict, start: datetime, end: datetime, now: date
 
 def plan_events(p: dict, now: datetime, cold: bool) -> tuple[str, str, list[dict]]:
     """(question, playbook, events) for one plan."""
+    from bb import wants
+    snowy = wants.wants_snow(p, now)
     t = cfg()["thresholds"]
     pl = p["place"]
     src = "NWS observations nearest the place (IEM), totals over the window"
@@ -131,7 +133,19 @@ def plan_events(p: dict, now: datetime, cold: bool) -> tuple[str, str, list[dict
     start, end = max(now, _parse(p["start"])), _parse(p["end"])
     place = _place(pl["name"], pl["lat"], pl["lon"], pl.get("code"))
     span = _when(_parse(p["start"]), end)
-    if cold:
+    if cold and not snowy:
+        # what the weather there is, whichever kind it turns out to be: `pick` puts the likeliest first (bb.asked.rank)
+        evs = [_ev(1, place, start, end, "precip_amount", "total", ">=", t["rain_measurable_m"], "m", src,
+                   f"Measurable rain or melted snow at {pl['name']} during the plan ({span})"),
+               _ev(2, place, start, end, "wind_gust", "max", ">=", t["gust_ms"], "m s-1", src,
+                   f"Gusts of 45 mph or more at {pl['name']} during the plan"),
+               _ev(3, place, start, end, "snow_depth_new", "total", ">=", t["snow_travel_m"], "m", src,
+                   f"An inch or more of snow at {pl['name']} during the plan ({span})"),
+               storm_event(4, place, start, end, now, src, f"at {pl['name']} during the plan")
+               or _ev(4, place, start, end, "ice_accretion", "total", ">=", t["ice_any_m"], "m", src,
+                      f"Any freezing rain at {pl['name']} during the plan")]
+        book = "winter_storm"
+    elif cold:
         evs = [_ev(1, place, start, end, "snow_depth_new", "total", ">=", t["snow_travel_m"], "m", src,
                    f"An inch or more of snow at {pl['name']} during the plan ({span})"),
                storm_event(2, place, start, end, now, src, f"at {pl['name']} during the plan")
@@ -190,7 +204,7 @@ HOME_GROUPS = {"snow": "snow", "snow_major": "snow", "wind": "gust", "rain": "ra
 
 def home_alert_event(now: datetime, root: Path | None, where: dict, n: int) -> dict | None:
     """"""
-    from bb import nowrefresh, watch
+    from bb import nowrefresh, planpush, watch
     try:
         rec = nowrefresh.last_refresh(root)
         if not (rec and rec.get("cards")):
@@ -207,7 +221,8 @@ def home_alert_event(now: datetime, root: Path | None, where: dict, n: int) -> d
         from bb import setwhere
         homes = {k: p for k, p in homes.items() if k == setwhere.screen_id(where, now, root)}
     cands = [c for c in rec.get("cards", []) if c.get("level") in ("watching", "heads_up") and c.get("place") in homes
-             and c.get("group") in HOME_GROUPS and c.get("first", "9999") <= tomorrow and c.get("last", "") >= today.isoformat()]
+             and c.get("group") in HOME_GROUPS and c.get("first", "9999") <= tomorrow and c.get("last", "") >= today.isoformat()
+             and not planpush.elsewhere(c | {"last": min(c["last"], tomorrow)}, rec)]
     if not cands:
         return None
     c = sorted(cands, key=lambda c: (c["level"] != "heads_up", c["first"]))[0]
@@ -220,22 +235,25 @@ def home_alert_event(now: datetime, root: Path | None, where: dict, n: int) -> d
     if pl.get("lat") is None:
         return None
     last = min(c["last"], tomorrow)
+    if last == tomorrow and tomorrow in (hp.get("away") or {}):
+        last = today.isoformat()
+    begin = datetime.fromisoformat(tomorrow).replace(tzinfo=z) if today.isoformat() in (hp.get("away") or {}) else now
     end = datetime.fromisoformat(last).replace(tzinfo=z) + timedelta(days=1)
     t = cfg()["thresholds"]
     place = _place(pl["name"], pl["lat"], pl["lon"], pl.get("station") or st)
     src = f"{st.upper()} observations (IEM), over the window" if st else "NWS observations nearest the place (IEM), totals over the window"
-    span = "today" if last == today.isoformat() else "today and tomorrow"
+    span = "tomorrow" if begin != now else "today" if last == today.isoformat() else "today and tomorrow"
     kind = HOME_GROUPS[c["group"]]
     if kind == "snow":
-        return _ev(n, place, now, end, "snow_depth_new", "total", ">=", t["snow_travel_m"], "m", src,
+        return _ev(n, place, begin, end, "snow_depth_new", "total", ">=", t["snow_travel_m"], "m", src,
                    f"An inch or more of snow at {pl['name']} {span} (the Standing Watch is watching it)")
     if kind == "gust":
-        return _ev(n, place, now, end, "wind_gust", "max", ">=", t["gust_ms"], "m s-1", src,
+        return _ev(n, place, begin, end, "wind_gust", "max", ">=", t["gust_ms"], "m s-1", src,
                    f"Gusts of 45 mph or more at {pl['name']} {span} (the Standing Watch is watching it)")
     if kind == "ice":
-        return _ev(n, place, now, end, "ice_accretion", "total", ">=", t["ice_any_m"], "m", src,
+        return _ev(n, place, begin, end, "ice_accretion", "total", ">=", t["ice_any_m"], "m", src,
                    f"Any freezing rain at {pl['name']} {span} (the Standing Watch is watching it)")
-    return _ev(n, place, now, end, "precip_amount", "total", ">=", t["rain_measurable_m"], "m", src,
+    return _ev(n, place, begin, end, "precip_amount", "total", ">=", t["rain_measurable_m"], "m", src,
                f"Measurable rain at {pl['name']} {span} (the Standing Watch is watching it)")
 
 
@@ -296,6 +314,12 @@ def plan_watch_event(now: datetime, root: Path | None, p: dict, evs: list[dict])
     return None
 
 
+def _release(now: datetime) -> datetime:
+    """Today's release time, 7:00 am where the desk keeps its clock."""
+    h, m = (int(x) for x in str(cfg().get("release_local", "07:00")).split(":"))
+    return now.astimezone(ZoneInfo(cfg()["tz"])).replace(hour=h, minute=m, second=0, microsecond=0)
+
+
 def pick(now: datetime, root: Path | None = None) -> dict | None:
     """The morning's question (question.v1), or None when there's no US place to brief."""
     from bb import plans, whereabouts
@@ -312,13 +336,23 @@ def pick(now: datetime, root: Path | None = None) -> dict | None:
              and _in_us(p["place"]["lat"], p["place"]["lon"])]
     z = ZoneInfo(c["tz"])
     cands.sort(key=lambda p: (_parse(p["start"]).astimezone(z).date(), p.get("type") == "flight", p["start"]))
+    moved = [p for p in cands if p.get("moves_base") is True and _parse(p["start"]).astimezone(z).date() <= now.astimezone(z).date()]
+    if len(moved) > 1:
+        newest = max(moved, key=lambda p: _parse(p["start"]))
+        cands = [p for p in cands if p is newest or p not in moved]
+    opens = max(now, _release(now)) + timedelta(seconds=1)
     if cands:
         p = cands[0]
+        from bb import asked, wants
         framed, plan_id, plan_type = plan_events(p, now, cold), p["id"], p.get("type")
         q0, book0, evs0 = framed
+        if not wants.wants_snow(p, now):
+            evs0 = asked.rank(evs0, _screen(root))
+            framed = (q0, book0, evs0)
         if len(evs0) < 4:
             try:
-                extra = home_alert_event(now, root, whereabouts.at(now, root=root), len(evs0) + 1)
+                here = whereabouts.at(opens, root=root)      # on the plan's own trip, home isn't "where you are today"
+                extra = None if here.get("source") == "trip" and here.get("plan_id") == p["id"] else home_alert_event(now, root, here, len(evs0) + 1)
             except Exception:  # noqa: BLE001 - the plan briefing stands without it
                 extra = None
             if extra:
@@ -331,7 +365,7 @@ def pick(now: datetime, root: Path | None = None) -> dict | None:
                 if extra:
                     framed = (q0, book0, evs0 + [extra])
     else:
-        framed = today_events(whereabouts.at(now, root=root), now, cold)
+        framed = today_events(whereabouts.at(opens, root=root), now, cold)
     if framed is None:
         return None
     q, book, evs = framed
@@ -341,14 +375,20 @@ def pick(now: datetime, root: Path | None = None) -> dict | None:
             answers.snap({"plan_id": plan_id, "events": evs}, now, root)
         except Exception:  # noqa: BLE001 - the plan briefing stands with its own window
             pass
-    loc = now.astimezone(ZoneInfo(c["tz"]))
-    rh, rm = (int(x) for x in str(c.get("release_local", "07:00")).split(":"))
-    release = loc.replace(hour=rh, minute=rm, second=0, microsecond=0)
-    return {"schema": "question.v1", "case": case_id(now), "asked_utc": _utc(now), "plan_id": plan_id,
-            "plan_type": plan_type,
-            "release_utc": _utc(release) if release > now else None,
-            "question": q[:1000], "playbook": book, "tier": c["tier"], "events": evs[:4],
-            "seat_questions": dict(SEAT_QUESTIONS)}
+    release = _release(now)
+    out = {"schema": "question.v1", "case": case_id(now), "asked_utc": _utc(now), "plan_id": plan_id,
+           "plan_type": plan_type,
+           "release_utc": _utc(release) if release > now else None,
+           "question": q[:1000], "playbook": book, "tier": c["tier"], "events": evs[:4],
+           "seat_questions": dict(SEAT_QUESTIONS)}
+    try:
+        from bb import asked, pushwords
+        if asked.include(out, now, root):
+            his = [pushwords.phrase(e) for e in out["events"] if e.get("asked")]
+            out["question"] = f"{q} And what you asked: how likely is {' and '.join(his)}?"[:1000]
+    except Exception:  # noqa: BLE001 - the morning's own question stands without it
+        pass
+    return out
 
 
 def standing_case(plan_id: str | None, now: datetime, root: Path, skip: str = "") -> dict | None:

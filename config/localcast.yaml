@@ -7,3 +7,4 @@ max_places: 12
 hide_h: 24                  # a town asked about by name stays in the app this long
 wet_m: 0.000254             # 0.01 inch: a wet day, where the forecast comes from the models
 snow_m: 0.00254             # 0.1 inch: a day with snow
+plain_s: 40                 # the hourly run adds "more about the weather" (bb.plainwx) to its towns for at most this long

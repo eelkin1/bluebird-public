@@ -29,18 +29,19 @@ window.BBSky = (() => {
   /** One layer of cloud on a square, ready for smooth reading: top, underside, thickness, cover. High and low cloud are kept
    * apart (`pick` says which cells are this layer's), so a veil at 30,000 ft beside low cloud never turns into a curtain between
    * them. By day the picture's own detail sharpens the thickness. */
-  function deck(T, g, pick, photo) {
+  function deck(T, g, pick, photo, wide) {
     const n = g.top.n, m = photo && photo.red.n === 2 * n - 1 ? photo.red.n : n, up = (m - 1) / (n - 1), mine = Uint8Array.from(g.top.d, (v) => (v && pick(v) ? 1 : 0));
     let have = mine, top = Float32Array.from(g.top.d), base = Float32Array.from(g.base.d), tk = Float32Array.from(g.thick.d, (v, i) => (mine[i] ? v : 0));
-    const cover = blur(Float32Array.from(mine), n, 1);
-    for (let s = 0; s < 6; s++) {                       // a cloud's edge keeps its height and thickness: the cells beside it borrow them, and cover alone fades it out
+    const cover = blur(Float32Array.from(mine), n, wide ? 4 : 1);      // `wide`: from the model's 3 km cells, so its edges are no sharper than that
+    for (let s = 0; s < (wide ? 10 : 6); s++) {                       // a cloud's edge keeps its height and thickness: the cells beside it borrow them, and cover alone fades it out
       const t2 = top.slice(), b2 = base.slice(), k2 = tk.slice(), h2 = have.slice();
       for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const a = j * n + i; if (have[a]) continue; let c = 0, t = 0, b = 0, k = 0; for (const [dj, di] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) { const y = j + dj, x = i + di, q = y * n + x; if (x < 0 || y < 0 || x >= n || y >= n || !have[q]) continue; c++; t += top[q]; b += base[q]; k += tk[q]; } if (c) { t2[a] = t / c; b2[a] = b / c; k2[a] = k / c; h2[a] = 1; } }
       top = t2; base = b2; tk = k2; have = h2;
     }
     let mean = 0, nn = 0, mb = 0; for (let i = 0; i < n * n; i++) if (mine[i]) { mean += top[i]; mb += base[i]; nn++; }
     for (let i = 0; i < n * n; i++) if (!have[i]) { top[i] = nn ? mean / nn : 1; base[i] = nn ? mb / nn : 0; }
-    const deep = Float32Array.from(top, (v, i) => v - base[i]); top = blur(top, n, 3); const thin = blur(deep, n, 2); tk = blur(tk, n, 1);
+    const deep = Float32Array.from(top, (v, i) => v - base[i]); if (wide) for (let i = 0; i < n * n; i++) if (deep[i] < 6.4) { top[i] += 6.4 - deep[i]; deep[i] = 6.4; }      // drawn at least 450 m deep: thinner than that breaks into scraps
+    top = blur(top, n, wide ? 5 : 3); const thin = blur(deep, n, wide ? 5 : 2); tk = blur(tk, n, 1);
     let detail = null;
     if (m === 2 * n - 1) { const lin = Float32Array.from(photo.red.d, (v) => (v / 255) ** 2 * 1.2), soft = blur(lin, m, 4); detail = lin.map((v, i) => clamp((v + 0.02) / (soft[i] + 0.02), 0.4, 2)); }
     const out = new Uint8Array(m * m * 4), read = (a, x, y) => { const i = Math.min(n - 2, x | 0), j = Math.min(n - 2, y | 0), u = x - i, v = y - j, o = j * n + i; return (a[o] * (1 - u) + a[o + 1] * u) * (1 - v) + (a[o + n] * (1 - u) + a[o + n + 1] * u) * v; };
@@ -50,6 +51,18 @@ window.BBSky = (() => {
       out[o + 2] = clamp(read(tk, x, y) + (detail ? 38 * Math.log2(detail[j * m + i]) * clamp(read(tk, x, y) / 90, 0.25, 1) : 0), 0, 255); out[o + 3] = 255 * read(cover, x, y);
     }
     const t = smooth(new T.DataTexture(out, m, m, T.RGBAFormat), T); t.any = nn > 0; return t;
+  }
+  /** The cloud below the high tops, in two sheets the size of the satellite's own: `mid` and `low`. Where the satellite's cloud is
+   * itself low it is `mid`. `u` holds up to two estimated layers per cell (bb/minute/skyunder.py) on a coarser grid. */
+  function sheets(g, u, cut) {
+    const n = g.top.n, one = () => ({ top: { n, d: new Uint8Array(n * n) }, base: { n, d: new Uint8Array(n * n) }, thick: { n, d: new Uint8Array(n * n) } }), mid = one(), low = one(), m = u ? u.top.n : 0; let any = false;
+    const put = (s, i, src, k, end) => { if (src === u && src["base" + end].d[k] >= g.top.d[i]) return; s.top.d[i] = Math.min(src["top" + end].d[k], g.top.d[i]); s.base.d[i] = src["base" + end].d[k]; s.thick.d[i] = src["thick" + end].d[k]; };
+    for (let j = 0, i = 0; j < n; j++) for (let x = 0; x < n; x++, i++) {
+      const own = g.top.d[i] && g.top.d[i] <= cut; if (own) put(mid, i, g, i, ""); if (!u || !g.top.d[i]) continue;
+      const k = Math.round(j / (n - 1) * (m - 1)) * m + Math.round(x / (n - 1) * (m - 1)), a = u.top.d[k], b = u.top2.d[k]; if (!a) continue;
+      if (own) { put(low, i, u, k, ""); any = true; } else if (b) { put(mid, i, u, k, ""); put(low, i, u, k, "2"); any = true; } else if (u.base.d[k] < cut * 0.45) { put(low, i, u, k, ""); any = true; } else put(mid, i, u, k, "");
+    }
+    return { mid, low: any ? low : null };
   }
   const smooth = (t, T) => { t.minFilter = t.magFilter = T.LinearFilter; t.wrapS = t.wrapT = T.ClampToEdgeWrapping; t.generateMipmaps = false; t.needsUpdate = true; return t; };
   function rainTexture(T, g) {
@@ -110,14 +123,16 @@ window.BBSky = (() => {
   }
 
   const SKY_HEAD = `precision highp float; precision highp sampler3D; in vec2 vUv; out vec4 o;
-    uniform sampler2D uLand, uDepth, uNearA, uNearB, uFarA, uFarB, uRain; uniform sampler3D uNoise;
+    uniform sampler2D uLand, uDepth, uNearA, uNearB, uFarA, uFarB, uNearC, uFarC, uRain; uniform sampler3D uNoise;
     uniform mat4 uInv; uniform vec3 uEye, uSun, uMoon, uZen, uHor, uSunC, uCloudN, uWarmC;
-    uniform float uHalf, uFarHalf, uTopKm, uLogT, uStretch, uCloudY, uL, uWarm, uBox, uLow, uLowBase, uVis, uMoonLit, uShowCloud, uShowRain, uLoTop, uLoBase, uHasFar, uTown, uTurn, uCoarse; uniform vec2 uWind;
+    uniform float uHalf, uFarHalf, uTopKm, uLogT, uStretch, uCloudY, uL, uWarm, uBox, uLow, uLowBase, uVis, uMoonLit, uShowCloud, uShowRain, uLoTop, uLoBase, uHasFar, uHasC, uTown, uTurn, uCoarse; uniform vec2 uWind;
     float h12(vec2 p){ vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
     float h13(vec3 q){ q = fract(q * .1031); q += dot(q, q.zyx + 31.32); return fract((q.x + q.y) * q.z); }
     void columns(vec2 p, out vec4 a, out vec4 b, out float e){ float m = max(abs(p.x), abs(p.y)); vec2 u = p / (2. * uHalf) + .5, v = p / (2. * uFarHalf) + .5; a = texture(uNearA, u); b = texture(uNearB, u); e = 1.;
       if (uHasFar > .5 && m > uHalf - 8.) { float q = smoothstep(uHalf - 8., uHalf, m); a = mix(a, texture(uFarA, v), q); b = mix(b, texture(uFarB, v), q); e = 1. - smoothstep(uFarHalf * .75, uFarHalf, m); }
       if (uBox > .5) e = 1. - smoothstep(uHalf - 1., uHalf - .2, m); }
+    // the lowest cloud, under the other two
+    vec4 lowest(vec2 p){ if (uHasC < .5) return vec4(0.); float m = max(abs(p.x), abs(p.y)); vec4 c = m < uHalf ? texture(uNearC, p / (2. * uHalf) + .5) : vec4(0.); if (uHasFar > .5 && m > uHalf - 8.) c = mix(c, texture(uFarC, p / (2. * uFarHalf) + .5), smoothstep(uHalf - 8., uHalf, m)); return c; }
     vec3 sky(vec3 d){ float up = clamp(d.y, 0., 1.); vec3 c = mix(uHor, uZen, 1. - pow(1. - up, 2.4)); float s = max(0., dot(d, uSun)), on = smoothstep(-.12, .05, uSun.y);
       c = mix(c, vec3(1., .985, .95), on * uL * (.16 * pow(s, 6.) + .3 * pow(s, 60.)));
       c = mix(c, uWarmC, uWarm * .8 * exp(-up * 6.) * pow(dot(normalize(vec3(d.x, 0., d.z) + 1e-5), normalize(vec3(uSun.x, 0., uSun.z) + 1e-5)) * .5 + .5, 2.)); return c; }
@@ -130,7 +145,7 @@ window.BBSky = (() => {
   // The clouds alone: their light, and in alpha how much of what is behind them comes through.
   const FRAG = SKY_HEAD + `
     // one layer at a point: how much it dims light per km, its color, and how far to the layer if the point is outside it
-    float layer(vec4 k, float e, vec3 p, vec3 rd, float real, float wide, float g, float jit, out vec3 col, out float gap, out float th, out float x){
+    float layer(vec4 k, float e, vec3 p, vec3 rd, float real, float wide, float g, float jit, float over, out vec3 col, out float gap, out float th, out float x){
       float top = k.r * uTopKm, base = min(k.g * uTopKm, top - .15); th = top - base; x = (p.y - base) / th; col = vec3(0.); float cov = k.a * e;
       if (cov < .02) { gap = 1e3; return 0.; } gap = p.y > top ? p.y - top : p.y < base ? base - p.y : 0.; if (gap > 0.) return 0.;
       float tau = exp(k.b * uLogT) - 1., high = smoothstep(4.5, 7., base), thick = smoothstep(4., 30., tau); vec2 w = uWind;
@@ -139,7 +154,7 @@ window.BBSky = (() => {
       vec2 a = texture(uNoise, q).rg, b = texture(uNoise, uBox > .5 ? mix(vec3(pr.x, p.y * 1.5, pr.y) * .117, vec3(dot(p.xz, w) * .031, p.y * .1, dot(p.xz, vec2(-w.y, w.x)) * .083) + .25 * texture(uNoise, vec3(pr * .017, .1)).grg, high) : q * 2.3 + .2).rg; float n = a.r * .42 + a.g * .26 + b.r * .2 + b.g * .12 - .5, fade = exp(-wide * .22);
       float edge = smoothstep(1. - cov, 1.35 - cov, .32 + .7 * (n + .5)), body = smoothstep(0., .2, x - .12 * a.g) * (1. - smoothstep(.75, 1., x + .25 * (a.r - .5)));
       float m = mix(1., clamp(1. + n * mix(3.2, 2.8, thick), .1, 3.), .35 + .65 * fade), sig = tau / th * edge * body * m * 1.3;
-      float above = tau * (1. - x) * mix(m, 1., .4), dif = 1. / (1. + .1 * above), dir = exp(-above / max(.2, uSun.y) * .5), day = smoothstep(-.1, .16, uSun.y);
+      float above = tau * (1. - x) * mix(m, 1., .4) + over, dif = 1. / (1. + .1 * above), dir = exp(-above / max(.2, uSun.y) * .5), day = smoothstep(-.1, .16, uSun.y);
       float bx = uBox > .5 ? .84 : 1.; float ph = .3 + .035 / pow(1.5 - 1.42 * g, 1.5); vec3 lit = uSunC * day * (min(1.3, ph) * dir * .6 + .66 * dif) + mix(uHor, vec3(.76, .84, .96), .6) * (.08 + .24 * dif); lit *= bx;
       lit = mix(lit, uWarmC * (.4 + .65 * dif), uWarm * .55); vec3 ng = uCloudN * (.45 + .4 * dif + 1.1 * uMoonLit * max(0., uMoon.y) * dif) + uTown * vec3(.2, .13, .07) * exp(-base * .7) * exp(-length(p.xz) * .03);
       col = mix(ng, lit, uL); return sig; }
@@ -154,10 +169,10 @@ window.BBSky = (() => {
       float T = 1.; vec3 C = vec3(0.); float hd = length(rd.xz), vs = max(1e-4, abs(rd.y)), g = dot(d, uSun), t = t0 + .001, jit = fract(52.9829 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))) + uTurn);
       if (t1 > t0) for (int i = 0; i < STEPS; i++) {
         if (t >= t1 || T < .012) break;
-        vec3 p = ro + rd * t; vec4 ka, kb; float e, ga = 1e3, gb = 1e3, tha = 1., thb = 1., xa, xb; columns(p.xz, ka, kb, e); e *= uShowCloud;
-        float wide = uBox > .5 ? 1. : hd * t * .02; vec3 ca, cb; float sa = layer(ka, e, p, rd, real, wide, g, jit, ca, ga, tha, xa), sb = layer(kb, e, p, rd, real, wide, g, jit, cb, gb, thb, xb), sig = sa + sb; vec3 add = sig > 0. ? (ca * sa + cb * sb) / sig : vec3(0.);
+        vec3 p = ro + rd * t; vec4 ka, kb; float e, ga = 1e3, gb = 1e3, gc = 1e3, tha = 1., thb = 1., thc = 1., xa, xb, xc; columns(p.xz, ka, kb, e); e *= uShowCloud; float tb = (exp(kb.b * uLogT) - 1.) * kb.a, ta = (exp(ka.b * uLogT) - 1.) * ka.a, dim = uBox > .5 ? .08 : 1.;
+        float wide = uBox > .5 ? 1. : hd * t * .02; vec3 ca, cb, cc = vec3(0.); float sa = layer(ka, e, p, rd, real, wide, g, jit, tb * dim, ca, ga, tha, xa), sb = layer(kb, e, p, rd, real, wide, g, jit, 0., cb, gb, thb, xb), sc = 0.; if (uHasC > .5) sc = layer(lowest(p.xz), e, p, rd, real, wide, g, jit, (ta + tb) * dim, cc, gc, thc, xc); float sig = sa + sb + sc; vec3 add = sig > 0. ? (ca * sa + cb * sb + cc * sc) / sig : vec3(0.);
         if (sig > 0. && uL > .1) { vec2 su = normalize(uSun.xz + 1e-5); float up = max(.12, uSun.y) / max(.2, length(uSun.xz)), sh = 0.; for (int j = 0; j < 2; j++) { float r = j == 0 ? 1.6 : 5.; vec4 na, nb; float ne; columns(p.xz + su * r, na, nb, ne); float hi = p.y + r * up; sh += .5 * max(na.a * smoothstep(0., .9, na.r * uTopKm - hi) * step(na.g * uTopKm, hi) * smoothstep(.1, .5, na.b), nb.a * smoothstep(0., 1.4, nb.r * uTopKm - hi) * step(nb.g * uTopKm, hi) * smoothstep(.2, .6, nb.b)); } add *= 1. - (uBox > .5 ? .42 : .25) * sh; }
-        float s = (1.2 + wide) / max(.05, hd); if (ga <= 0.) s = min(s, min(tha / 8. / vs, (.3 + wide * .5) / max(.05, hd))); else s = min(s, max(ga, .05) / vs + .01); if (gb <= 0.) s = min(s, min(thb / 8. / vs, (.4 + wide * .5) / max(.05, hd))); else s = min(s, max(gb, .05) / vs + .01);
+        float s = (1.2 + wide) / max(.05, hd); if (ga <= 0.) s = min(s, min(tha / 8. / vs, (.3 + wide * .5) / max(.05, hd))); else s = min(s, max(ga, .05) / vs + .01); if (gb <= 0.) s = min(s, min(thb / 8. / vs, (.4 + wide * .5) / max(.05, hd))); else s = min(s, max(gb, .05) / vs + .01); if (uHasC > .5) { if (gc <= 0.) s = min(s, min(thc / 8. / vs, (.3 + wide * .5) / max(.05, hd))); else s = min(s, max(gc, .05) / vs + .01); }
         if (uLow > 0.) { float x = (p.y - uLowBase) / .4; if (x > 0. && x < 1. && max(abs(p.x), abs(p.z)) < 26.) { s = min(s, min(.07 / vs, .5 / max(.05, hd))); float n = texture(uNoise, vec3(p.x, p.y * 1.5, p.z) * .06 + .11).r * .62 + texture(uNoise, p * .23).g * .38, on = smoothstep(0., .14, n - (1.02 - .8 * uLow)) * smoothstep(0., .2, x) * (1. - smoothstep(.4, 1., x)); if (on > 0.) { float q = 12. * on; add = mix(add, mix(uCloudN * .7, mix(uSunC, vec3(.8, .85, .95), .5) * (.62 + .36 * x), uL), q / (q + sig)); sig += q; } } else { float gl = x < 0. ? -x * .4 : (x - 1.) * .4; s = min(s, max(gl, .05) / vs + .01); } }
         if (uShowRain > .5 && max(abs(p.x), abs(p.z)) < uHalf - .5) { vec4 r = texture(uRain, p.xz / (2. * uHalf) + .5); float z2 = r.r * 85., rt = r.b > .01 ? r.b * uTopKm : 3.; if (z2 > 5. && p.y < rt) { float st = texture(uNoise, vec3(p.x * .4, p.y * .04, p.z * .4)).g, q = pow(z2 / 45., 1.7) * (uBox > .5 ? .3 : .13) * (.5 + st) * (1. - smoothstep(rt - .8, rt, p.y)); s = min(s, .8 / max(.05, real)); vec3 rc = uBox > .5 ? mix(mix(vec3(.45, .7, .98), vec3(.14, .3, .85), smoothstep(18., 42., z2)), vec3(.97, .98, 1.), r.g) * (.4 + .6 * uL) : mix(uCloudN * .8, mix(uHor, vec3(.6, .66, .74), .5) * .7, uL); if (uBox > .5 && r.g < .5) rc = mix(rc, vec3(.95, .36, .3), smoothstep(45., 55., z2)); add = mix(add, rc, q / (q + sig + 1e-4)); sig += q; } }
         s = max(s, .015) * uCoarse * (i == 0 ? jit : .55 + .9 * fract(jit + float(i) * .61803)); s = min(s, t1 - t + .001);
@@ -188,8 +203,14 @@ window.BBSky = (() => {
       vec4 b = uPrev * vec4(uEye + d * t, 1.); vec2 u = b.xy / b.w * .5 + .5; float keep = b.w > 0. && all(greaterThan(u, vec2(0.))) && all(lessThan(u, vec2(1.))) ? uKeep : 0.;
       o = mix(now, clamp(texture(uBefore, u), m - sd, m + sd), keep); }`;
 
+  /** A look the server sent without its depth takes the undersides of a stored look of the same sky, where both see thick cloud. */
+  function lend(g, s) {
+    if (!g || !s) return; const n = g.top.n, m = s.top.n, thick = 80;            // the byte of the optical depth the satellite sees through
+    for (let j = 0, i = 0; j < n; j++) for (let x = 0; x < n; x++, i++) { const k = Math.round(j / (n - 1) * (m - 1)) * m + Math.round(x / (n - 1) * (m - 1)); if (g.top.d[i] && s.top.d[k] && g.thick.d[i] >= thick && s.thick.d[k] >= thick) g.base.d[i] = Math.min(g.base.d[i], s.base.d[k]); }
+  }
   function prepare(look, land, box, snow) {
-    return Promise.all([grids(look.near), grids(look.far), grids(look.photo), look.rain && look.rain.gz ? grids(look.rain) : null]).then(([near, far, photo, rain]) => ({ look, near, far, photo, rain, land, box, snow }));
+    const lent = look.lent || {};
+    return Promise.all([grids(look.near), grids(look.far), grids(look.photo), look.rain && look.rain.gz ? grids(look.rain) : null, grids(look.under), grids(look.far_under), grids(lent.near), grids(lent.far)]).then(([near, far, photo, rain, under, farUnder, a, b]) => (lend(near, a), lend(far, b), { look, near, far, photo, rain, under, farUnder, land, box, snow }));
   }
 
   /** Build the world in `cv`. env(): {sun: [azimuth, height], moon: {az, el, lit}, zen, hor, L, warm} for the look's moment. */
@@ -225,22 +246,23 @@ window.BBSky = (() => {
     for (const [ux, uz, vx, vz] of [[-1, 1, 1, 0], [1, 1, 0, -1], [1, -1, -1, 0], [-1, -1, 0, 1]]) { for (let i = 0; i <= N; i++) { const x = ux * half + vx * i / N * 2 * half, z = uz * half + vz * i / N * 2 * half, g = G.at(x * 0.999, z * 0.999), y = g.sea ? 0 : Math.max(0, g.h) / 1000; for (const [yy, c] of [[y, [0.5, 0.4, 0.28]], [-0.35, [0.42, 0.33, 0.24]], [-1.5 - 0.25 * Math.sin(i * 0.9) * Math.sin(i * 0.37), [0.27, 0.22, 0.18]]]) { rim.push(x, yy, z); rt.push(...(g.sea && yy > -0.3 ? [0.18, 0.31, 0.43] : c), 0); } } for (let i = 0; i < N; i++) for (const k of [0, 1]) { const a = q0 + i * 3 + k; ri.push(a, a + 1, a + 3, a + 1, a + 4, a + 3); } q0 += (N + 1) * 3; }
     const rg = new T.BufferGeometry(); rg.setAttribute("position", new T.Float32BufferAttribute(rim, 3)); rg.setAttribute("tone", new T.Float32BufferAttribute(rt, 4)); rg.setIndex(ri); rg.computeVertexNormals(); const skirt = new T.Mesh(rg, G.mesh.material); skirt.frustumCulled = false; scene.add(skirt);
     const quad = new T.Mesh(new T.PlaneGeometry(2, 2), null), flat = new T.Scene(), ortho = new T.Camera(); quad.frustumCulled = false; flat.add(quad);
-    const P = { uLand: { value: null }, uDepth: { value: null }, uNearA: { value: null }, uNearB: { value: null }, uFarA: { value: null }, uFarB: { value: null }, uRain: { value: null }, uNoise: { value: noise3(T) }, uInv: { value: new T.Matrix4() }, uWind: { value: new T.Vector2() },
+    const P = { uLand: { value: null }, uDepth: { value: null }, uNearA: { value: null }, uNearB: { value: null }, uFarA: { value: null }, uFarB: { value: null }, uNearC: { value: null }, uFarC: { value: null }, uHasC: N1(), uRain: { value: null }, uNoise: { value: noise3(T) }, uInv: { value: new T.Matrix4() }, uWind: { value: new T.Vector2() },
       uEye: V3(), uSun: V3(), uMoon: V3(), uZen: V3(), uHor: V3(), uSunC: V3(), uCloudN: { value: V([62, 80, 122]) }, uWarmC: { value: V([255, 176, 128]) }, uHalf: N1(1), uFarHalf: N1(1), uHasFar: N1(), uTopKm: N1(topKm), uLogT: N1(Math.log(1 + look.thick_max)), uStretch: N1(1), uCloudY: N1(), uL: N1(), uWarm: N1(), uBox: N1(), uLow: N1(), uLowBase: N1(), uVis: N1(), uMoonLit: N1(), uShowCloud: N1(1), uTurn: N1(), uCoarse: N1(1), uClouds: { value: null }, uBefore: { value: null }, uPrev: { value: new T.Matrix4() }, uPx: { value: new T.Vector2() }, uKeep: N1(), uShowRain: N1(), uLoTop: N1(), uLoBase: N1(), uTown: N1(G.lit.length ? 1 : 0) };
-    const kept = new Map(), show1 = { cloud: true, rain: true }; let now = null, carried = false, turns = 0, held = false;
+    const kept = new Map(), show1 = { cloud: true, rain: true }; const NONE = rainTexture(T, null); let now = null, carried = false, turns = 0, held = false;
     /** Put a moment's sky and light over the land: {look, near, far, photo, rain} and its env. A moment already opened costs nothing. */
     function use(d, e) {
       let k = kept.get(d);
       if (!k) {
         let hi = 0.5, lo = 18; for (const g of [d.near, d.far]) if (g) for (let i = 0; i < g.top.d.length; i++) if (g.top.d[i]) { hi = Math.max(hi, g.top.d[i] / 255 * topKm); lo = Math.min(lo, g.base.d[i] / 255 * topKm); }
         if (d.rain && d.rain.top) for (const v of d.rain.top.d) hi = Math.max(hi, v / 255 * topKm); if (d.rain) hi = Math.max(hi, 3);
-        const cut = 5.5 / topKm * 255, lowish = (v) => v <= cut, highish = (v) => v > cut, a = deck(T, d.near, lowish, d.photo), b = deck(T, d.near, highish, d.photo);
-        k = { a, b, fa: d.far ? deck(T, d.far, lowish) : a, fb: d.far ? deck(T, d.far, highish) : b, rain: rainTexture(T, d.rain), hi, lo }; kept.set(d, k);
-        if (kept.size > 40) { const [o, q] = kept.entries().next().value; kept.delete(o); for (const t of new Set([q.a, q.b, q.fa, q.fb, q.rain])) t.dispose(); }
+        const cut = 5.5 / topKm * 255, all = () => true, highish = (v) => v > cut, near2 = sheets(d.near, d.under, cut), far2 = d.far ? sheets(d.far, d.farUnder, cut) : near2, a = deck(T, near2.mid, all, d.under ? null : d.photo, !!d.under), b = deck(T, d.near, highish, d.photo), c = near2.low && deck(T, near2.low, all, null, true);
+        for (const g of [near2.mid, near2.low, far2.mid, far2.low]) if (g) for (let i = 0; i < g.top.d.length; i++) if (g.top.d[i]) lo = Math.min(lo, g.base.d[i] / 255 * topKm);
+        k = { a, b, c, fa: d.far ? deck(T, far2.mid, all) : a, fb: d.far ? deck(T, d.far, highish) : b, fc: d.far ? far2.low && deck(T, far2.low, all) : c, rain: rainTexture(T, d.rain), hi, lo }; kept.set(d, k);
+        if (kept.size > 40) { const [o, q] = kept.entries().next().value; kept.delete(o); for (const t of new Set([q.a, q.b, q.c, q.fa, q.fb, q.fc, q.rain])) if (t) t.dispose(); }
       }
       now = d; const L = d.look, sun = dir(e.sun[0], e.sun[1]), sunC = V(lsMix([255, 190, 140], [255, 250, 240], clamp((e.sun[1] - 1) / 14, 0, 1))), wind = L.wind || [0.94, -0.34], set = (o, v) => { for (const q in v) o[q].value = v[q]; };
       set(U, { uSun: sun.y > 0.05 ? sun : (e.moon.el > 5 ? dir(e.moon.az, e.moon.el) : dir(200, 45)), uSunC: sunC.clone().multiplyScalar(0.85 * clamp(e.L * 1.2 - 0.1, 0.05, 1)), uSky: V(lsMix(e.zen, [225, 235, 255], 0.45)).multiplyScalar(0.3 + 0.45 * e.L), uGround: V([120, 104, 80]).multiplyScalar(e.L), uHaze: V(e.hor), uNight: clamp((1 - e.L - 0.3) / 0.5, 0, 1), uCloud: k.a, uCloudB: k.b, uShade: clamp(e.L * 1.3 - 0.2, 0, 0.8) });
-      set(P, { uNearA: k.a, uNearB: k.b, uFarA: k.fa, uFarB: k.fb, uRain: k.rain, uSun: sun, uMoon: dir(e.moon.az, e.moon.el), uZen: V(e.zen), uHor: V(e.hor), uSunC: sunC, uHalf: L.near.half_km, uFarHalf: d.far ? L.far.half_km : L.near.half_km, uHasFar: d.far ? 1 : 0, uL: e.L, uWarm: e.warm, uVis: clamp((L.vis_m || 30000) / 1000 * 3.2, 6, 110), uMoonLit: e.moon.lit * (e.moon.el > 0 ? 1 : 0), uLoTop: Math.max(k.hi, L.low ? L.low.base_m / 1000 + 0.5 : 0), uLoBase: k.lo });
+      set(P, { uNearA: k.a, uNearB: k.b, uFarA: k.fa, uFarB: k.fb, uNearC: k.c || NONE, uFarC: k.fc || NONE, uHasC: k.c || k.fc ? 1 : 0, uRain: k.rain, uSun: sun, uMoon: dir(e.moon.az, e.moon.el), uZen: V(e.zen), uHor: V(e.hor), uSunC: sunC, uHalf: L.near.half_km, uFarHalf: d.far ? L.far.half_km : L.near.half_km, uHasFar: d.far ? 1 : 0, uL: e.L, uWarm: e.warm, uVis: clamp((L.vis_m || 30000) / 1000 * 3.2, 6, 110), uMoonLit: e.moon.lit * (e.moon.el > 0 ? 1 : 0), uLoTop: Math.max(k.hi, L.low ? L.low.base_m / 1000 + 0.5 : 0), uLoBase: k.lo });
       P.uWind.value.set(wind[0], wind[1]); layers();
     }
     /** What to draw: {cloud, rain}. */

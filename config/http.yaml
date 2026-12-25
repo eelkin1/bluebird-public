@@ -11,8 +11,19 @@ defaults:
   backoff_max_s: 8
   retry_after_max_s: 30   # never wait longer than this on a Retry-After header
   throttle_after_429: 2   # after this many 429s from a host, stop calling it this run: gaps
+  # A host that answers nothing is left alone for down_for_s: after this many failed tries in a row, spread over at least
+  # down_after_s (so one burst of "slow down" replies never counts). A host may name its own down_for_s below.
+  down_after_tries: 12
+  down_after_s: 10
+  timeout_counts: 6       # a try that hung until the timeout counts as this many
+  short_after_hosts: 2    # with this many hosts down at once it's likely the network: the others are waited on only this long
+  short_timeout_s: 8
+  down_many_for_s: 600    # and once each has failed it isn't asked again in that step
+  down_for_s: 120
 user_agent: "Bluebird/0.1 (personal weather desk; non-commercial)"
 cache_dir: out/http-cache   # per run: out/http-cache/<run_id>/
+mirrors:
+  noaa-nbm-grib2-pds.s3.amazonaws.com: "https://nomads.ncep.noaa.gov/pub/data/nccf/com/blend/prod"
 hosts:
   noaa-s3:
     match: ["noaa-nbm-grib2-pds.s3.amazonaws.com", "noaa-rtma-pds.s3.amazonaws.com",
@@ -48,6 +59,12 @@ hosts:
     rate_per_s: 30
     burst: 30
     max_concurrent: 16
+  nohrsc:
+    # The Weather Service's national snowfall analysis: measured snow around each storm (bb/stormmodelbt.py, bb/stormgrade.py).
+    match: ["www.nohrsc.noaa.gov"]
+    rate_per_s: 8
+    burst: 8
+    max_concurrent: 6
   google-bigquery:
     # WeatherNext 3 summary tables (BigQuery sandbox, free tier) and the Analytics Hub listing
     # subscription. Only the example-models environment, whose network secret adds the token.

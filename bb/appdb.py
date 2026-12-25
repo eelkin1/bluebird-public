@@ -75,7 +75,7 @@ def calls(docs: list[dict], collection: str, versions: dict) -> list[list[dict]]
         if not out or len(out[-1]) >= CALL_DOCS or size + n > CALL_BYTES:
             out.append([])
             size = 0
-        e = {"op": "set", "path": f"{collection}/{d['doc_id']}", "file_path": d["file_path"]}
+        e = {"op": "set", "path": f"{collection}/{d['doc_id']}", "file_path": str(Path(d["file_path"]).absolute())}   # the tool refuses a relative path
         if d["doc_id"] in versions:
             e["ifVersion"] = versions[d["doc_id"]]
         out[-1].append(e)

@@ -11,6 +11,7 @@ import pytest
 from bb import config, grib, net
 
 NOAA = "https://noaa-nbm-grib2-pds.s3.amazonaws.com/blend.20261129/12/qmd/x.grib2"
+HRRR = "https://noaa-hrrr-bdp-pds.s3.amazonaws.com/x"
 IEM = "https://mesonet.agron.iastate.edu/json/x.php?a=1"
 SYN = "https://api.synopticdata.com/v2/stations/timeseries"
 OM = "https://api.open-meteo.com/v1/forecast?latitude=36"
@@ -112,7 +113,7 @@ def test_5xx_retries_with_backoff_then_gives_up():
     op = Opener(http_error(500))
     s, c = session(op)
     with pytest.raises(urllib.error.HTTPError):
-        s.get(NOAA)
+        s.get(HRRR)
     assert len(op.calls) == 4  # 1 + 3 retries
     assert len(c.slept) >= 3
 
@@ -129,7 +130,7 @@ def test_network_error_retries_then_oserror():
     op = Opener(urllib.error.URLError("reset"))
     s, _ = session(op)
     with pytest.raises(OSError, match="noaa-s3"):
-        s.get(NOAA)
+        s.get(HRRR)
     assert len(op.calls) == 4
 
 
@@ -222,3 +223,81 @@ def test_incomplete_read_is_retried():
     op = Opener(http.client.IncompleteRead(b"part", 10), b"whole")
     s, _ = session(op)
     assert s.get(NOAA) == b"whole" and len(op.calls) == 2
+
+
+def _drop(s, n):
+    for i in range(n):
+        with pytest.raises(OSError):
+            s.get(f"{HRRR}{i}")
+
+
+def test_a_host_that_answers_nothing_is_left_alone_and_the_rest_go_on():
+    """"""
+    op = Opener(http_error(503))
+    s, c = session(op)
+    _drop(s, 20)
+    assert len(op.calls) < 40                       # not 80: the last ones failed at once
+    with pytest.raises(net.HostDown):
+        s.get(HRRR)
+    op.script = [b"ok"]
+    assert s.get("https://noaa-gefs-pds.s3.amazonaws.com/x") == b"ok"          # another host still answers
+
+
+def test_a_hanging_host_is_dropped_after_a_few_waits():
+    s, c = session(Opener(TimeoutError("timed out")))
+    real, s.opener = s.opener, lambda r, t: (c.sleep(t), real(r, t))[1]
+    _drop(s, 5)
+    assert c.t < 5 * 60                             # not ten minutes
+    with pytest.raises(net.HostDown):
+        s.get(HRRR)
+
+
+def test_missing_files_and_one_short_burst_never_count_as_down():
+    s, c = session(Opener(http_error(404)))
+    for _ in range(3):
+        _drop(s, 10)
+        c.t += 60
+    with pytest.raises(urllib.error.HTTPError):
+        s.get(HRRR)
+    s, _ = session(Opener(*[http_error(503)] * 3, b"ok"))
+    assert s.get(HRRR) == b"ok"
+
+
+def test_a_reader_with_no_backup_is_never_held_back():
+    op = Opener(http_error(503))
+    s, _ = session(op)
+    _drop(s, 10)
+    n = len(op.calls)
+    with pytest.raises(urllib.error.HTTPError):
+        s.get(HRRR, even_if_down=True)
+    assert len(op.calls) == n + 4
+
+
+def test_the_blend_is_read_from_its_second_server_when_the_first_is_down():
+    def opener(req, timeout):
+        if "amazonaws" in req.full_url:
+            raise http_error(503)
+        if req.full_url.endswith("gone"):
+            raise http_error(403)
+        return req.full_url.encode()
+    s, _ = session(opener)
+    assert s.get(NOAA) == b"https://nomads.ncep.noaa.gov/pub/data/nccf/com/blend/prod/blend.20261129/12/qmd/x.grib2"
+    with pytest.raises(urllib.error.HTTPError) as e:           # NOMADS says 403 for a file that isn't there
+        s.get(NOAA + "gone")
+    assert e.value.code == 404
+
+
+def test_a_dead_network_does_not_hold_the_run_for_every_host():
+    waits = []
+    s, c = session(lambda r, t: None)
+
+    def hang(req, timeout):
+        waits.append(timeout)
+        c.t += timeout
+        raise TimeoutError("timed out")
+    s.opener = hang
+    for host in ("noaa-hrrr-bdp-pds", "noaa-gefs-pds", "noaa-gfs-bdp-pds"):
+        for i in range(4):
+            with pytest.raises(OSError):
+                s.get(f"https://{host}.s3.amazonaws.com/{i}")
+    assert waits[0] == 30 and waits[-1] == 8 and waits.count(8) == 1 and sum(waits) < 150

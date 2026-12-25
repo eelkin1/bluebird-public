@@ -99,3 +99,14 @@ def _official_alerts_offline(monkeypatch):
     """A push asks the Weather Service what is out for its places (bb.pushofficial): nothing is, unless a test says so."""
     from bb import pushofficial
     monkeypatch.setattr(pushofficial, "READ", lambda lat, lon: [])
+
+
+@pytest.fixture(autouse=True)
+def _no_live_days(monkeypatch):
+    """A window with no number of its own gets one from its days (bb.askextra.by_day), which would read live models here."""
+    from bb import askextra
+    real = askextra.by_day
+
+    def offline(ev, tz, now, windows_fn=None, build_fn=None):
+        return real(ev, tz, now, windows_fn, build_fn) if windows_fn or build_fn else ([], None, [])
+    monkeypatch.setattr(askextra, "by_day", offline)

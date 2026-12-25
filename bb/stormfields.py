@@ -82,25 +82,48 @@ def pack(q: dict) -> dict:
 
 
 def bake(table: dict, get=None) -> dict:
+    """Each way's middle run."""
+    out, draw = _drawer(table, get)
+    return out | {"ways": [q.get("middle") and draw(q["middle"], q["name"]) or None for q in table["ways"]]}
+
+
+def models(table: dict, get=None, left=lambda: True) -> dict | None:
+    """The same for each centre's own middle run of a way, for the page's model switch: {"by": {centre: [one a way, None where the way's
+    own picture will do or too few of its runs go that way]}}. `left`: is there time for another? `short` when there wasn't."""
+    from bb import stormcone
+    out, draw = _drawer(table, get)
+    by: dict = {}
+    for i, q in enumerate(table["ways"]):
+        for fam, k in (q.get("by") or {}).items():
+            row = by.setdefault(fam, [None] * len(table["ways"]))
+            if k["runs"] < stormcone.cfg()["least_runs"] or not k.get("middle") or k["middle"] == q["middle"]:
+                continue
+            if not left():
+                out["short"] = True
+                continue
+            row[i] = draw(k["middle"], f"{q['name']}, {fam}")
+    return out | {"by": by} if any(x for row in by.values() for x in row) or out.get("short") else None
+
+
+def _drawer(table: dict, get):
+    """(what every document of fields says, a function that reads one run's)."""
     c, get = stormtrack.cfg(), get or natens._fetch
     d, every = c["fields"], int(c["steps"]["every_h"])
     t0, runs = cards.parse_utc(table["start_utc"], "start"), {r["model"]: cards.parse_utc(r["cycle_utc"], "cycle") for r in table["model_runs"]}
     a, b = ((cards.parse_utc(x, "window") - t0).total_seconds() / 3600 for x in table["window_utc"])
     steps = [h for h in range(int(a // every) * every, int(b // every) * every + 1, every) if h >= every][: int(d["most_steps"])]
     flat, area = Flat(table["lat"], table["lon"], int(d["cells"]), float(d["km"])), stormtrack.box(table["lat"], table["lon"], c)
-    out = {"steps": steps, "n": int(d["cells"]), "km": d["km"], "ways": [], "gaps": []}
-    for q in table["ways"]:
-        if not q.get("middle"):
-            out["ways"].append(None)
-            continue
-        fam, member = q["middle"]
+    gaps: list[str] = []
+
+    def draw(middle, name: str) -> dict | None:
+        fam, member = middle
         add = round((runs[fam] - t0).total_seconds() / 3600)
         g = ens.with_mirrors(get, ens.mirror_bases("ecmwf", runs[fam])) if fam == "ecmwf" else get
         try:
-            out["ways"].append(pack(one(fam, member, runs[fam], [h - add for h in steps], flat, area, c, g)))
+            return pack(one(fam, member, runs[fam], [h - add for h in steps], flat, area, c, g))
         except net.Throttled:
             raise
         except (OSError, KeyError, ValueError) as x:      # a way without a picture still has its words and its path
-            out["ways"].append(None)
-            out["gaps"].append(f"{q['name']}: no map ({type(x).__name__}: {x})"[:160])
-    return out
+            gaps.append(f"{name}: no map ({type(x).__name__}: {x})"[:160])
+            return None
+    return {"steps": steps, "n": int(d["cells"]), "km": d["km"], "gaps": gaps}, draw

@@ -7,8 +7,8 @@
     "read": ["cards", "taps", "requests", "scenes"],
     "write": ["cards", "scenes"],
     "delete": ["scenes/", "cards/ops~test~"],
-    "files_from": {"cards": ["out/send", "out/charts"], "scenes": ["out/column", "out/land"]},
-    "code_only": ["out/send", "out/charts", "out/column", "out/land", "out/widget"],
+    "files_from": {"cards": ["out/send", "out/charts"], "scenes": ["out/column", "out/land", "out/pageparts"]},
+    "code_only": ["out/send", "out/charts", "out/column", "out/land", "out/widget", "out/pages", "out/pageparts"],
     "typed_from": "out/send"
   },
   "widget": {

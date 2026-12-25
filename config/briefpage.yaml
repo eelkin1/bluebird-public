@@ -1,0 +1,42 @@
+enabled: true
+send: out/pageparts               # the finished page, cut for the app's database
+part_bytes: 200000
+keep_days: 120                    # in the app; after that the briefing shows as written
+time:                             # minutes. The written briefing is already in the app when the designer starts; its push waits this long at most
+  minutes: 10
+  before_release: 2               # a 7:00 briefing's page is in by 6:58 ...
+  least: 5                        # ... or, with less than this left, the briefing goes out on time and the page follows it
+folder: out/pages                 # <folder>/<case>/<run>/ holds the kit and the page; the finished page goes to the app and the case
+
+drive_mph: 55                    # a steady highway pace with no stops, for "where is the car when"; the page says it is assumed
+
+map:
+  pad: 0.18                       # room around the places, as a share of their spread
+  min_km: 260                     # one town still shows the land around it
+  aspect: 1.75                    # width over height
+  px: 1800
+  zoom: 9                         # terrain tiles: about 250 m a pixel in New England
+  max_zoom_px: 6000               # fewer tiles for a very wide map
+  cities: 14
+
+blend:                            # the National Blend's own hours (lower 48): every step as issued, none filled in between
+  bucket: https://noaa-nbm-grib2-pds.s3.amazonaws.com
+  back_h: 12
+  hourly_to: 48                   # one-hour totals this far ahead; six-hour totals after that
+  max_steps: 72
+  route_points: 60                # along a drive
+  grid: [120, 68]                 # cells of each map frame
+  lead_h: 1                       # start this long before now
+  tail_h: 12                      # and go on this long past the last window
+  workers: 8
+
+rivers:
+  near_mi: 8                      # of the route or place
+  most: 8
+  crests: 5
+  api: https://api.water.noaa.gov/nwps/v1
+
+page:
+  max_kb: 1800                    # the finished page, everything in it
+  sizes: {phone: [390, 844], mac: [900, 800]}           # the Mac app gives the page about this much of a 1440 px window
+  rounds: 3                       # looks the designer gets before the written briefing goes out alone

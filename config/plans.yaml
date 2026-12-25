@@ -129,3 +129,8 @@ cards:
   stale_after_h: 30        # one missed 7:05 am run and the Now-tab plan card shows as stale
   list_count: 3            # E18: the Now tab lists the next 3 plans
   display_tz: America/New_York
+about:
+  snow: [snow, snow_major]
+  rain: [rain]
+  wind: [wind]
+  ice: [ice_hi]

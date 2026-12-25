@@ -9,23 +9,38 @@ function lsAt(ymd, hour, tz) {
   for (let i = 0; i < 3; i++) { const m = localMinutes(t, tz), d = lsYmd(t, tz); t += (hour * 60 - m.mins) * 60000 + (Date.parse(ymd) - Date.parse(d)); }
   return t;
 }
-const lsKm = (a, b) => Math.hypot(a.lat - b.lat, (a.lon - b.lon) * Math.cos(a.lat * Math.PI / 180)) * 111;
+const lsKm = kmBetween;
 
-function lsHerePage() {
-  const w = here();
+/** The plan's weather for one stay, if a plan covers it: its days, alerts and judgement (trips/<id>/page). */
+function lsStayPage(stay) {
   for (const plan of model.plans().filter((p) => !p.ended)) {
-    const pg = model.planPage(plan), s = pg && pg.spots.filter((x) => isNum(x.lat) && lsKm(x, w) < 8)[0];
-    if (s && Date.parse(plan.start) <= Date.now() + HOUR) return { plan, spot: s, judgement: pg.judgement };
+    const pg = model.planPage(plan), s = pg && pg.spots.filter((x) => isNum(x.lat) && lsKm(x, stay) < SAME_TOWN_KM)[0];
+    if (s && Date.parse(plan.start) <= (stay.until || Infinity) && Date.parse(plan.start) <= stay.from + HOUR) return { plan, spot: s, judgement: pg.judgement };
   }
   return null;
 }
+const lsStayLocal = (stay) => BluebirdAssist.localFor({ lat: stay.lat, lon: stay.lon, name: stay.place }, allCards());
+function lsWeek() {
+  const parts = [];
+  for (const stay of staysAhead()) { const p = model.hoursFor(stay); if (!p) break; parts.push({ from: stay.from, until: stay.until || Infinity, stay, p }); }
+  if (!parts.length) return null;
+  const key = parts.map((x) => [x.p.place, x.p.card.issued_utc, x.until, x.p.steps.length].join()).join("|");
+  if (lsWeek.key === key) return lsWeek.got;
+  const first = parts[0].p, steps = parts.flatMap((x, i) => x.p.steps.filter((s) => { const t = Date.parse(s[0]); return (!i || t > x.from) && t <= x.until; }));
+  lsWeek.key = key; lsWeek.got = steps.length < 4 ? null : Object.assign({}, first, { steps, parts });
+  return lsWeek.got;
+}
+/** The stretch of the week a moment falls in; a plain chart is all one stretch. */
+const lsPart = (p, t) => (p.parts ? p.parts.find((x) => t < x.until) || p.parts[p.parts.length - 1] : { p, stay: p, from: 0, until: Infinity });
 
 /** Every day the sky shows: its words, high and low, and the numbers that matter that day. Each number names its source. */
 function lsDays(p) {
-  const tz = p.tz, { t0, t1 } = lsSpan(p), page = lsHerePage(), w = here(), local = BluebirdAssist.localFor({ lat: w.lat, lon: w.lon, name: w.place }, allCards()), top = model.top(), used = new Set(), days = [];
-  const items = (top ? top.items : []).map((item) => ({ item, on: lsDayNamed(item.text) })), today = lsYmd(t0, tz), watch = model.watch().filter((x) => (x.level === "heads_up" || x.level === "watching") && x.pic && x.pic.date && [p.place, str(w.p.screen)].includes(str(x.pic.place)) && x.pct != null);
+  const tz = p.tz, { t0, t1 } = lsSpan(p), top = model.top(), used = new Set(), days = [], stays = staysAhead(), has = new Map();
+  const about = (stay) => { if (!has.has(stay)) has.set(stay, { page: lsStayPage(stay), local: lsStayLocal(stay), chart: model.hoursFor(stay) }); return has.get(stay); };
+  const items = (top ? top.items : []).map((item) => ({ item, on: lsDayNamed(item.text) })), today = lsYmd(t0, tz), watch = model.watch().filter((x) => (x.level === "heads_up" || x.level === "watching") && x.pic && x.pic.date && x.pct != null);
   for (let ymd = today; lsAt(ymd, 9, tz) < t1; ymd = lsYmd(lsAt(ymd, 12, tz) + 24 * HOUR, tz)) {
-    const steps = p.steps.filter((s) => lsYmd(s[0], tz) === ymd), name = lsWeekday(ymd), d = { ymd, name, steps, big: [], watch: watch.filter((x) => x.pic.date === ymd) };
+    const stay = stayOn(ymd, stays), { page, local, chart } = about(stay), rows = [chart && chart.place, stay.screen, stay.plan_id].filter(Boolean);
+    const steps = chart ? chart.steps.filter((s) => lsYmd(s[0], tz) === ymd) : [], name = lsWeekday(ymd), d = { ymd, name, steps, big: [], stay, page, chart, rows, town: townOf(stay.place), moved: townOf(stay.place) !== townOf(stays[0].place), watch: watch.filter((x) => x.pic.date === ymd && rows.includes(str(x.pic.place))) };
     const own = page && page.spot.days.find((x) => x.date === ymd), per = local ? arr(obj(local.payload).periods).filter((x) => lsYmd(x.start_utc, tz) === ymd) : [];
     const gusts = own ? [own.day, own.night].map((x) => obj(x).gust_ms).filter(isNum) : [], pops = own ? [own.day, own.night].map((x) => obj(x).pop).filter(isNum) : per.map((x) => parseInt(x.chance, 10) / 100).filter(isNum);
     const k = (key) => (own && isNum(own[key]) ? own[key] : per.map((x) => x[key]).find(isNum));
@@ -70,21 +85,25 @@ function lsStepWords(steps) {
   return (s >= 0.3 ? "Snow in " + Math.round(s * 100) + "% of the model runs." : r >= 0.3 ? "Rain in " + Math.round(r * 100) + "% of the model runs." : c > 70 ? "Cloudy, and mostly dry in the models." : c > 35 ? "Some cloud, and mostly dry in the models." : "Mostly clear and dry in the models.");
 }
 function lsAlerts() {
-  const page = lsHerePage(), w = here(), local = BluebirdAssist.localFor({ lat: w.lat, lon: w.lon, name: w.place }, allCards());
-  const src = page ? page.spot.alerts : local ? arr(obj(local.payload).alerts) : [];
-  return src.map((a) => { const ev = str(a.event); return { event: ev, on: Date.parse(a.onset_utc) || null, off: Date.parse(a.ends_utc) || null, tone: /warning/i.test(ev) ? "red" : /flood|snow|winter|ice|storm/i.test(ev) ? "amber" : "blue",
+  return staysAhead().flatMap((stay, i) => lsStayAlerts(stay).map((a) => Object.assign(a, { stay, place: i ? townOf(stay.place) : "", from: a.on && Math.max(a.on, stay.from), to: Math.min(a.off || Infinity, stay.until || Infinity) }))
+    .filter((a) => (a.on ? a.from < a.to : !i)));
+}
+function lsStayAlerts(stay) {
+  const page = lsStayPage(stay), local = lsStayLocal(stay), src = page ? page.spot.alerts : local ? arr(obj(local.payload).alerts) : [];
+  return src.map((a) => { const ev = str(a.event); return { spot: page ? page.spot : { tz: stay.tz, name: stay.place }, event: ev, on: Date.parse(a.onset_utc) || null, off: Date.parse(a.ends_utc) || null, tone: /warning/i.test(ev) ? "red" : /flood|snow|winter|ice|storm/i.test(ev) ? "amber" : "blue",
     icon: /flood/i.test(ev) ? "flood" : /wind|gale/i.test(ev) ? "wind" : /snow|winter|blizzard/i.test(ev) ? "snow" : /cold|freez|frost|chill/i.test(ev) ? "cold" : "alert", raw: a }; });
 }
 const lsShortTime = (t, tz) => clock(new Date(t).toISOString(), tz).replace(":00", "");
+const lsAlertName = (a) => a.event + (a.place ? " in " + a.place : "");
 function lsAlertWords(a, tz) {
-  if (!a.on || a.on < Date.now()) return a.off ? a.event + " until " + lsShortTime(a.off, tz) + " " + lsWeekday(lsYmd(a.off, tz)).slice(0, 3) : a.event;
-  return a.event + " from " + lsShortTime(a.on, tz);
+  if (!a.on || a.on < Date.now()) return a.off ? lsAlertName(a) + " until " + lsShortTime(a.off, tz) + " " + lsWeekday(lsYmd(a.off, tz)).slice(0, 3) : lsAlertName(a);
+  return lsAlertName(a) + " from " + lsShortTime(a.on, tz);
 }
 
 function lsAlertSpan(a, tz) {
-  if (!a.off) return a.event;
+  if (!a.off) return lsAlertName(a);
   const now = a.on <= Date.now(), d0 = lsYmd(a.on, tz), d1 = lsYmd(a.off, tz), end = lsShortTime(a.off, tz) + " " + lsWeekday(d1).slice(0, 3);
-  return a.event + (now ? " until " + end : ", " + lsShortTime(a.on, tz) + (d0 === d1 ? "" : " " + lsWeekday(d0).slice(0, 3)) + " to " + end);
+  return lsAlertName(a) + (now ? " until " + end : ", " + lsShortTime(a.on, tz) + (d0 === d1 ? "" : " " + lsWeekday(d0).slice(0, 3)) + " to " + end);
 }
 
 // ------------------------------------------------------------------ pieces both layouts use
@@ -108,8 +127,8 @@ function lsBig(b, first) { return h("span.ls-big" + (first ? ".lead" : ""), h("b
 function lsDayBlock(d, i, wide) {
   const evening = i === 0 && localMinutes(Date.now(), LSW.p ? LSW.p.tz : ET).mins >= 15 * 60, hilo = [isNum(d.high) && !evening ? "High " + lsF(d.high) + "°" : "", isNum(d.low) ? (isNum(d.high) && !evening ? "low " : "Low ") + lsF(d.low) + "°" : ""].filter(Boolean).join(", ");
   const big = d.big.filter((b) => !b.plain), show = big.slice(0, wide ? 1 : 2);
-  return h("a.ls-day", { href: "#day-" + d.ymd, "data-ymd": d.ymd, "aria-label": (evening ? "Tonight" : i === 0 ? "Today" : d.name) + ". " + d.text },
-    h("h2", evening ? "Tonight" : i === 0 ? "Today" : d.name, icon("chevron", 20)), wide ? show.map((b, j) => lsBig(b, j === 0)) : null, h("p", d.text), hilo ? h("p.hilo", hilo) : null, wide ? null : show.map((b, j) => lsBig(b, j === 0)));
+  return h("a.ls-day", { href: "#day-" + d.ymd, "data-ymd": d.ymd, "data-town": d.town, "aria-label": (evening ? "Tonight" : i === 0 ? "Today" : d.name) + (d.moved ? " in " + d.town : "") + ". " + d.text },
+    h("h2", evening ? "Tonight" : i === 0 ? "Today" : d.name, icon("chevron", 20)), d.moved ? h("span.ls-in", "In " + d.town) : null, wide ? show.map((b, j) => lsBig(b, j === 0)) : null, h("p", d.text), hilo ? h("p.hilo", hilo) : null, wide ? null : show.map((b, j) => lsBig(b, j === 0)));
 }
 /** Give every day's sentence at most n lines, ending at a whole sentence where one fits. -> the tallest day, px */
 function lsDayLines(week, blocks, n) {
@@ -157,7 +176,7 @@ function lsRange(p) { const { t1 } = lsSpan(p), v = p.steps.filter((s) => Date.p
 // ------------------------------------------------------------------ the screen
 const lsLiveDashboard = VIEWS.dashboard;
 VIEWS.dashboard = () => {
-  const p = model.hoursHere(), top = model.top();
+  const p = lsWeek(), top = model.top();
   if (!p) return h("div.ls-plain", lsLiveDashboard());       // no hourly numbers for here yet: the live screen, in the new frame
   const wide = lsWide(), days = lsDays(p), alerts = lsAlerts(), root = h("div.ls-today" + (wide ? ".wide" : ""), { "data-place": p.place });
   LSW.says = new Map(days.map((d) => [d.ymd, { high: d.high, low: d.low }]));
@@ -165,7 +184,7 @@ VIEWS.dashboard = () => {
   root.append(head);
   const foot = top ? str(top.foot) : "";                       // the Editor's closing line leads into the plans; on the Mac it opens the Plans page
   for (const a of alerts.filter((x) => !x.on)) head.append(h("span.ls-ribbon.flat." + a.tone, icon(a.icon, 20), a.event));
-  root.append(h("div.ls-week", wide || !LSW.phone ? null : { style: { height: LSW.phone.end + "px" } }, ...days.map((d, i) => lsDayBlock(d, i, wide)), ...alerts.filter((a) => a.on).map((a, i) => h("a.ls-ribbon." + a.tone, { href: "#day-" + lsYmd(Math.max(a.on, Date.now()), p.tz), "data-on": a.on, "data-off": a.off || "", "data-row": i }, h("i"), h("span", icon(a.icon, 20), wide ? h("bdi", { "data-full": lsAlertSpan(a, p.tz), "data-name": a.event }, lsAlertSpan(a, p.tz)) : lsAlertWords(a, p.tz)))),
+  root.append(h("div.ls-week", wide || !LSW.phone ? null : { style: { height: LSW.phone.end + "px" } }, ...days.map((d, i) => lsDayBlock(d, i, wide)), ...alerts.filter((a) => a.on).map((a, i) => h("a.ls-ribbon." + a.tone, { href: "#day-" + lsYmd(Math.max(a.from, Date.now()), p.tz), "data-on": a.from, "data-off": isFinite(a.to) ? a.to : "", "data-row": i }, h("i"), h("span", icon(a.icon, 20), wide ? h("bdi", { "data-full": lsAlertSpan(a, p.tz), "data-name": lsAlertName(a) }, lsAlertSpan(a, p.tz)) : lsAlertWords(a, p.tz)))),
     h("a.ls-linehit", { href: "#hours-" + p.place, "aria-label": "Hour by hour" })));
   const plans = model.plans().filter((x) => !x.ended), also = lsAlsoWatching(days), miss = lsMisses(), news = wide ? null : lsNewest(3);
   if (wide) root.append(h("section.ls-strip", { "aria-label": "Your plans" }, ...plans.map((x) => lsPlanItem(x, true)), lsKvilleItem(true),
@@ -177,12 +196,13 @@ VIEWS.dashboard = () => {
 };
 
 /** Put everything where its hour is. Runs after every draw and resize; reads sizes once, then writes. */
-function lsLayout() {
-  const root = document.querySelector("#view > .ls-today, #view .ls-today"), on = !!root, p = on ? model.hoursHere() : null;
+function lsLayout(tight) {
+  const root = document.querySelector("#view > .ls-today, #view .ls-today"), on = !!root, p = on ? lsWeek() : null;
   document.body.dataset.ls = on ? "sky" : "page"; lsPaintArt(); LSW.root.dataset.on = LSW.front.dataset.on = on ? "1" : "";
   if (!on || !p) return;
   const W = document.documentElement.clientWidth, H = window.innerHeight, { t0, t1 } = lsSpan(p), S = LS_FACTS.sky, week = root.querySelector(".ls-week"), old = week.querySelector(".ls-line");
   if (old) old.remove();
+  const plansAt = root.querySelector(".ls-strip"); if (plansAt) { plansAt.classList.toggle("tight", !!tight); plansAt.hidden = tight === "none"; }
   const [lo, hi] = lsRange(p), q = (k) => (k - lo) / (hi - lo);
   if (root.classList.contains("wide")) {
     const px = W / ((t1 - t0) / HOUR), X = (t) => (t - t0) / HOUR * px;         // the whole week fits the window, whatever its width
@@ -192,12 +212,13 @@ function lsLayout() {
     for (let i = xs.length - 1, right = W; i >= 0; i--) right = xs[i] = Math.min(xs[i], right - pitch0);
     blocks.forEach((b, i) => Object.assign(b.style, { left: xs[i] + "px", width: Math.min(290, (i + 1 < xs.length ? xs[i + 1] : W) - xs[i] - 20) + "px" }));
     // top to bottom: the headline, the line (clear of the headline and the round window), the warnings, the days, the plans. A short window gets a flatter line.
-    const box = (sel) => { const n = root.querySelector(sel); return n ? n.getBoundingClientRect() : null; }, said = [box(".ls-head h1"), box(".ls-lede"), box(".ls-now"), box(".ls-notes")].filter((b) => b && b.height), orb = box(".ls-orb"), aside = [box(".ls-newswrap")].filter((b) => b && W >= 1200)[0], strip = root.querySelector(".ls-strip");
+    const box = (sel) => { const n = root.querySelector(sel); return n ? n.getBoundingClientRect() : null; }, said = [box(".ls-head h1"), box(".ls-lede"), box(".ls-now"), box(".ls-notes")].filter((b) => b && b.height), orb = box(".ls-orb"), aside = [box(".ls-newswrap")].filter((b) => b && W >= 1200)[0], strip = root.querySelector(".ls-strip:not([hidden])");
     const headB = Math.max(...said.map((b) => b.bottom)), headR = Math.max(...said.map((b) => b.right)) + 20, pitch = 40, gap = H * 0.02, foot = strip ? strip.getBoundingClientRect().top + parseFloat(getComputedStyle(strip).paddingTop) : H;
     const pts = p.steps.map((x) => [X(Date.parse(x[0])), q(x[1][1])]).filter(([x]) => x > -px && x < W), low = (r) => Math.max(H * 0.47, ...pts.map(([x, k]) => (x < headR ? headB + 84 : aside && x > aside.left - 24 && x < aside.right + 24 ? aside.bottom + 52 : orb && x > orb.left - 24 ? orb.bottom + 52 : 124) + k * r));
     // the days' sentences get as many lines as leave the line room to rise and fall; two at least
     let floor = 0; for (let n = 6; n >= 2; n--) { floor = foot - lsDayLines(week, blocks, n) - pitch * rows - gap - 30; if (low(60) <= floor) break; }
     let r = H * 0.16; while (r > 34 && low(r) > floor) r -= 4;
+    if (low(r) > floor && strip) return lsLayout(tight ? "none" : true);       // no room even so (three warnings, a small window): the plans take less, then wait on their own tab
     const y0 = low(r), Y = (k) => y0 - q(k) * r;
     lsPaintWorld(p, { w: W, h: H, px, across: 1 }); LSW.X = X; LSW.Y = Y; LSW.px = px; LSW.W = W; LSW.H = H;
     week.prepend(lsLine(p, X, Y, false, W, H, false));
@@ -258,8 +279,8 @@ function lsScrub(t) {
   for (const pt of document.querySelectorAll(".ls-line .pt")) pt.style.opacity = Math.abs(+pt.dataset.at - x) < 62 ? 0 : 1;
 }
 function lsAhead(w, hh) {
-  const p = LSW.p, key = [LSW.key, w, hh].join(), doc = lsLand(p.lat, p.lon);
-  if (!doc || lsWide() || LSW.ahead === key) return;   // the Mac paints the whole week at once
+  const p = LSW.p, key = [LSW.key, w, hh].join();
+  if (!lsLandAt(LSW.span.t0) || lsWide() || LSW.ahead === key) return;   // the Mac paints the whole week at once
   LSW.ahead = key; const keep = LSW.t, was = LSW.now;
   for (let t = LSW.span.t0; t < LSW.span.t1; t += HOUR) { LSW.t = t; lsDrawLand(lsMoment(p, t), w, hh); }
   LSW.t = keep; LSW.now = was; LSW.land.dataset.key = ""; lsDrawLand(was, w, hh);

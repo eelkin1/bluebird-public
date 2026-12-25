@@ -1,0 +1,40 @@
+kinds:
+  rain: '\b(rain\w*|showers?|drizzle|precip\w*|downpours?|wet|soak\w*)\b'
+  snow: '\b(snow\w*|flurr\w*|blizzard|dusting|clipper)\b'
+  ice: '\b(ice|icy|sleet|freezing (rain|drizzle)|glaze)\b'
+  wind: '\b(wind\w*|gust\w*|gale)\b'
+  temp: '\b(freez(e|es|ing)|frost\w*|cold\w*|chilly|hot\w*|heat|warm\w*|temperatures?|temps?|degrees|(lows?|highs?)(?! tides?\b))\b|°|\b(hits?|reach(es)?|gets? to|above|below|under|over|drops? to|past) (\d{2,3}|zero)\b(?![.\d]|,\d|:| ?(mph|miles?|knots?|kt|in( of\b|[.?!,]|$)|inch|"|”|%|percent|feet|foot|ft|minutes?|hours?|days?|weeks?|years?|members?|am\b|pm\b))'
+  thunder: '\b(thunder\w*|lightning)\b'
+  flood: '\b(flood\w*|surge)\b'
+  sky: '\b(cloud\w*|sun|sunny|sunshine|fog\w*|visibility|clear)\b'
+wants:
+  change: "\\b(changed?|moved|gone (up|down)|different) since\\b|\\b(has|have|did) (the |my |this )?[a-z' ]{0,40}\\b(changed?|moved?)\\b|\\bany (change|different)\\b"
+  amount: '\bhow much\b|\bhow many inches\b|\btotal (snow|rain)\w*\b|\b(snow|rain)fall total'
+  timing: '(^|[.?!,]\s*|\band )when (will|does|is|do|should|would|can)\b|\bwhat time\b|\bhow long\b'
+  daily: '\b(each|every|per) (day|night)\b|\bday[- ]by[- ]day\b|\bdaily\b|\b(which|what|how many) (of the )?(days?|nights?|mornings?|afternoons?)\b|\bwhen\b[^.?!]{0,60}\b(over|in|during|within) the (next|coming) (\w+ )?(days|weeks?)\b|\b(next|coming) (\w+ )?(days|weeks?)\b[^.?!]{0,40}\bwhen\b'
+  chance: '\b(odds|chances?|likely|likelihood|probability)\b|(^|[.?!]\s*|\band )(will|is|are|does) (it|there)\b|^will\b'
+  general: "\\bhow('s|’s| is| will| does)?\\b[^.?!]{0,20}\\bweather\\b|\\bweather\\b[^.?!]{0,30}\\blook|\\bwhat('s|’s| is| will)?\\b[^.?!]{0,12}\\bweather\\b"
+# A question for reasons, not for a forecast (only when it names no weather).
+not_a_forecast: '\b(why|explain|how (sure|confident|do you|does|did)|what do you mean|who)\b'
+# A general question about a stay is covered when the answer speaks to each of these.
+general_needs: [temp, [rain, snow], wind]
+# How many days ahead a day-by-day answer goes (bb.askextra).
+most_days: 16
+# The replay of real past questions (bb.asktest): files that shape an answer; a change to any of them reruns it at the next
+# daily rehearsal, and it runs at least this often.
+replay:
+  every_days: 14
+  files:
+    - bb/askcheck.py
+    - bb/askextra.py
+    - bb/asktest.py
+    - bb/chat.py
+    - bb/dayodds.py
+    - bb/plainwx.py
+    - config/plainwx.yaml
+    - config/dayodds.yaml
+    - bb/quickpull.py
+    - config/askcheck.yaml
+    - ops/run-steps/ask-replay.md
+    - ops/run-steps/desk-request.md
+    - evals/asked/

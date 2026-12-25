@@ -138,7 +138,8 @@ def _safe(get, u: str) -> bytes:
 
 def issuance_rows(issued: date, idx_getter=None, msg_getter=None,
                   pts: dict[str, tuple[float, float]] | None = None, run: datetime | None = None,
-                  members_out: dict | None = None) -> list[dict]:
+                  members_out: dict | None = None, warm: bool = False) -> list[dict]:
+    """`warm` (the live screen): snow in air too warm for it isn't counted, as in the briefing (bb.warmsnow)."""
     c = run or cycle(issued)
     jobs = resolve(issued, idx_getter, run)
     if not jobs:
@@ -150,6 +151,13 @@ def issuance_rows(issued: date, idx_getter=None, msg_getter=None,
     field: dict[tuple, dict[str, float]] = {}
     for (key, _, _), m in zip(jobs, msgs):
         field[key] = tripnbm.values(m, pts)
+    if warm:
+        from bb import warmsnow
+        hrs = {f for d in cfg()["days"] for f in day_buckets(d, c, issued if run else None)}
+        snowy = {(m, f, p) for m in {k[0] for k in field} for f in hrs for p in pts
+                 if field[(m, f, "APCP")][p] > 0 and field[(m, f, "CSNOW")][p] > 0}
+        for m, f, p in warmsnow.steps(snowy, c, pts, idx_getter, msg_getter, int(cfg()["workers"])):
+            field[(m, f, "CSNOW")][p] = 0.0
     totals: dict[tuple[int, str], dict[str, float]] = {}
     for d in cfg()["days"]:
         hrs = day_buckets(d, c, issued if run else None)

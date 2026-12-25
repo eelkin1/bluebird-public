@@ -30,6 +30,7 @@ from pathlib import Path
 from bb.minute import sky as K
 from bb.minute import skydoc as D
 from bb.minute import skymodel as M
+from bb.minute import skyunder as U
 
 UTC = dt.timezone.utc
 PROTOCOL = "2025-06-18"
@@ -71,7 +72,11 @@ def ensure(deps: dict, root: Path, fetch) -> None:
 def small(look: dict, every: int) -> dict:
     """A look as one step of the last hour: every other cell, no wide view, no picture detail."""
     out = {k: look[k] for k in ("at", "sat", "over", "low", "words", "base_said", "missing") if k in look}
-    for k in ("near", "rain"):
+    for k in ("near", "under", "rain"):
+        if k == "under":
+            if k in look:
+                out[k] = look[k]               # the model's own 3 km cells are few already
+            continue
         g = look.get(k)
         if g and g.get("gz"):
             lay = K.unpack(g)
@@ -87,14 +92,17 @@ def small(look: dict, every: int) -> dict:
 class Sky:
     """Looks, newest first. `make(spot, at, scan)` and `model(spot, at)` are passed in, so tests run offline."""
 
-    def __init__(self, desk, cfg: dict, root: Path, make=None, model=None, newest=None, clock=lambda: dt.datetime.now(UTC)):
+    def __init__(self, desk, cfg: dict, root: Path, make=None, model=None, newest=None, under=None, clock=lambda: dt.datetime.now(UTC)):
         self.desk, self.c, self.root, self.clock = desk, cfg, root, clock
         self._make, self._model = make or self._real_make, model or self._real_model
+        self._under = under or self._real_under
         self._newest = newest or (lambda spot, at: K.newest(spot["lat"], spot["lon"], at, cfg, desk.get))
         self.lock, self.busy = threading.Lock(), threading.Lock()
         self.now: dict[str, dict] = {}            # spot: {look, seen}
         self.hour: dict[str, list[dict]] = {}
         self.models: dict[str, dict] = {}         # spot: {hour, doc}
+        self.unders: dict[str, dict] = {}         # spot: {hour, prof}, the model's cloud by height
+        self.reports: dict[str, dict] = {}        # spot: the airports' last reports
         self.want: list[dict] = []                # other places whose HRRR sky was asked for
         self.told: set[str] = set()
 
@@ -102,7 +110,7 @@ class Sky:
     def _real_make(self, spot: dict, at: dt.datetime, scan: dict | None) -> dict:
         back_seat()
         ensure(self.c["deps"], self.root, self.desk.get_range)
-        return D.make(spot, at, self.c, self.desk.get, self.desk.get_range, scan)
+        return D.make(spot, at, self.c, self.desk.get, self.desk.get_range, scan, self.prof(spot, at), self.reports.setdefault(self.key(spot), {}))
 
     def _real_model(self, spot: dict, at: dt.datetime) -> dict:
         ready = self.desk.c["hrrr"]["ready_min"]
@@ -110,6 +118,18 @@ class Sky:
             return M.frames(spot, at, self.c, self.desk.get_range, ready)
         except OSError:                          # the newest run is late
             return M.frames(spot, at, self.c, self.desk.get_range, ready + 60)
+
+    def _real_under(self, spot: dict, at: dt.datetime) -> dict:
+        ready = self.desk.c["hrrr"]["ready_min"]
+        try:
+            return U.fetch(spot, at, self.c, self.desk.get_range, ready)
+        except OSError:
+            return U.fetch(spot, at, self.c, self.desk.get_range, ready + 60)
+
+    def prof(self, spot: dict, at: dt.datetime) -> dict | None:
+        """The model's cloud by height for a spot, while its hour is near enough to `at`."""
+        p = (self.unders.get(self.key(spot)) or {}).get("prof")
+        return p if p and abs((p["valid"] - at).total_seconds()) <= 60 * self.c["under"]["hold_min"] else None
 
     @staticmethod
     def key(spot: dict) -> str:
@@ -146,7 +166,7 @@ class Sky:
                 self.now[k] = {"look": look, "asked": at}
                 keep = {self.key(self.here() or spot), k}
                 for old in sorted((x for x in self.now if x not in keep), key=lambda x: self.now[x]["asked"])[:max(0, len(self.now) - self.c["keep"]["places"])]:
-                    self.now.pop(old), self.models.pop(old, None)
+                    self.now.pop(old), self.models.pop(old, None), self.unders.pop(old, None), self.reports.pop(old, None)
             return look
         finally:
             give_back()
@@ -184,6 +204,8 @@ class Sky:
             except K.Unseen:
                 name = "none"
             new = have is None or name not in (None, have.get("scan"))
+            if name != "none":
+                self.beneath(spot, at)
             look = self.fresh(spot, scan, again=new)
             with self.lock:
                 if new and (look.get("none") or name is None or D.iso(K.started(name)) == look["at"]):
@@ -196,7 +218,31 @@ class Sky:
                     self.hour[k] = sorted([*got, small(look, self.c["loop"]["every"])], key=lambda q: q["at"])
                 self.model(spot, at)
         while self.want:
-            self.model(self.want.pop(0), at)
+            spot = self.want.pop(0)
+            self.model(spot, at)
+            had = self.prof(spot, at)
+            self.beneath(spot, at)
+            if had is None and self.prof(spot, at):
+                with self.lock:
+                    if self.key(spot) in self.now:       # made without it: the next ask makes it anew
+                        self.now[self.key(spot)]["asked"] = at - dt.timedelta(days=1)
+
+    def beneath(self, spot: dict, at: dt.datetime) -> None:
+        """The model's cloud by height, once for each half hour. Without it the look still comes, and says its depth is a guess."""
+        k, hour = self.key(spot), self.half(at)
+        kept = self.unders.get(k) or {}
+        if kept.get("hour") == hour or self.full():
+            return
+        try:
+            prof = self._under(spot, at)
+        except (OSError, ValueError, LookupError) as e:
+            self.desk.bad("sky depth", e)
+            prof = kept.get("prof")
+        else:
+            self.desk.ok("sky depth")
+        finally:
+            give_back()
+        self.unders[k] = {"hour": hour, "prof": prof}
 
     @staticmethod
     def half(at: dt.datetime) -> str:

@@ -68,3 +68,10 @@ def test_no_run_step_leans_on_the_old_tool_alone():
         text = (steps / f"{name}.md").read_text()
         assert "ops/run-steps/app-tools.md" in text, name
         assert "ArtifactData" not in text or "If your session has ArtifactData instead" in text, name
+
+
+def test_calls_name_whole_paths_whatever_the_driver_wrote(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "p.json").write_text("{}")
+    [[e]] = appdb.calls([{"doc_id": "d", "file_path": "p.json"}], "scenes", {})
+    assert e["file_path"] == str(tmp_path / "p.json")

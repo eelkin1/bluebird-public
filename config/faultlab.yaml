@@ -1,0 +1,24 @@
+# The sealed test copy (bb.faultlab). `allow`: the only sites a play may read; everything else is refused in the shim,
+# whatever the code asks for. Never add the app, GitHub, api.anthropic.com or the alert server.
+allow: ["*.open-meteo.com", "*.weather.gov", "*.noaa.gov", "aviationweather.gov", "mesonet.agron.iastate.edu", "mtarchive.geol.iastate.edu",
+        "data.rcc-acis.org", "data.ecmwf.int", "nasstatus.faa.gov", "noaa-*-pds.s3.amazonaws.com",
+        "ecmwf-forecasts.s3.eu-central-1.amazonaws.com", "elevation-tiles-prod.s3.amazonaws.com"]
+# Open-Meteo counts its free allowance by address, and cloud addresses are shared: a play that isn't told to (--ask-all) uses only
+# replies already saved, so a day of drills can't use up what the live runs need.
+saved_only: ["*.open-meteo.com"]
+sources:
+  nws: {what: "National Weather Service: forecasts, warnings, observations", hosts: ["api.weather.gov"]}
+  iowa: {what: "Iowa State: station reports, warnings, soundings", hosts: ["mesonet.agron.iastate.edu", "mtarchive.geol.iastate.edu"]}
+  airports: {what: "aviationweather.gov: airport reports", hosts: ["aviationweather.gov"]}
+  open-meteo: {what: "Open-Meteo: every model it carries", hosts: ["*.open-meteo.com"]}
+  ensembles: {what: "Open-Meteo's ensemble server only", hosts: ["ensemble-api.open-meteo.com"]}
+  blend: {what: "National Blend of Models (Amazon)", hosts: ["noaa-nbm-grib2-pds.s3.amazonaws.com"]}
+  gefs: {what: "American ensemble (Amazon)", hosts: ["noaa-gefs-pds.s3.amazonaws.com"]}
+  gfs: {what: "American model (Amazon)", hosts: ["noaa-gfs-bdp-pds.s3.amazonaws.com"]}
+  hrrr: {what: "HRRR short-range model (Amazon)", hosts: ["noaa-hrrr-bdp-pds.s3.amazonaws.com"]}
+  european: {what: "European ensemble, both copies", hosts: ["data.ecmwf.int", "ecmwf-forecasts.s3.eu-central-1.amazonaws.com"]}
+  wpc: {what: "Weather Prediction Center: snow and ice odds", hosts: ["ftp-wpc.ncep.noaa.gov"]}
+  nomads: {what: "NOAA's model server: the Canadian members' backup", hosts: ["nomads.ncep.noaa.gov"]}
+  tides: {what: "NOAA's water service: tide gauges", hosts: ["api.water.noaa.gov"]}
+  amazon: {what: "Everything NOAA keeps at Amazon", hosts: ["noaa-*-pds.s3.amazonaws.com"]}
+  all: {what: "The whole internet", hosts: ["*"]}

@@ -60,6 +60,11 @@ the night (00Z to 18Z windows match NBM's).
 
 **Answer the question as asked.** E1 is the
 question in Owner's own terms, and the briefing's headline is E1:
+- "It", "there" or "the trip" is what the conversation was about: read `chat_in.history` and `chat_in.forecast` in his request (or
+  the messages above, in chat) before you frame. A question about rain, then "a full
+  briefing on it", must never get a briefing led by snow.
+- A question that names no kind of weather ("how's the weather there?") is about whatever stands out at that place on those days.
+  Pull first if you don't know: a windstorm is led by wind, a soaking by rain. Snow leads only when snow stands out or he asked.
 - Its window is the whole period he named. Don't split it into sub-windows; code gives
   one number for a window that runs past the models' reach (members first, past years for the
   rest).
@@ -69,19 +74,21 @@ question in Owner's own terms, and the briefing's headline is E1:
   of amounts); "will it freeze?" = a low at or below 32°F (273.15 K);
   "will it storm?" or "will there be thunder?" = a thunderstorm at the place, variable `thunderstorm`, statistic
   `any`, threshold `>= 1`, units `"1"`, playbook `convective`. Ask it for the hours he'll be out, not a whole day.
-- If code can't number his exact question, still make it E1 (it goes in words) and add the
-  nearest event code can number; the briefing's first line says plainly which is which.
+- His exact question is E1 even when no model counts it (a closed road, black ice): the forecasters' own odds give it a number.
+  Add the nearest thing the models do count beside it.
+- A drive is a place of kind `route` with its stops in order as `waypoints`, one every hour or so of driving; code counts it at the
+  likeliest stop. "Is it safe to drive?" is about whatever could stop the trip: flooding rain, wind, snow or ice.
 - Add at most one decision-sized event after it (for example an inch of snow, the amount that
   disrupts travel) and say in its wording why that amount.
 Then:
 
 1. `uv run --frozen python -m bb.answers snap out/question-RUN.json`. When an event is about one of
    Owner's trips (same amount, the trip's place, most of the trip), code gives it the trip's own window,
-   so the briefing answers the same question as his trip card. Keep what it wrote.
+   so the briefing answers the same question as his trip card. It also adds the exact things he asked in chat lately about this
+   place and these days (`he_asked`, events marked `asked`). Keep what it wrote. The briefing gives every `asked` event its number
+   and word above the fold, first when it leads; never "the odds you were given still stand" without the number.
 2. `uv run --frozen python -m bb.question check out/question-RUN.json`. Fix and repeat until ok.
-   It refuses a case where no event has a code number. Events in `words_only` get no number
-   (for example precipitation type on a route): keep one only if it matters, and frame the
-   numbered events first.
+   `words_only` lists what no model counts. That is fine: the forecasters number it themselves.
 3. `uv run --frozen python -m bb.case new out/question-RUN.json --run RUN` (gives CASE).
 4. `uv run --frozen python -m bb.case lock CASE --run RUN`
 
@@ -95,7 +102,12 @@ Then:
    non-meteorologist, leading with the answer and code's number (if you don't cite one, code puts
    "Code's first number: ..." first, so don't write a lean that disagrees with it): the likely
    outcome with the number as `{{ref:REF.events.0.p|pctword}}`
-   (index per event, from 0), the main uncertainty in words, what the NWS says (its key messages
+   (index per event, from 0), naming what it is the chance of with `{{ref:q-E1.line|line}}` (E1's own words, such as "3 inches or more
+   of rain"), and anything else he asked for: `...events.0.before.p` and `.before.now_p` when he asks what changed (the American
+   ensemble alone, then and now), `...events.0.by_day.N.p` when he asks day by day, `...events.0.amounts.FAMILY.p50|in` for how
+   much rain or snow, `...events.0.gusts.days.N.ms|mph` for how windy (the Weather Service's top gust that day; `.was_ms` is what it
+   said before, when he asks what changed), and `...events.0.water` for coastal flooding: when the water peaks at the nearest tide
+   gauge and how far that is from flooding (`.short_m|in`, below 0 when it is over). There is no chance for that one. Then the main uncertainty in words, what the NWS says (its key messages
    and any alert, paraphrased; numbers only by ref), and when the full briefing lands. When an
    event's `basis` is `history` (no forecast reaches its dates yet), say so and give past years
    by ref: "in a typical year it happened in `{{ref:REF.events.0.history_hits|count}}` of the last
@@ -103,8 +115,8 @@ Then:
    American, European and Canadian ensembles averaged, the same start the full briefing uses: say
    so in plain words, and that the team will refine it. If an earlier briefing on this question
    exists, don't tell him to set its number aside; code's number leads and the full briefing says
-   what changed. An event with no number at all: say the team
-   will work it out. Never type a probability word ("unlikely", "likely" ...): words come only
+   what changed. An event with no number: go and find what you can (the Weather Service's warnings and storm
+   reports: `uv run --frozen python -m bb.ground --case CASE`; the web), answer in words, and say the forecasters will put odds on it. Never type a probability word ("unlikely", "likely" ...): words come only
    from a `pctword` ref, and lint removes a sentence that types one.
 3. `uv run --frozen python -m bb lint --case CASE --run RUN --quick` (it writes `quick.md` with
    anything untraced removed).

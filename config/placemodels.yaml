@@ -1,0 +1,30 @@
+dir: data/records/models
+api: "https://previous-runs-api.open-meteo.com/v1/forecast"     # each model's own forecast as it stood 1 and 2 days before (free)
+first_day: "2024-02-10"       # the archive's first whole day
+leads: [1, 2]
+# Every number is read at the four six-hourly marks a day (the one nearest local midnight and the three after it, about 1 and 7 am
+# and pm): the only hours every model gives itself, so no model is graded on hours somebody filled in for it.
+marks: 4
+obs_within_min: 35            # the airport report nearest a mark, this near
+wet_mm: 0.25                  # a hundredth of an inch in the 24 hours is a wet day, forecast or measured
+wet_hours: 2                  # or rain or snow reported in this many separate hours, where the gauge says nothing
+hours_min: 20                 # hours with a report, of 24, before a day's rain counts
+same_town_km: 50              # a place this near a home base is measured at that home base's own airport
+station_km: 80                # further than this is no airport "there"
+ahead_days: 14                # a trip this close starts collecting its place's history, so it is ready on arrival
+share_min: 0.9                # a model with this share of the days ran throughout; the others are set against those on the days they share
+short_min: 180                # a shorter record joins the list from this many days (or from share_min of a shorter span), else it is set apart
+days_few: 30                  # "so far" under this many days
+lean_k: 0.5556                # reads warm or cold by this much on average (1 F) is worth saying
+# The daily job (bb.watchdog, in the Scorecard's hour)
+daily: {timeout_s: 40, days_max: 30, history_max: 20, seconds_max: 60}    # history_max: a model's quarter-year at a new place is one piece; this many a day
+models:
+  wn2: {api: google_weathernext2_ensemble_mean, name: WeatherNext, say: WeatherNext, by: "Google's AI model, version 2; Bluebird's own forecasts use version 3"}
+  ecmwf: {api: ecmwf_ifs025, name: European model, say: the European model, by: "The European Centre's model"}
+  aifs: {api: ecmwf_aifs025_single, name: European AI, say: the European AI, by: "The European Centre's AI model", used: false}
+  gfs: {api: gfs_seamless, name: American model, say: the American model, by: "The US Weather Service's models, GFS and HRRR"}
+  icon: {api: icon_seamless, name: German model, say: the German model, by: "The German weather service's ICON", used: false}
+  gem: {api: gem_seamless, name: Canadian model, say: the Canadian model, by: "The Canadian weather service's models"}
+  arpege: {api: meteofrance_seamless, name: French model, say: the French model, by: "Météo-France's ARPEGE and AROME", used: false}
+  ukmo: {api: ukmo_seamless, name: British model, say: the British model, by: "The UK Met Office's model", used: false}
+  nbm: {api: ncep_nbm_conus, name: National Blend, say: the National Blend, by: "The US Weather Service's blend of many models", us: true}

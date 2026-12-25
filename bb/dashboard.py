@@ -140,7 +140,8 @@ def gather(now: datetime, root: Path | None = None, batch: Path | None = None) -
             one = (f" Chance of {units.render(an['line_m'], 'length', 0)} or more over the whole stay: {an['shown']}."
                    if an.get("shown") and an.get("line_m") else "")      # step 3 3.1: the trip's one answer
             stay[pp.get("plan_id")] = f"{pp['status_line']}.{one}".replace("..", ".")
-            here_too = " This counts the plan's own days only. He lives here, so the days after matter too." if pp.get("at_home") else ""
+            here_too = " This counts the plan's own days only. He lives here, so the days after matter too." if pp.get("at_home") and not (
+                (end := sweep._parse(pp.get("end") or "")) and whereabouts.at(end + timedelta(hours=1), root=root)["source"] == "trip") else ""
             plan_wx.append(fig(f"{pp['title']}: {pp['status_line']}{one}{here_too}", "Bluebird's plan watch"))
     except Exception:  # noqa: BLE001 - a plan card that can't be built never stops the Dashboard
         pass
@@ -196,6 +197,7 @@ def inputs_key(g: dict) -> str:
     """What the Editor reads, without the clock"""
     import hashlib
     here = {k: v for k, v in (g.get("here") or {}).items() if k not in ("local_time", "sun")}
+    here["stays"] = [s["place"] if not n else (s["from_utc"], s["place"]) for n, s in enumerate(here.get("stays") or [])]
     health = g.get("health") or {}
     from bb import planpage
     keep = {"here": here, "figures": [f for f in g.get("figures") or [] if not f.get("plan")],
@@ -231,6 +233,23 @@ def keep_top(top: dict, now: datetime, root: Path | None = None, batch: Path | N
                              "top": {k: v for k, v in top.items() if k != "held_from"}}, indent=1, sort_keys=True) + "\n")
 
 
+def _days_ahead(here: dict, local: datetime, n: int) -> list[str]:
+    """The town each coming day belongs to, so no day's weather is told for the wrong place."""
+    from bb import whereabouts
+    got = here.get("stays") or []
+    if len({s["place"] for s in got}) < 2:
+        return []
+    runs: list[list] = []
+    for d in (local.date() + timedelta(days=k) for k in range(n)):
+        town = whereabouts.town_on(d.isoformat(), got)["place"]
+        if runs and runs[-1][0] == town:
+            runs[-1][2] = d
+        else:
+            runs.append([town, d, d])
+    return ["Which town each day belongs to: " + "; ".join(f"{a:%A}" + (f" to {b:%A}" if a != b else "") + f" in {t}" for t, a, b in runs)
+            + ". Speak of a day's weather only for that day's town.", ""]
+
+
 def write_brief(run: str, now: datetime, root: Path | None = None, batch: Path | None = None) -> Path:
     from bb import pack
     root = root or config.ROOT
@@ -240,6 +259,7 @@ def write_brief(run: str, now: datetime, root: Path | None = None, batch: Path |
     lines = [f"# Dashboard brief {run}", "",
              f"It is {g['local']:%A %-d %B, %-I:%M %p} where Owner is: {g['here']['place']}"
              + (f" ({g['here']['line']})" if g['here'].get('line') else "") + ".", "",
+             *_days_ahead(g["here"], g["local"], int(c["plan_days"])),
              "## Who reads this", "", pack.seat_card(now, root), "",
              "## Figures (attach by id; never type a digit)", ""]
     lines += [f"- {f['id']}: {f['text']} [{f['source']}]" for f in g["figures"]] or ["- none this hour"]

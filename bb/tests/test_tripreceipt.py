@@ -74,7 +74,9 @@ def test_rain_that_came_anyway_is_on_the_receipt(root, monkeypatch):
     record(root, "2038-01-16T22:00:00Z", 0.05, 0.1)
     results(monkeypatch, snow=hap(False, 0.0), rain=hap(True, 0.04))
     r = tr.build(PLAN, NOW, root, saved=[])
-    assert [x["group"] for x in r["rows"]] == ["snow", "rain"] and r["rows"][1]["measured"] == "1.6 in of rain"
+    assert [x["group"] for x in r["rows"]] == ["rain"] and r["rows"][0]["measured"] == "1.6 in of rain"
+    r = tr.build(PLAN | {"want": {"what": "snow", "prefer": "yes", "groups": ["snow"]}}, NOW, root, saved=[])
+    assert [x["group"] for x in r["rows"]] == ["snow", "rain"]
 
 
 def test_a_day_s_chance_is_graded_on_that_day(root, monkeypatch):

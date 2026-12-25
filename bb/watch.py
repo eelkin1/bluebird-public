@@ -91,7 +91,7 @@ def wind_words(rec: dict) -> dict[tuple[str, str], list[str]]:
     at = towns(rec)
     out: dict[tuple[str, str], list[str]] = {}
     for f in sorted(rec.get("flags") or [], key=lambda f: f["source"] == "nws_grid"):       # a product's name before the forecast
-        if f["group"] == "wind" and f["source"] != "airports" and f["place"] in at \
+        if f["group"] == "wind" and f["source"] not in ("airports", "town_wind") and f["place"] in at \
                 and f["what"] not in out.setdefault((f["place"], f["date"]), []):
             out[(f["place"], f["date"])].append(f["what"])
     return out
@@ -233,6 +233,9 @@ def places(now: datetime, root: Path | None = None) -> tuple[list[dict], dict, l
         except (KeyError, TypeError, ValueError):
             pass
         out.append(q)
+    for p in [*homes, *coming]:
+        if not p.get("here") and (gone := whereabouts.away(p, now, int(wcfg()["days"]), float(config.load("near")["same_town_km"]), root=root)):
+            p["away"] = gone
     out += _spots(root, seen, notes, homes)
     return out, where, notes
 
@@ -281,7 +284,11 @@ class Sources:
     split_families: Callable[[float, float, list, dict], tuple] | None = None
     scorecard: bool = True          # the replay places' daily scorecard rows (blend_votes); the morning screen only
     gusts: Callable[[float, float], dict[str, float]] = lambda lat, lon: {}    # NWS forecast: {local date: top gust, m/s}
+    rain: Callable[[float, float, list, dict], tuple] = lambda lat, lon, wins, thr: ({}, [])      # ensemble members' rain over a storm
+    tide: Callable[[float, float, datetime, datetime], dict | None] = lambda lat, lon, now, until: None    # bb.tide.reading
+    town_wind: Callable[[list, dict, date], list[dict]] = lambda places, gusts, today: []       # bb.townwind.rows
     keep: object | None = None      # bb.enskeep.Keep: the last good ensemble pull, saved into the record
+    last: object | None = None      # bb.lastgood.LastGood: the last good answer of the Blend and the Weather Service, saved too
     beside: Callable[[float, float, list, dict], tuple] = lambda lat, lon, wins, thr: ({}, [])
 
 
@@ -296,6 +303,11 @@ def live_sources(refresh_at: datetime | None = None, keep=None) -> Sources:
             return tripnbm.issuance_rows(d, pts=pts, cycles=tripnbm.refresh_cycles(refresh_at))
         return tripnbm.issuance_rows(d, pts=pts)
 
+    def town_wind(places: list, gusts_: dict, today: date) -> list[dict]:
+        from bb import townwind
+        at = refresh_at or datetime.now(timezone.utc)
+        return townwind.rows(places, gusts_, today, at, lambda day, pts: townwind.blend(day, pts, at))
+
     def _exists(u: str) -> bool:
         try:
             s.get(u, None, cache=False)
@@ -309,9 +321,9 @@ def live_sources(refresh_at: datetime | None = None, keep=None) -> Sources:
             run = tripgefs.refresh_run(refresh_at, _exists)
             if run is None:
                 return [{"hazard": "gap"}]
-            rows = tripgefs.issuance_rows(d, pts=pts, run=run, members_out=mem)
+            rows = tripgefs.issuance_rows(d, pts=pts, run=run, members_out=mem, warm=True)
         else:
-            rows = tripgefs.issuance_rows(d, pts=pts, members_out=mem)
+            rows = tripgefs.issuance_rows(d, pts=pts, members_out=mem, warm=True)
         # members' day totals (no "p": never a wire), for the trip line's whole-stay count
         return rows + [{"hazard": "members", "date": dt, "place": pl, "totals": {m: round(v, 5) for m, v in t.items()}}
                        for (dt, pl), t in sorted(mem.items())]
@@ -361,6 +373,10 @@ def live_sources(refresh_at: datetime | None = None, keep=None) -> Sources:
             out += [str((f.get("attributes") or {}).get("stormname") or "a storm") for f in doc.get("features") or []]
         return out
 
+    def tides(lat: float, lon: float, now: datetime, until: datetime) -> dict | None:
+        from bb import tide
+        return tide.reading(lat, lon, now, until, s)
+
     cache = {}
 
     def wn3s(place: str):
@@ -380,6 +396,10 @@ def live_sources(refresh_at: datetime | None = None, keep=None) -> Sources:
         return snowfamilies.windows(lat, lon, wins, thr, fams=dict(snowfamilies.FAMILIES, gefs=snowfamilies.GEFS_OM),
                                     timing_keys=("stay",), keep=keep)
 
+    def rain(lat: float, lon: float, wins: list, thr: dict) -> tuple:
+        from bb import snowfamilies
+        return snowfamilies.windows(lat, lon, wins, thr, fams=snowfamilies.QUICK_FAMILIES, var="precipitation", keep=keep)
+
     def beside(lat: float, lon: float, wins: list, thr: dict) -> tuple:
         from bb import snowfamilies
         return snowfamilies.windows(lat, lon, wins, thr, get=snowfamilies.beside_get(), fams=snowfamilies.BESIDE, keep=keep)
@@ -390,7 +410,7 @@ def live_sources(refresh_at: datetime | None = None, keep=None) -> Sources:
                                     fams=dict(snowfamilies.FAMILIES, gefs=snowfamilies.GEFS_OM))
 
     return Sources(nbm, gefs, spc, alerts, heat_index, cones, wn3s, wpcs, families, split_families,
-                   scorecard=refresh_at is None, gusts=gusts, keep=keep, beside=beside)
+                   scorecard=refresh_at is None, gusts=gusts, tide=tides, rain=rain, town_wind=town_wind, keep=keep, beside=beside)
 
 
 def wn3_days(series, tz: str = "America/New_York", wet_m_per_h: float | None = None) -> dict:
@@ -526,8 +546,9 @@ def _own_window(p: dict) -> tuple[datetime, datetime] | None:
     return (a, b) if b > a else None
 
 
-def _stay_shares(day_members: list[dict], thr: dict) -> dict | None:
+def _stay_shares(day_members: list[dict], thr: dict, town: bool = False) -> dict | None:
     """Whole-stay shares from per-day member totals"""
+    from bb import snowlive
     if not day_members or any(not m for m in day_members):
         return None
     ms = set.intersection(*(set(m) for m in day_members))
@@ -535,10 +556,8 @@ def _stay_shares(day_members: list[dict], thr: dict) -> dict | None:
         return None
     out = {}
     for hz, t in thr.items():
-        if hz == "snow_hi":
-            out[hz] = sum(1 for m in ms if max(d[m] for d in day_members) >= t - 1e-9) / len(ms)
-        else:
-            out[hz] = sum(1 for m in ms if sum(d[m] for d in day_members) >= t - 1e-9) / len(ms)
+        tot = [(max if hz == "snow_hi" else sum)(d[m] for d in day_members) for m in ms]
+        out[hz] = snowlive.chance(tot, t) if town else sum(1 for v in tot if v >= t - 1e-9) / len(ms)
     return out
 
 
@@ -580,16 +599,16 @@ def trip_ensembles(pls: list[dict], odds: list[dict], dates: set[str], src: "Sou
                     stay_runs[c] = ps["init_utc"]
                 if key == "stay" and isinstance(ps.get("timing"), dict) and c not in stay_t:
                     stay_t[c] = ps["timing"]              # timing from all three (the GRIB GEFS has no 3-hour blocks)
-                if c in votes.get(key, {}):               # the GRIB GEFS vote stands where it exists
+                if c in votes.get(key, {}) and not ps.get("town"):      # the GRIB GEFS vote stands where it exists, but for the town formula
                     continue
                 share = {hz: ps[hz] for hz in thr if hz in ps}
                 if key == "stay" and "snow_hi" in thr:    # major storm over the stay: 4 in within one day
                     dm = [(fam.get(d) or {}).get(f, {}).get("members") for d in days]
-                    st = _stay_shares(dm, thr) if all(dm) else None
+                    st = _stay_shares(dm, thr, bool(ps.get("town"))) if all(dm) else None
                     if st:
                         share["snow_hi"] = st["snow_hi"]
                 votes.setdefault(key, {})[c] = share
-                if key == "stay" and isinstance(ps.get("members"), dict) and c not in stay_m:
+                if key == "stay" and isinstance(ps.get("members"), dict) and (c not in stay_m or ps.get("town")):
                     stay_m[c] = [float(v) for v in ps["members"].values() if v is not None]
         if stay_m and p.get("role") == "plan":
             asks.append((p, wins[-1:], votes))
@@ -764,13 +783,93 @@ def _alert_flags(alerts: list[dict], pid: str, today: date, now: datetime) -> li
         ev = a.get("event") or ""
         g = "heat" if ev in HEAT_EVENTS else "tropical" if ev in TROP_EVENTS else \
             "rain" if ev in FLOOD_EVENTS and today.month in wcfg()["flood_months"] else \
-            wcfg()["warning_groups"].get(ev) or ("wind" if ev in wcfg()["wind_products"] else None)
+            wcfg()["warning_groups"].get(ev) or ("wind" if ev in wcfg()["wind_products"] else "coastal" if ev in wcfg()["coastal_products"] else None)
         if g:
             on = (a.get("onset") or a.get("sent") or now.isoformat())
-            d = datetime.fromisoformat(on.replace("Z", "+00:00")).astimezone(TZ).date()
-            out.append({"place": pid, "group": g, "date": max(d, today).isoformat(), "source": "nws",
-                        "what": ev, "rise": None if ev in wcfg()["wind_products"] else "first"})
+            d = max(datetime.fromisoformat(on.replace("Z", "+00:00")).astimezone(TZ).date(), today)
+            # Every day it covers, so one that starts before a trip and runs into it still counts there. The screen's days
+            # end at 06Z (1 am in winter), so an advisory "until 1 am Friday" is Thursday's.
+            last = max(d, (datetime.fromisoformat(a["ends"].replace("Z", "+00:00")) - timedelta(hours=1, seconds=1)).astimezone(TZ).date()
+                       if a.get("ends") else d)
+            for i in range((min(last, d + timedelta(days=int(wcfg()["days"]) - 1)) - d).days + 1):
+                out.append({"place": pid, "group": g, "date": (d + timedelta(days=i)).isoformat(), "source": "nws",
+                            "what": ev, "rise": None if ev in wcfg()["wind_products"] else "first"})
     return out
+
+
+def _tides(cards_: list[dict], pls: list[dict], src: "Sources", now: datetime, gaps: list[str]) -> None:
+    """Each coastal flooding card gets the nearest tide gauge's highest water ahead (bb.tide). No gauge, or no answer: the
+    card still names the product."""
+    at = {p["id"]: p for p in pls}
+    for c in cards_:
+        p = at.get(c["place"])
+        if c["group"] != "coastal" or not p:
+            continue
+        start, end = _day_window(c["first"])[0], _day_window(c["last"])[1]
+        try:
+            got = src.tide(p["lat"], p["lon"], max(now, start), end)
+            if got:
+                c["tide"] = got
+        except Exception as e:  # noqa: BLE001
+            gaps.append(f"tide {c['place']}: {type(e).__name__}"[:160])
+
+
+def _rain_more(cards_: list[dict], odds: list[dict]) -> None:
+    """Each heavy-rain card with a percentage also carries the chance of the bigger amount, on the days it was tested for. A Flood
+    Watch alone gets none: the Blend saying little there would read as an answer to the Watch."""
+    m = wcfg()["rain_more"]
+    for c in cards_:
+        ps = [float(r["p"]) for r in odds if r["hazard"] == m["hazard"] and r["place"] == c["place"] and r["source"] == "nbm"
+              and c["first"] <= r["date"] <= c["last"] and int(r["day"]) <= m["days"]] if c["group"] == "rain" and c.get("p_max") is not None else []
+        if ps:
+            c["more"] = {"p": max(ps), "event_m": m["event_m"]}
+
+
+def _storm_first(c: dict, back: int) -> str:
+    """The storm's first day: the one in the case's id, which stays as days pass, at most `back` days before the card's."""
+    began = c["id"][-10:] if re.fullmatch(r"\d{4}-\d\d-\d\d", c["id"][-10:]) else c["first"]
+    return min(c["first"], max(began, (date.fromisoformat(c["first"]) - timedelta(days=back)).isoformat()))
+
+
+def _storm_tested(p: dict, used: list[str], first: str, last: str, today: date) -> bool:
+    """The past-storm test covers this number: its two ensembles, near its airports, one or two days not yet begun, up to four days out."""
+    from bb import anyplace
+    t = wcfg()["rain_storm"]["tested"]
+    a, b = date.fromisoformat(first), date.fromisoformat(last)
+    if sorted(used) != sorted(wcfg()["rain_storm"]["vote"]) or a < today or (b - a).days >= t["days"] or (b - today).days >= t["ahead_days"]:
+        return False
+    spots = json.loads((config.ROOT / t["airports"]).read_text())
+    return any(anyplace.km(p["lat"], p["lon"], la, lo) <= float(t["near_km"]) for la, lo in spots.values())
+
+
+def rain_storms(cards_: list[dict], pls: list[dict], src: "Sources", gaps: list[str], today: date) -> None:
+    """Each heavy-rain card gets the chance of each amount over all its days together: a storm that crosses midnight can bring
+    3 inches with no single day near 2. It counts from the day the case began, so "in all" doesn't drop as the storm goes by (the hours already
+    past are the same models' own short-range estimate). The American and European average where both answer, else whatever did. Fewer than `least_votes` ensembles: the card stands as it was, and the gap is written down."""
+    m = wcfg()["rain_storm"]
+    at = {p["id"]: p for p in pls}
+    thr = {str(a): float(a) for a in m["amounts_m"]}
+    for c in cards_:
+        p = at.get(c["place"])
+        if c["group"] != "rain" or not p or c.get("storm"):
+            continue
+        first = _storm_first(c, int(m["back_days"]))
+        start, end = _day_window(first)[0], _day_window(c["last"])[1]
+        try:
+            got, g = src.rain(p["lat"], p["lon"], [("storm", start, end)], thr)
+        except Exception as e:  # noqa: BLE001 - the card stands without it
+            got, g = {}, [f"{type(e).__name__}: {e}"]
+        gaps += [f"rain {c['place']} {x}"[:160] for x in g]
+        votes = {CENTRES.get(f, f): v for f, v in (got.get("storm") or {}).items()}
+        if len(votes) < int(m["least_votes"]):
+            continue
+        used = [f for f in m["vote"] if f in votes]
+        used = used if len(used) == len(m["vote"]) else sorted(votes)
+        c["storm"] = {"first": first, "last": c["last"], "start_utc": cards.utc_text(start), "end_utc": cards.utc_text(end), "used": used,
+                      "tested": _storm_tested(p, used, first, c["last"], today),
+                      "odds": [{"m": a, "p": round(sum(votes[f][k] for f in used) / len(used), 4)} for k, a in thr.items()],
+                      "votes": {f: {k: round(v[k], 4) for k in thr} for f, v in votes.items()},
+                      "runs": {f: v["init_utc"] for f, v in votes.items()}}
 
 
 def _home_has(f: dict, home: list[dict]) -> bool:
@@ -797,6 +896,13 @@ def _airport_wind(by_airport: dict[str, list[dict]], rows: list[dict], dates: li
 def airport_words(x: dict) -> str:
     of = units.render(cfg()["hazards"]["wind"]["event_gust_ms"], "speed", 0)
     return f"{x['airport']}, nearby: {render.pct_text(x['airport_p'])} chance of gusts over {of}. Expect a little less in town"
+
+
+def town_wind_words(x: dict, pls: list[dict]) -> str:
+    """What the tested town chance is a chance of (JC-FL-4): an open spot, as an airport's gauge is, not a street."""
+    of = units.render(cfg()["hazards"]["wind"]["event_gust_ms"], "speed", 0)
+    name = next((str(p.get("name") or "").split(",")[0] for p in pls if p["id"] == x["place"]), "")
+    return f"{render.pct_text(x['p'])} chance of gusts over {of} {date.fromisoformat(x['date']):%a} in the open{' near ' + name if name else ''}"
 
 
 def heat_line(lp: str | None) -> dict | None:
@@ -930,12 +1036,22 @@ def screen(now: datetime, run: str, src: Sources, root: Path | None = None,
     headups: list[dict] = []
     pts_jump = cfg()["hazards"]["model_jump"]["points"] / 100.0
     airport_wind = _airport_wind(by_airport, air, dates)
+    in_town = towns({"places": pls})
+    town_wind: list[dict] = []
+    try:
+        town_wind = src.town_wind([p for p in pls if p["id"] in in_town and p["id"] not in quiet], gusts, today)
+    except Exception as e:  # noqa: BLE001
+        gaps.append(f"town wind: {type(e).__name__}: {e}"[:160])
+    said_town = town_wind if wcfg()["town_wind"]["shown"] else []         # off: still worked out and scored, on no card or push
+    for x in said_town:
+        if x["p"] >= cfg()["hazards"]["wind"]["trip_p"] - 1e-9:
+            flags.append({"place": x["place"], "group": "wind", "date": x["date"], "source": "town_wind", "rise": None, "what": town_wind_words(x, pls)})
+    fitted = {(x["place"], x["date"]) for x in said_town}
     spoken = wind_words({"places": pls, "flags": flags})
     for x in airport_wind:
-        if x["said"] and (x["place"], x["date"]) not in spoken:
+        if x["said"] and (x["place"], x["date"]) not in spoken and (x["place"], x["date"]) not in fitted:
             flags.append({"place": x["place"], "group": "wind", "date": x["date"], "source": "airports", "rise": None,       # never a push
                           "what": airport_words(x)})
-    in_town = towns({"places": pls})
     p_base = cfg()["heads_up"]["p_base"]
     prev_wire = {(w["place"], w["group"], w["date"]): w for w in (prev or {}).get("wires", [])}
     prev_day = (prev or {}).get("local_date")
@@ -994,12 +1110,23 @@ def screen(now: datetime, run: str, src: Sources, root: Path | None = None,
            "wires": [wire[k] for k in sorted(wire)], "trips": trips, "flags": flags, "jumps": jumps,
            "headups": headups, "shown": shown, "gaps": gaps,
            "wn3": wn3_shown, "wpc_shown": wpc_shown, "trip_days": trip_days(pls, odds, dates, ens),
-           "blend_days": blend, "nws_gusts": gusts, **({"airport_wind": airport_wind} if airport_wind else {}), **({"station_wires": station_wires} if station_wires else {})}
+           "blend_days": blend, "nws_gusts": gusts, **({"airport_wind": airport_wind} if airport_wind else {}), **({"town_wind": town_wind} if town_wind else {}), **({"station_wires": station_wires} if station_wires else {})}
+    rec["cards"] = cards_from(rec, prev)
+    _tides(rec["cards"], pls, src, now, gaps)
+    _rain_more(rec["cards"], odds)
+    rain_storms(rec["cards"], pls, src, gaps, today)
+    save_pull(rec, src)
+    return rec
+
+
+def save_pull(rec: dict, src: "Sources") -> None:
+    if src.last is not None:
+        rec["last_good"] = src.last.dump()
+        rec["kept"] = src.last.kept()
+        rec["gaps"] += [e for e in src.last.errors if e not in rec["gaps"]]
     pull = src.keep.dump() if src.keep is not None else {}
     if pull:
         rec["ens_pull"] = pull
-    rec["cards"] = cards_from(rec, prev)
-    return rec
 
 
 def cards_from(rec: dict, prev: dict | None = None) -> list[dict]:
@@ -1037,6 +1164,7 @@ def cards_from(rec: dict, prev: dict | None = None) -> list[dict]:
     untested = {(t["place"], t["group"]) for t in rec["trips"] if t.get("untested")}
     in_town, windy = towns(rec), wind_words(rec)
     near = {(x["place"], x["date"]): x for x in rec.get("airport_wind") or [] if x["said"]}
+    fitted = {(x["place"], x["date"]): x for x in (rec.get("town_wind") or [] if wcfg()["town_wind"]["shown"] else [])}       # tomorrow's tested chance, where there is one
     gust = {(f["place"], f["date"]): f["gust_ms"] for f in rec["flags"] if f.get("gust_ms")}
     out = []
     old_cases = [c for c in (prev or {}).get("cards", [])]
@@ -1094,7 +1222,14 @@ def cards_from(rec: dict, prev: dict | None = None) -> list[dict]:
                             c["airport"], c["airport_words"] = at["airport"], airport_words(at)
                             if not ps:
                                 c["why"] = c["airport_words"]
-                if (pl, g) in untested:
+                    town = next((fitted[(pl, x)] for x in run if (pl, x) in fitted), None)
+                    if town:
+                        c["town"] = {"p": town["p"], "date": town["date"], "words": town_wind_words(town, rec["places"])}
+                        if not say:              # it replaces the Blend's own chance and the airports' words
+                            c.update(p_max=None, why=c["town"]["words"])
+                            for k in ("reads_low", "airport", "airport_words", "source", "rest_of_day"):
+                                c.pop(k, None)
+                if (pl, g) in untested and not c.get("town"):
                     c["untested"] = True
                 sh = [folded[(pl, g, x)] for x in run if (pl, g, x) in folded]
                 if sh:   # the biggest shift inside the case
@@ -1149,6 +1284,12 @@ def ens_keep(now: datetime, root: Path | None = None):
     return enskeep.load([runs_dir(root), (root or config.ROOT) / wcfg()["refresh"]["out_dir"]], now)
 
 
+def with_last_good(src: Sources, now: datetime, root: Path | None = None) -> Sources:
+    """`src`, answering from the last good reading when the Blend or the Weather Service is down (bb.lastgood)."""
+    from bb import lastgood
+    return lastgood.wrap(src, lastgood.load([runs_dir(root), (root or config.ROOT) / wcfg()["refresh"]["out_dir"]], now))
+
+
 def summary(rec: dict) -> list[str]:
     out = [f"screen {rec['run']} ({rec['local_date']}): {len(rec['places'])} places, {len(rec['wires'])} wires, "
            f"{len(rec['trips'])} trips, {len(rec['flags'])} flags, {len(rec['jumps'])} jumps, "
@@ -1180,7 +1321,7 @@ def main(argv: list[str] | None = None) -> int:
         print("\n".join(summary(rec)))
         return 0
     now = datetime.fromisoformat(a.at.replace("Z", "+00:00")) if a.at else datetime.now(timezone.utc)
-    rec = screen(now, a.run, live_sources(keep=ens_keep(now, root)), root, prev=latest(root, before=a.run))
+    rec = screen(now, a.run, with_last_good(live_sources(keep=ens_keep(now, root)), now, root), root, prev=latest(root, before=a.run))
     p = write(rec, root)
     print("\n".join(summary(rec)))
     print(f"wrote {p}")

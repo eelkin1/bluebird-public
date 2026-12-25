@@ -69,8 +69,10 @@ ALERT_FIELDS = ("event", "severity", "urgency", "certainty", "onset", "ends", "e
 
 def parse_alerts(doc: dict, text: bool = False) -> list[dict]:
     """Active alerts at a point, newest first, with only the fields a card needs; `text` adds the office's own words."""
+    if not isinstance(doc.get("features"), list):       # an empty list says "no alerts"; a reply without one says nothing
+        raise NwsError("alerts: the reply has no list of alerts")
     out = []
-    for f in doc.get("features") or []:
+    for f in doc["features"]:
         p = f.get("properties") or {}
         out.append({k: p.get(k) for k in ALERT_FIELDS + (("description", "instruction") if text else ())} | {"id": p.get("id")})
     return sorted(out, key=lambda a: a.get("sent") or "", reverse=True)

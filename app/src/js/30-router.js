@@ -1,19 +1,16 @@
 const TABS = ["dashboard", "plans", "briefings", "kville", "scorecard"];
 const VIEWS = {};          // name -> () => Node   (each tab file registers its views)
-const SUB_TAB = { plan: "plans", column: "dashboard", sky: "dashboard", storm: "dashboard", hours: "dashboard", knows: "dashboard", team: "briefings", briefing: "briefings", room: "briefings", score: "scorecard" };
-const OLD_TALK = ["chat", "argue", "cross", "conference"];
+const SUB_TAB = { plan: "plans", column: "dashboard", sky: "dashboard", storm: "dashboard", hours: "dashboard", knows: "dashboard", briefing: "briefings", room: "briefings", score: "scorecard" };
 
 function parseHash(hash) {
   const raw = String(hash || "").replace(/^#/, "").toLowerCase();
   if (TABS.includes(raw)) return { tab: raw, sub: null, arg: null };
   if (raw === "knows") return { tab: "dashboard", sub: raw, arg: null };
   if (raw === "sky" || raw === "storm") return { tab: "dashboard", sub: raw, arg: "" };
-  if (raw === "team") return { tab: "dashboard", sub: "team", arg: "" };
   if (/^scorecard-[a-z]+$/.test(raw)) return { tab: "scorecard", sub: "score", arg: raw.slice(10) };
-  const m = /^(plan|briefing|room|chat|argue|cross|conference|team|column|sky|storm|hours)-(.+)$/.exec(raw);
+  const m = /^(plan|briefing|room|column|sky|storm|hours)-(.+)$/.exec(raw);
   if (m && /^[a-z0-9-]+$/.test(m[2])) {
     const arg = m[2].replace(/^-/, "").replace(/^.*--/, "");
-    if (OLD_TALK.includes(m[1])) return { tab: "briefings", sub: "team", arg };
     return { tab: SUB_TAB[m[1]], sub: m[1], arg };
   }
   return { tab: store.get("tab") && TABS.includes(store.get("tab")) ? store.get("tab") : "dashboard", sub: null, arg: null };
@@ -21,9 +18,15 @@ function parseHash(hash) {
 /** The route in the address bar. The model-data screen is part of the Status page (step 4 Q4): an old #data link opens that. */
 function readHash() {
   if (/^#data$/i.test(location.hash)) { state.openStatus = true; history.replaceState(null, "", "#dashboard"); }
+  const talk = /^#(?:team|chat|argue|cross|conference)(?:-([a-z0-9-]+))?$/i.exec(location.hash);
+  if (talk) {
+    const id = str(talk[1]).toLowerCase().replace(/^.*--/, "");
+    state.openTalk = { case: id };
+    history.replaceState(null, "", "#" + (id ? "briefing-" + id : state.route ? hashOf(state.route) : "dashboard"));
+  }
   return parseHash(location.hash);
 }
-function hashOf(r) { return r.sub === "score" ? "scorecard-" + r.arg : r.sub ? (r.sub === "knows" || (["team", "sky", "storm"].includes(r.sub) && !r.arg) ? r.sub : r.sub + "-" + r.arg) : r.tab; }
+function hashOf(r) { return r.sub === "score" ? "scorecard-" + r.arg : r.sub ? (r.sub === "knows" || (["sky", "storm"].includes(r.sub) && !r.arg) ? r.sub : r.sub + "-" + r.arg) : r.tab; }
 function go(name) {
   const h2 = "#" + name;
   if (location.hash !== h2) location.hash = h2; else route();
@@ -49,7 +52,7 @@ function render(navigated) {
   pendingRender = false;
   applySky();
   const r = state.route, name = r.sub || r.tab;
-  if (navigated && ["briefing", "room", "team"].includes(r.sub) && typeof seeAnswersFor === "function") seeAnswersFor(r.arg);
+  if (navigated && ["briefing", "room"].includes(r.sub) && typeof seeAnswersFor === "function") seeAnswersFor(r.arg);
   if (navigated) seeRoute();
   let node;
   try {
@@ -61,7 +64,7 @@ function render(navigated) {
   }
   const off = offlineNote();
   if (off) node.prepend(off);
-  const ws = typeof workStrip === "function" && !["team", "briefings", "dashboard", "hours"].includes(name) ? workStrip() : null;   // step 3 C1-9 (those three list open requests themselves)
+  const ws = typeof workStrip === "function" && !["briefings", "dashboard", "hours"].includes(name) ? workStrip() : null;   // step 3 C1-9 (those list open requests themselves)
   if (ws) { const m = node.querySelector(":scope > .masthead"); if (m) m.after(ws); else node.prepend(ws); }
   const pv = name === "dashboard" ? previewNote() : null;
   if (pv) node.prepend(pv);
@@ -78,13 +81,15 @@ function render(navigated) {
     if (t.dataset.tab === r.tab) t.setAttribute("aria-current", "page"); else t.removeAttribute("aria-current");
   }
   renderChrome();
+  renderChat();
+  if (state.openTalk && state.ready) { const about = state.openTalk.case ? aboutOf("briefing-" + state.openTalk.case) : null; state.openTalk = null; openChat(about ? { about } : {}); }
   if (state.openStatus && state.ready) { state.openStatus = false; openStatus(); }
   if (typeof kvTabShown === "function") kvTabShown();
   document.documentElement.setAttribute("data-drawn", "1");   // app/src/guard.js: this render finished (4.1 layer 1)
 }
 const keptValues = {};
-document.addEventListener("input", (ev) => { const n = ev.target; if (n && n.id && /^(INPUT|SELECT|TEXTAREA)$/.test(n.tagName) && n.id !== "ask-input") keptValues[n.id] = n.value; });
-document.addEventListener("change", (ev) => { const n = ev.target; if (n && n.id && /^(INPUT|SELECT|TEXTAREA)$/.test(n.tagName) && n.id !== "ask-input") keptValues[n.id] = n.value; });
+document.addEventListener("input", (ev) => { const n = ev.target; if (n && n.id && /^(INPUT|SELECT|TEXTAREA)$/.test(n.tagName) && n.id !== "ask-input" && n.id !== "chat-input") keptValues[n.id] = n.value; });
+document.addEventListener("change", (ev) => { const n = ev.target; if (n && n.id && /^(INPUT|SELECT|TEXTAREA)$/.test(n.tagName) && n.id !== "ask-input" && n.id !== "chat-input") keptValues[n.id] = n.value; });
 function restoreValues(root) {
   for (const [id, v] of Object.entries(keptValues)) { const n = root.querySelector("#" + CSS.escape(id)); if (n) n.value = v; }
 }
@@ -100,7 +105,7 @@ function renderChrome() {
   const ph = { dashboard: "Type anything…", briefings: "Ask about a briefing…", kville: "Type anything…",
     plans: "Tell Bluebird about a plan…", scorecard: "Ask why a call went wrong…" };
   const input = $("ask-input");
-  input.placeholder = state.route.sub === "team" ? "Ask Bluebird…" : (window.matchMedia("(min-width: 900px)").matches ? "Type anything: ask, plan, undo…" : (ph[state.route.tab] || "Type anything…"));
+  input.placeholder = (window.matchMedia("(min-width: 900px)").matches ? "Type anything: ask, plan, undo…" : (ph[state.route.tab] || "Type anything…"));
   if (typeof renderRail === "function") renderRail();
 }
 
@@ -110,7 +115,7 @@ VIEWS.missing = () => h("div", masthead(), h("p.empty", "Nothing here. ", h("a",
 function viewTitle(r) {
   if (r.sub === "score") return "Scorecard, " + (SC_PAGES[r.arg] || SC_PAGES.how).toLowerCase();
   const names = { dashboard: "Dashboard", briefings: "Briefings", kville: "K-ville", plans: "Plans", scorecard: "Scorecard", knows: "What Bluebird knows",
-    plan: "Plan", briefing: "Briefing", room: "Desk room", team: "Ask Bluebird", hours: "Hour by hour" };
+    plan: "Plan", briefing: "Briefing", room: "Desk room", hours: "Hour by hour" };
   return names[r.sub || r.tab] || "Bluebird";
 }
 

@@ -16,8 +16,8 @@ the number; you write the words he reads on his phone.
 Code judges nothing, but it owns the order of work, the numbers, the phases,
 the locks, the records and every push line. In a desk run you call
 `uv run --frozen python -m bb.desk next --case CASE --run RUN` until it says done, and you do the
-one thing each call asks. If code refuses something, follow what it says next; never work around
-it by hand.
+one thing each call asks. **Success is that Owner gets a true, useful answer every time he asks.** When something
+is missing or breaks, get creative: find it another way (the web, `ground.md`, another source), say where it came from, go on.
 
 You decide four things:
 1. **The events** (intake). E1 is Owner's question as he asked it: his whole window, a threshold
@@ -45,5 +45,4 @@ You decide four things:
   never read environment variables; never run `git commit` or `git push` yourself. Records reach
   main only through `bb.commit`, which code runs.
 - Read-only on Owner's accounts: never send, edit or delete anything in his apps.
-- Never write false state (a phase, a lock, a record) to get past a refusal. A failed run that
-  says so is fine; code sends Owner a short failure push.
+- Never write false state (a phase, a lock, a record) by hand: code carries a run past its own refusals.

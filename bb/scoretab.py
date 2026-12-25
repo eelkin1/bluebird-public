@@ -172,7 +172,7 @@ def _row(a: dict, said: dict, scored: list[dict], outcome: dict, basis, saved: l
     verdict = None
     if base is not None:
         bb_ = (base["p"] - y) ** 2
-        verdict = "same as the computer models" if abs(bt - bb_) < 1e-9 else (
+        verdict = "same as the computer models" if abs(bt - bb_) < 1e-9 or 100 * abs(said["p"] - base["p"]) < settings()["same_pct"] - 1e-6 else (
             "closer than the computer models" if bt < bb_ else "further than the computer models")
     names = config.load("deskroom")["guidance_names"]
     guide = []
@@ -466,10 +466,10 @@ def usage_card(now: datetime, root: Path, version: str | None = None, writer: st
 
 def all_cards(now: datetime, root: Path | None = None, version: str | None = None, writer: str = "scoretab") -> list[dict]:
     """Every Scorecard card; one that fails is left out (the others still go)."""
-    from bb import proof, recordcard
+    from bb import lookcard, proof, recordcard
     root = root or config.ROOT
     out = []
-    for fn in (proof.card, cases_card, archive_card, kville_card, seats_card, recordcard.card, usage_card):
+    for fn in (proof.card, cases_card, archive_card, kville_card, seats_card, recordcard.card, lookcard.card, usage_card):
         try:
             c = fn(now, root, version, writer)
         except Exception:  # noqa: BLE001

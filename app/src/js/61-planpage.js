@@ -80,12 +80,12 @@ function judgeCard(j, plan, known) {
   return c;
 }
 function dayList(s) {
-  const box = h("div.card.day-list");
+  const box = h("div.card.day-list", { "data-place": plainPlaces(s.name) });
   for (const d of s.days) {
     const gust = dayMax(d, "gust_ms"), wind = dayMax(d, "wind_ms"), g = isNum(gust) ? gust : wind;
     box.append(h("details.day-row", { "data-day": d.date }, h("summary",
       h("div.dr-d", h("b", dateLabel(d.date)), h("div.small", dayWords(d))),
-      h("div.dr-t.tabnum", h("span", tempOf(d.high_k)), h("span.lo", tempOf(d.low_k))),
+      h("div.dr-t.tabnum", { "data-say": `high ${tempOf(d.high_k)}, low that night ${tempOf(d.low_k)}` }, h("span", tempOf(d.high_k)), h("span.lo", tempOf(d.low_k))),
       h("div.dr-w.small.tabnum", h("div", dayWet(d)), h("div", isNum(g) ? (g === gust ? "gusts " : "wind ") + round(msToMph(g)) + " mph" : ""))),
       h("div.dr-more", ...[["Day", d.day], ["Night", d.night]].filter(([, x]) => x && str(x.text)).map(([k, x]) => h("p", h("b", k + ". "), x.text)))));
   }
@@ -93,16 +93,16 @@ function dayList(s) {
   return box;
 }
 function wantParts(plan, daily) {
-  const c = h("div.card.plan-want"), dg = plan.type === "trip" ? null : dayGroups(plan);
+  const c = h("div.card.plan-want"), trip = plan.type === "trip", dg = snowTrip(plan) ? null : dayGroups(plan);
   if (str(plan.status_line)) c.append(h("p.plan-status", plan.status_line));
-  if (plan.type !== "trip") {
-    c.append(...hoursLines(plan));
+  if (!snowTrip(plan)) {
+    if (!trip) c.append(...hoursLines(plan));
     if (plan.meter) c.append(meterBar(plan.meter));
-    if (dg) c.append(dg);
+    if (dg) c.append(h("p.small", CHANCE_KEY), dg);
   } else if (arr(plan.days).length) {
     const one = oneAnswer(plan.answer), dots = twentyDots(plan.dots), band = startBand(plan.band);
     if (one) c.append(one);
-    c.append(dayBars(plan, { big: true }));
+    c.append(h("p.small", "Chance of " + gword(planGroup(plan)) + " each day:"), dayBars(plan, { big: true }));
     if (dots) c.append(...[dots, splitDots(plan)].filter(Boolean));
     if (band) c.append(band);
     if (arr(plan.days).some((d) => Object.values(d).some((x) => x && x.untested))) c.append(h("p.small", "Untested here: the snow line hasn't been checked against this place's history yet."));
@@ -116,7 +116,13 @@ function wantParts(plan, daily) {
 /** No daily forecast on the page card (abroad, or just added): the town's own from bb.localcast, when the app has it. */
 function townDays(plan) { const t = townForecast(plan); return t ? h("div.card", t) : null; }
 function planAsk(plan) {
-  return h("button.btn.block", { type: "button", onclick: () => { openTeam("", ""); setTimeout(() => { const i = $("ask-input"); i.value = "About my plan " + planTitle(plan) + ": "; i.focus(); }, 60); } }, "Ask about this " + (plan.type === "flight" ? "flight" : plan.type === "trip" ? "trip" : "plan"));
+  return h("button.btn.block", { type: "button", onclick: () => openChat({ about: aboutOf("plan-" + plan.id) }) }, "Ask about this " + (plan.type === "flight" ? "flight" : plan.type === "trip" ? "trip" : "plan"));
+}
+function planQuestionRow(r) {
+  const row = requestRow(r), turn = arr(obj(obj(r.reply).chat).turns)[0], said = r.status === "done" ? str(turn && turn.text) || (r.reply ? answerPreview(r.reply) : "") : "";
+  const at = row.querySelector(".req-body");
+  if (said && at) at.append(h("p.small.req-said", firstSentences(said, 1)));
+  return row;
 }
 VIEWS.plan = (id) => {
   const root = h("div.plan-page", h("a.back", { href: "#plans" }, "‹ Plans")), plan = model.plan(id);
@@ -161,7 +167,7 @@ VIEWS.plan = (id) => {
   const bs = model.planBriefings(plan), qs = model.planQuestions(plan);
   add("Briefings about this " + (f ? "flight" : plan.type === "trip" ? "trip" : "plan"),
     bs.length ? h("div.card.blist", ...bs.slice(0, 12).map((b) => briefRow({ list: [b], title: plainPlaces(cap(b.question)) }))) : null,
-    qs.length ? h("div.card.req-box", ...qs.slice(0, 6).map(requestRow)) : null,
+    qs.length ? h("div.card.req-box", ...qs.slice(0, 6).map(planQuestionRow)) : null,
     !bs.length && !qs.length ? h("p.serif.i.hint", "None yet. Ask anything about this " + (f ? "flight" : plan.type === "trip" ? "trip" : "plan") + " and the answer is kept here.") : null,
     plan.ended ? null : planAsk(plan));
   if (!plan.ended && (pg || plan.card)) root.append(h("p.small.plan-fresh", freshness(pg ? pg.card : plan.card) + ". Bluebird checks every hour."));

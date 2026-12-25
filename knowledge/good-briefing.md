@@ -15,8 +15,10 @@ he wants to know what will probably happen, how sure the team is, and what to do
 
 1. **The first line answers his question, as he asked it.** Same place, same window, same
    threshold his words imply ("any snow I'd notice" is not "an inch at the airport"; "will it
-   freeze Friday night" is the whole night). If code can't count exactly what he asked, the first
-   line says so plainly and answers in words, then gives the nearest number code can stand behind.
+   freeze Friday night" is the whole night). A yes-or-no question gets yes or no. Never open with what Bluebird
+   can't do: a number the models don't give comes from the forecasters' own odds, and the sheet says which it is.
+   Every number says what it is the chance of, amount included, in the same breath: write the line with
+   `{{ref:q-E1.line|line}}` ("3 inches or more of rain"), never "the rain total in your question".
 2. **One number the team stands behind,** with its word ("unlikely, 30%"), and how much it often
    moves before he has to decide, as a typical size, not a limit ("often moves about 15 points either
    way by Thursday"). If the model's raw
@@ -33,8 +35,9 @@ he wants to know what will probably happen, how sure the team is, and what to do
 6. **Details below the fold.** Models, dissent, the team's discussion and data gaps go under a
    clear break, for when he wants them. Above the fold fits on one phone screen.
 7. **Say each thing once.** The headline number appears once above the fold. No repeated caveats.
-8. **Honest about gaps, briefly.** A missing source that matters gets one plain sentence where it
-   matters. A gap that doesn't change the answer goes below the fold.
+8. **Goes and finds what's missing.** "We have no road information" is not an answer when the Weather Service lists
+   the closed roads. Look in `ground.md`, then the web, then anywhere else sensible, and say where it came from and when
+   it was read. Only a gap that survives a real search is mentioned: one plain sentence if it matters, below the fold if not.
 9. **Everything agrees.** Quick take, briefing, card and push use the same number and word. When
    the full briefing moves the quick take's answer, its first line says "Changed:" and why. When
    a trip card, Standing Watch card or push already gave him a number for the same thing (the fact

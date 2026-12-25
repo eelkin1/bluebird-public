@@ -40,6 +40,7 @@ def lines(rec: dict) -> list[dict]:
             return {**ln, "status": "gap"}
         return {**ln, "status": "ok", **({} if p is None else {"p_raw": round(float(p), 4)})}
 
+    old = {k["source"] for k in rec.get("kept") or []}       # an earlier reading shown again is no new forecast by that model
     twice = {q["id"] for q in rec.get("places", []) if isinstance(q, dict) and q.get("covered_by")}   # scored at its home base
     words = watch.wind_words(rec)
     unseen = rec.get("station_wires", [])
@@ -53,9 +54,9 @@ def lines(rec: dict) -> list[dict]:
         if g != "wind" or (w["place"], w["date"]) not in words:
             out.append(pred("watch_screen", ev, frame, w.get("p"), lead_days=lead, line=w.get("line"),
                             source=w.get("source"), tuned=w.get("line") is not None, **({"on_screen": False} if w in unseen else {})))
-        if w.get("nbm_p") is not None:
+        if w.get("nbm_p") is not None and "nbm" not in old:
             out.append(pred("nbm", ev, frame, w["nbm_p"], lead_days=lead))
-        if w.get("source") == "gefs" and w.get("p") is not None:
+        if w.get("source") == "gefs" and w.get("p") is not None and "gefs" not in old:
             out.append(pred("gefs", ev, frame, w["p"], lead_days=lead))
     in_town = watch.towns(rec) - twice
 
@@ -70,6 +71,8 @@ def lines(rec: dict) -> list[dict]:
             out.append(pred("airports_wind", *windy(place, d), lead_days=_lead(rec, d), reason="not tested here"))
     for x in rec.get("airport_wind") or []:
         out.append(pred("airports_wind", *windy(x["place"], x["date"]), x["p"], lead_days=_lead(rec, x["date"]), said=x["said"]))
+    for x in rec.get("town_wind") or []:          # the tested chance for tomorrow (JC-FL-4), high or low, on a card or not
+        out.append(pred("town_wind", *windy(x["place"], x["date"]), x["p"], lead_days=_lead(rec, x["date"]), gust_ms=x["gust_ms"], blend=x["blend"]))
     from bb import snowstart, tripscore
     for b in rec.get("blend_days", []):
         for hz in ("snow_lo", "snow_hi"):

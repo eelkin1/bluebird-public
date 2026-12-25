@@ -924,6 +924,7 @@ def parser() -> argparse.ArgumentParser:
                            ("plans", "the Plans Registry: ingest the Registrar's staging file, list plans (level 4.3)"),
                            ("scout-ingest", "validate the Scout's YAML into scout.json (level 4.4b)"),
                            ("rain", "NBM chance of measurable rain and amounts over a window (level 4.4a)"),
+                           ("page", "the designed briefing page: bundle it, open it, say what to fix (24 Dec 2026)"),
                            ("budget", "may a case run at this tier? (level 3.3)"),
                            ("doctor", "health checks, worst first, each with its runbook fix (level 5.1)"),
                            ("watchdog", "missed, stalled or failed runs; the hourly watchdog's driver (level 5.1)")):
@@ -990,7 +991,7 @@ PASSTHROUGH = {"staff": "staff", "baseline": "baseline", "assemble": "assemble",
                "budget": "budget", "runs": "modelruns", "initcheck": "initcheck", "trend": "trend", "sounding": "sounding",
                "wn3": "wn3cli", "preflight": "preflight", "rehearse": "rehearse",
                "plans": "plans", "scout-ingest": "scoutingest", "rain": "raincli",
-               "doctor": "doctor", "watchdog": "watchdog"}
+               "doctor": "doctor", "watchdog": "watchdog", "page": "pagecheck"}
 
 
 def main(argv: list[str] | None = None) -> int:

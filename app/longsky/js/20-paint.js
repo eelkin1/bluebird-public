@@ -19,11 +19,11 @@ const lsMorning = lsRamp(LS_DAWN), lsEvening = lsRamp(LS_DUSK);
 
 /** Everything the picture needs at one moment: {el, L: daylight 0-1, warm: sunset light, zen, hor, cloud, rain, snow, gust, temp}. */
 function lsMoment(p, t) {
-  const s = p.steps, T = p.__t || (p.__t = s.map((x) => Date.parse(x[0])));
+  const { lat, lon } = lsPart(p, t).p, s = p.steps, T = p.__t || (p.__t = s.map((x) => Date.parse(x[0])));
   const at = (f) => lsInterp(t, T, p["__" + f] || (p["__" + f] = s.map({ temp: (x) => x[1][1], gust: (x) => x[2][1], cloud: (x) => x[3] / 100, rain: (x) => x[4] || 0, snow: (x) => x[5] || 0 }[f])));
-  const el = sunElevation(t, p.lat, p.lon), climb = (sunElevation(t + 10 * 60000, p.lat, p.lon) - sunElevation(t - 10 * 60000, p.lat, p.lon)) * 3;      // degrees an hour
+  const el = sunElevation(t, lat, lon), climb = (sunElevation(t + 10 * 60000, lat, lon) - sunElevation(t - 10 * 60000, lat, lon)) * 3;      // degrees an hour
   // morning's colors and evening's cross over slowly around noon and midnight, so the sky never steps
-  const q = lsClamp(0.5 + climb / (10.5 * Math.max(0.05, Math.cos(p.lat * Math.PI / 180))), 0, 1), rising = climb > 0, m = lsMorning(el), e = lsEvening(el), [zen, hor] = [0, 1].map((i) => lsMix(e[i], m[i], q));
+  const q = lsClamp(0.5 + climb / (10.5 * Math.max(0.05, Math.cos(lat * Math.PI / 180))), 0, 1), rising = climb > 0, m = lsMorning(el), e = lsEvening(el), [zen, hor] = [0, 1].map((i) => lsMix(e[i], m[i], q));
   return { el, L: lsInterp(el, [-10, -1, 9], [0.03, 0.35, 1]), warm: rising ? 0 : Math.exp(-(((el - 0.5) / 5) ** 2)), zen, hor, cloud: at("cloud"), rain: at("rain"), snow: at("snow"), gust: at("gust"), temp: at("temp") };
 }
 function lsRandom(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }

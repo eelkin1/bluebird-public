@@ -35,7 +35,7 @@ if __package__ in (None, ""):
 from bb import baseline as bbbase  # noqa: E402
 from bb import case as bbcase  # noqa: E402
 from bb import history as bbhist  # noqa: E402
-from bb import answers, cards, config, events, nbmthunder, net, nwsapi, output, runmeta, snapshot, snowfamilies  # noqa: E402
+from bb import answers, askextra, cards, config, events, nbmthunder, net, nwsapi, output, runmeta, snapshot, snowfamilies, townwind  # noqa: E402
 
 COMMAND = "bb pull --quick"
 WPC_KIND = {"snow_total": "snow", "ice_total": "ice"}
@@ -129,17 +129,24 @@ def ensemble_blend(ev, now: datetime, families_fn=None, keep_going=None) -> tupl
         return None, gaps + [f"ensemble blend: {len(votes)} of 3 ensembles reached the window, no blend"]
     return {"p": sum(votes.values()) / len(votes), "votes": votes,
             "members": {cfg["centres"].get(k, k): v["n"] for k, v in entries.items()},
+            "amounts": {cfg["centres"].get(k, k): {q: v[f"total_{q}_m"] for q in ("p10", "p50", "p90")} for k, v in entries.items()
+                        if ev.kind != "gust_max" and v.get("total_p50_m") is not None},
             "init_utc": {cfg["centres"].get(k, k): v["init_utc"] for k, v in entries.items()},
             "product": "average of the ensembles' member shares, one equal vote each (as the full briefing "
                        "starts); untested against past storms; American vote from Open-Meteo's GEFS copy"}, gaps
 
 
 def quick(case_id: str, now: datetime | None = None, session: net.Session | None = None,
-          clock=time.monotonic, history_fn=None, families_fn=None, thunder_fn=None, beside_fn=None) -> tuple[dict, list[str]]:
+          clock=time.monotonic, history_fn=None, families_fn=None, thunder_fn=None, beside_fn=None, extra_fn=None, town_fn=None) -> tuple[dict, list[str]]:
     cfg = _cfg()
     history_on = bool(config.load("events").get("history", {}).get("enabled"))
     now = now or datetime.now(timezone.utc)
     t0 = clock()
+    from bb import route
+    try:                                       # a drive is counted at its likeliest stop; a few quick requests, no model pull
+        route.settle_case(case_id, now=now, share_fn=lambda *_: None, limit_s=float(cfg["budget_s"]) / 4)
+    except (bbcase.CaseError, OSError, ValueError):
+        pass
     q = json.loads((bbcase.case_path(case_id) / "question.json").read_text())
     calls = {"n": 0}
     gaps: list[str] = []
@@ -227,6 +234,16 @@ def quick(case_id: str, now: datetime | None = None, session: net.Session | None
             if p is not None:
                 row |= {"p": p, "basis": "wpc" if ev.kind in WPC_KIND else "nbm",
                         "source": {k: src[k] for k in ("product", "start_utc", "end_utc") if k in src}}
+        if ev.kind == "gust_max" and not ans:
+            # JC-FL-4: at an inland town, tomorrow's 45 mph question gets the tested chance the watch shows, not the Blend's (too low there)
+            try:
+                t = (town_fn or townwind.event)(ev, now)
+            except Exception as x:  # noqa: BLE001 - a failed source is a gap
+                t = None
+                row["gaps"].append(f"town wind: {type(x).__name__}: {x}"[:140])
+            if t:
+                row |= {"p": t["p"], "basis": "town_wind", "label": "an open spot near the town, as an airport's gauge is; tested on 454 towns",
+                        "source": {"product": "nearby inland airports' Blend chances and the Weather Service's gust forecast"}}
         if ev.kind in BLEND_KINDS and not ans and (row["p"] is None or budget_left()):
             try:
                 b, why = ensemble_blend(ev, now, families_fn,
@@ -239,9 +256,9 @@ def quick(case_id: str, now: datetime | None = None, session: net.Session | None
                 p_short, basis_short = row["p"], row["basis"]
                 row |= {"p": snowstart.combine({"ensembles": b["p"]}, p_short)[0],
                         "basis": f"ensembles+{basis_short}", "p_short": p_short, "p_ensembles": b["p"],
-                        "votes": b["votes"], "members": b["members"]}
+                        "votes": b["votes"], "members": b["members"], "amounts": b.get("amounts") or {}}
             elif b:
-                row |= {"p": b["p"], "basis": "ensembles", "votes": b["votes"], "members": b["members"],
+                row |= {"p": b["p"], "basis": "ensembles", "votes": b["votes"], "members": b["members"], "amounts": b.get("amounts") or {},
                         "source": {"product": b["product"], "init_utc": b["init_utc"]}}
         if row["p"] is None and ev.kind in bbhist.KINDS and history_on and budget_left():
             # JC-92: the quick take always has a number to cite; when the snapshot has none for
@@ -279,6 +296,7 @@ def quick(case_id: str, now: datetime | None = None, session: net.Session | None
     seconds = round(clock() - t0, 1)
     if seconds > float(cfg["budget_s"]):
         gaps.append(f"over the {cfg['budget_s']} s budget ({seconds} s)")
+    (extra_fn or askextra.add)(q, rows, now)      # only what the question asks for, so outside the budget above
     data = {"case": case_id, "events": rows, "nws_calls": calls["n"], "seconds": seconds,
             "pulled_utc": cards.utc_text(now)}
     return data, gaps

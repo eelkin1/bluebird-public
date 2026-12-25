@@ -359,7 +359,7 @@ def test_words_only_render_puts_the_code_label_first(case, capsys):
     text = (case["rdir"] / "briefing.md").read_text()
     banner = render.words_only_banner()
     assert out["words_only"] is True and text.startswith(banner)
-    assert "no bluebird number for this yet" in banner.lower() and not any(c.isdigit() for c in banner)
+    assert "forecasters' answer in words" in banner.lower() and not any(c.isdigit() for c in banner)
     assert text.count(banner) == 1
 
 

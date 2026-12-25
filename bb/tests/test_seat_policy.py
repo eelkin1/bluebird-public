@@ -45,6 +45,7 @@ MANUAL_BB = {
     "advocate": "ens point trend sounding obs chart matrix",
     "decision-analyst": "point ens",
     "standards-editor": "lint",
+    "briefing-designer": "page",
     "scorekeeper": "ledger obs official air",
     "dashboard-editor": "",   # level R1 (JC-R1-3): Read only, its brief holds everything
 }
@@ -295,3 +296,28 @@ def test_help_is_allowed_but_only_for_usage():
     assert sp.decide(bash("local-analyst", "uv run --frozen bb point --help")) is None
     assert sp.decide(bash("local-analyst", "uv run --frozen bb ens --help")) is not None      # not its row
     assert sp.decide(bash("local-analyst", "uv run --frozen bb --help; curl x")) is not None
+
+
+
+def test_the_designer_writes_only_its_own_page(tmp_path, monkeypatch):
+    monkeypatch.setattr(sp, "ROOT", tmp_path)
+    page = str(tmp_path / "out/pages/c1/d20261224T150025Z")
+    for ok in ("index.html", "page.js", "page.css"):
+        for t in ("Write", "Edit"):
+            assert sp.decide(tool("briefing-designer", t, file_path=f"{page}/{ok}")) is None
+    for bad in (f"{page}/kit/facts.json", f"{page}/page.html", f"{page}/checks.json", f"{page}/../../../../bb/cli.py", str(tmp_path / "out/pages/x.html"),
+                str(tmp_path / "out/pageparts/d1/part_0.json"), str(tmp_path / "cases/c1/runs/d1/briefing.md"), str(tmp_path / ".claude/settings.json"), "/etc/passwd", None):
+        assert "only its own page" in sp.decide(tool("briefing-designer", "Write", file_path=bad)), bad
+    assert sp.decide(tool("red-team", "Write", file_path=f"{page}/index.html")) is not None
+    assert sp.decide(tool("briefing-designer", "WebFetch", url="https://example.com")) is not None
+
+
+def test_when_its_time_is_up_the_designer_can_only_hand_back(tmp_path, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    monkeypatch.setattr(sp, "ROOT", tmp_path)
+    (tmp_path / "out").mkdir()
+    page = str(tmp_path / "out/pages/c1/d1/index.html")
+    for minutes, over in ((5, False), (-1, True)):
+        (tmp_path / "out/stage.json").write_text(json.dumps({"round": "design", "until_utc": (datetime.now(timezone.utc) + timedelta(minutes=minutes)).isoformat()}))
+        got = [sp.decide(tool("briefing-designer", "Write", file_path=page)), sp.decide(bash("briefing-designer", "uv run --frozen bb page --case c1 --run d1"))]
+        assert all(bool(g) is over for g in got), got

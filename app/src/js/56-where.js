@@ -20,6 +20,36 @@ function whereSet(c) {
 }
 function beforeMove(c) { const p = here().p; return !!(c && str(p.changed_utc) && str(c.issued_utc) < str(p.changed_utc)); }
 
+const SAME_TOWN_KM = 8, DAY_HOURS = [8, 22];     // config/near.yaml same_town_km, config/whereabouts.yaml day_hours, checked by bb/tests/test_right_place.py
+const kmBetween = (a, b) => Math.hypot(a.lat - b.lat, (a.lon - b.lon) * Math.cos(a.lat * Math.PI / 180)) * 111.2;
+function staysAhead() {
+  const w = here(), now = Date.now(), all = arr(w.p.stays).filter((s) => s && str(s.place) && isNum(s.lat) && isNum(s.lon)), ms = (t) => Date.parse(str(t)) || null;
+  const row = (s) => ({ from: Math.max(now, ms(s.from_utc) || now), until: ms(s.until_utc), place: str(s.place), tz: str(s.tz) || w.tz, lat: s.lat, lon: s.lon, plan_id: str(s.plan_id), screen: "" });
+  const on = all.findIndex((s) => (ms(s.from_utc) || 0) <= now && (!ms(s.until_utc) || ms(s.until_utc) > now)), next = all.filter((s) => ms(s.from_utc) > now).map(row);
+  const first = on > 0 && !w.p.tapped ? row(all[on]) : { from: now, until: null, place: w.place, tz: w.tz, lat: w.lat, lon: w.lon, plan_id: str(w.p.plan_id), screen: str(w.p.screen) };
+  first.until = next.length ? next[0].from : null;
+  return [first].concat(next);
+}
+function stayOn(ymd, stays) {
+  const at = (hour, tz) => { let t = Date.parse(ymd + "T12:00:00Z"); for (let i = 0; i < 3; i++) t += (hour * 60 - localMinutes(t, tz).mins) * 60000 + Date.parse(ymd) - Date.parse(ymdIn(tz, t)); return t; };
+  let best = stays[0], most = 0;
+  for (const s of stays) {
+    const lo = at(DAY_HOURS[0], s.tz), hi = at(DAY_HOURS[1], s.tz), spent = Math.min(hi, s.until || hi) - Math.max(lo, s.from);
+    if (spent > most || (most === 0 && s.from < hi)) { best = s; most = Math.max(spent, 0); }
+  }
+  return best;
+}
+const townOf = (name) => str(name).split(",")[0];
+function daysInWords(n) {
+  const w = here(), stays = staysAhead(), runs = [];
+  if (stays.length < 2) return "";
+  for (let i = 0, ymd = ymdIn(w.tz); i < n; i++, ymd = new Date(Date.parse(ymd) + 864e5).toISOString().slice(0, 10)) {
+    const p = stayOn(ymd, stays).place, r = runs[runs.length - 1];
+    if (r && r.p === p) r.b = ymd; else runs.push({ p, a: ymd, b: ymd });
+  }
+  return runs.length < 2 ? "" : runs.map((r) => dateLabel(r.a) + (r.a === r.b ? "" : " to " + dateLabel(r.b)) + " in " + r.p).join("; ");
+}
+
 function setWhere(x) {
   const w = here(), was = w.p.source === "manual" ? arr(w.p.choices).find((y) => y && y.name === w.place) : null;
   const send = (y) => sendRequest({ text: y ? "I'm here now: " + y.name + " (where " + y.id + ")" : "Follow my calendar again", mode: "known", quiet: true });

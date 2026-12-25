@@ -564,7 +564,7 @@ def from_briefing(qdoc: dict, assembled: dict, inputs: dict, now: datetime, run:
     out = {}
     for ev in qdoc.get("events") or []:
         r = rows.get(ev["id"]) or {}
-        if r.get("p_team") is None:
+        if r.get("p_team") is None or r.get("p_base") is None:      # the forecasters' own estimate is no model answer to keep
             continue
         entries = {}
         s = (inputs.get("snow") or {}).get(ev["id"])
@@ -683,11 +683,13 @@ def main(argv: list[str] | None = None) -> int:
         except (OSError, ValueError) as e:
             print(json.dumps({"ok": False, "error": str(e)}))
             return 1
+        from bb import asked
+        his = asked.include(doc, now)
         changed = snap(doc, now)
         late = start_when_asked(doc)
-        if late or any(c["from"] != c["to"] for c in changed):
+        if his or late or any(c["from"] != c["to"] for c in changed):
             p.write_text(json.dumps(doc, indent=1) + "\n")
-        print(json.dumps({"ok": True, "trip_events": changed} | ({"started_when_asked": late} if late else {})))
+        print(json.dumps({"ok": True, "trip_events": changed} | ({"he_asked": his} if his else {}) | ({"started_when_asked": late} if late else {})))
         return 0
     print(json.dumps({"ok": True, "written": write_briefing(a.case, a.run, now)}))
     return 0

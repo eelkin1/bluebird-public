@@ -400,8 +400,9 @@ def own_section(q: dict, seat: str) -> str:
     return ("\n## Your own odds, for the record\n\n"
             f"So each forecaster can be compared later, give your own chance for every event ({', '.join(ids)}) in your "
             f"memo's `skill` list, in every memo you hand back, for example `{{\"q\": \"{ids[0]}\", \"p\": <your chance, as a decimal>}}`. Say what you believe, "
-            "also when you agree with the starting number. This is only logged: it is not a move or a `judgment`, never "
-            "reaches the briefing, and needs no argument. Leave out an event only where you have no basis.\n"
+            "also when you agree with the starting number. It is not a move or a `judgment` and needs no "
+            "argument. Where code can't number an event, the middle of the forecasters' odds becomes the number Owner sees, so "
+            "give your honest best even when the evidence is thin.\n"
             + (whatifs.section(q) if seat == "wildcard" else ""))
 
 

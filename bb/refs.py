@@ -65,6 +65,19 @@ def _scout_item(case_id: str, run_id: str, n: str, ref: str, root) -> dict:
     return items[int(n)]
 
 
+def _event_line(case_id: str, eid: str, ref: str, root) -> str:
+    """The framed event in a few words, as the push says it: the one way a draft may state an event's amount."""
+    from bb import render
+    try:
+        evs = json.loads((bbcase.case_path(case_id, root) / "question.json").read_text())["events"]
+    except (OSError, ValueError, KeyError, bbcase.CaseError):
+        raise RefError(f"{ref}: no question for this case") from None
+    for e in evs:
+        if e.get("id") == eid:
+            return render.phrase(e)
+    raise RefError(f"{ref}: no event {eid}")
+
+
 def resolve(ref: str, case_id: str, run_id: str | None, root: Path | None = None):
     head, *path = ref.split(".")
     prefix, _, ident = head.rpartition("-")
@@ -72,6 +85,10 @@ def resolve(ref: str, case_id: str, run_id: str | None, root: Path | None = None
         if run_id is None or path:
             raise RefError(f"{ref}: use scout-<N> in a run")
         return _scout_item(case_id, run_id, ident, ref, root), "unofficial", "bb scout-ingest"
+    if prefix == "q":
+        if path != ["line"]:
+            raise RefError(f"{ref}: use q-<event>.line")
+        return _event_line(case_id, ident, ref, root), "event", "bb question"
     if prefix in ("base", "asm", "jdg"):
         if run_id is None:
             raise RefError(f"{ref}: needs a run")

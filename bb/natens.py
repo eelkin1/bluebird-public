@@ -110,15 +110,16 @@ def field_of(msg: bytes) -> tuple:
         eccodes.codes_release(h)
 
 
+# `init`, `only`: a run and members named by the caller (bb/stormfresh.py) in place of the newest run and all of them.
 # ----- the European ensemble ----------------------------------------------------------------------------------
-def ecmwf(ev, now: datetime, get, end: float, decode) -> tuple[datetime, list, dict[str, float]]:
+def ecmwf(ev, now: datetime, get, end: float, decode, init: datetime | None = None, only=None) -> tuple[datetime, list, dict[str, float]]:
     c = cfg()["ecmwf"]
     base = ens.mirror_bases("ecmwf", now, now)
     get = ens.with_mirrors(get, base)
 
     def index(init: datetime, f: int) -> str:
         return ens.url("ecmwf", init, f, base=base[0]).replace(".grib2", ".index")
-    init = newest(c, now, lambda t: _exists(index(t, int(c["native"][-1][1])), get))
+    init = init or newest(c, now, lambda t: _exists(index(t, int(c["native"][-1][1])), get))
     ends = _ends(init, ev, c)
     gust = ev.kind == "gust_max"
     if ev.kind not in c["params"]:
@@ -130,8 +131,10 @@ def ecmwf(ev, now: datetime, get, end: float, decode) -> tuple[datetime, list, d
         u = ens.url("ecmwf", init, f, base=base[0])
         for r in ens.parse_ecmwf_index(get(index(init, f), None).decode()):
             if r.get("param") in params and r.get("levtype") == "sfc":
-                off = int(r["_offset"])
-                jobs.append((f"{r['type']}{int(r.get('number', 0)):02d}", f, u,
+                off, mem = int(r["_offset"]), f"{r['type']}{int(r.get('number', 0)):02d}"
+                if only and mem not in only:
+                    continue
+                jobs.append((mem, f, u,
                              grib.IdxEntry(0, off, off + int(r["_length"]) - 1, r["date"], r["param"], "sfc", r["step"], "")))
     jobs.sort(key=lambda j: (not j[0].startswith("cf"), j[0], j[1]))
     got = _whole(jobs, end, get)
@@ -145,7 +148,7 @@ def ecmwf(ev, now: datetime, get, end: float, decode) -> tuple[datetime, list, d
 
 
 # ----- the Canadian ensemble ----------------------------------------------------------------------------------
-def geps(ev, now: datetime, get, end: float, decode) -> tuple[datetime, list, dict[str, float]]:
+def geps(ev, now: datetime, get, end: float, decode, init: datetime | None = None, only=None) -> tuple[datetime, list, dict[str, float]]:
     c = cfg()["geps"]
     if ev.kind == "gust_max":
         raise Gap("no Canadian vote, because the free copies of that model carry no gusts")
@@ -155,7 +158,8 @@ def geps(ev, now: datetime, get, end: float, decode) -> tuple[datetime, list, di
     def url(init: datetime, m: str, f: int) -> str:
         return c["url"].format(ymd=f"{init:%Y%m%d}", hh=f"{init:%H}", mem=m, f3=f"{f:03d}")
     mems = ["gec00"] + [f"gep{i:02d}" for i in range(1, int(c["perturbed"]) + 1)]
-    init = newest(c, now, lambda t: _exists(url(t, mems[-1], int(c["native"][-1][1])), get))
+    init = init or newest(c, now, lambda t: _exists(url(t, mems[-1], int(c["native"][-1][1])), get))
+    mems = [m for m in mems if not only or m in only]
     ends = _ends(init, ev, c)
     front = grib.IdxEntry(0, 0, int(c["front_bytes"]) - 1, "", "APCP", "surface", "", "")   # the water opens the file
     got = _whole([(m, f, url(init, m, f), front) for m in mems for f, _ in ends], end, get)
@@ -174,12 +178,13 @@ def geps(ev, now: datetime, get, end: float, decode) -> tuple[datetime, list, di
 
 
 # ----- the American ensemble's gusts --------------------------------------------------------------------------
-def gefs(ev, now: datetime, get, end: float, decode) -> tuple[datetime, list, dict[str, float]]:
+def gefs(ev, now: datetime, get, end: float, decode, init: datetime | None = None, only=None) -> tuple[datetime, list, dict[str, float]]:
     c = cfg()["gefs"]
     if ev.kind != "gust_max":
         raise Gap("only gusts are read here")
     mems = ens._src("gefs")["members"]
-    init = newest(c, now, lambda t: _exists(ens.url("gefs", t, int(c["native"][-1][1]), mems[-1]) + ".idx", get))
+    init = init or newest(c, now, lambda t: _exists(ens.url("gefs", t, int(c["native"][-1][1]), mems[-1]) + ".idx", get))
+    mems = [m for m in mems if not only or m in only]
     ends = _ends(init, ev, c)
     urls = {(m, f): ens.url("gefs", init, f, m) for m in mems for f, _ in ends}
     jobs = []
@@ -231,5 +236,5 @@ def entry(fam: str, ev, now: datetime, label: str, get=None, limit_s: float | No
             "init_utc": cards.utc_text(init), "used_start_utc": cards.utc_text(init + timedelta(hours=ends[0][0] - ends[0][1])),
             "used_end_utc": cards.utc_text(init + timedelta(hours=ends[-1][0])),
             "total_p10_m": qn(0.1), "total_p50_m": qn(0.5), "total_p90_m": qn(0.9), "max_member_m": round(vals[-1], 4), "via": "own_files",
-            "product": f"{label} members from {WHOSE[fam]}, because Open-Meteo could not be read; whole native blocks"
+            "product": f"{label} members from {WHOSE[fam]}, because Open-Meteo's copy could not be used; whole native blocks"
                        + (", peak gust at the model's own steps (untested)" if ev.kind == "gust_max" else "")}, []

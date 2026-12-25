@@ -87,10 +87,14 @@ def bhash(pw: str) -> str:
     return bcrypt.hashpw(pw.encode(), bcrypt.gensalt(10, prefix=b"2a")).decode()
 
 
+class NoPassword(OSError):
+    """A run treats it like a server that doesn't answer. (It used to be SystemExit, which ends the whole hourly run: JC-FD-1.)"""
+
+
 def password(name: str = "MINUTE_PASSWORD") -> str:
     pw = os.environ.get(name, "")
     if len(pw) < 10:
-        raise SystemExit(f"{name} is missing or shorter than 10 characters")
+        raise NoPassword(f"{name} is missing or shorter than 10 characters")
     return pw
 
 

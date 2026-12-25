@@ -39,7 +39,7 @@ def _playwright() -> bool:
 
 
 @pytest.mark.skipif(not _playwright(), reason="node or playwright not available")
-@pytest.mark.parametrize("name", ["longsky", "sky", "storm"])
+@pytest.mark.parametrize("name", ["longsky", "sky", "storm", "briefpage"])
 def test_longsky_in_browser(tmp_path, name):
     out = tmp_path / "ls.html"
     pagebuild.main(["--preview", "22 Dec", "--out", str(out)])

@@ -319,7 +319,7 @@ def valley_snow(spec: dict, blk: dict, places: list[dict], init: datetime, now: 
     fam = next((k for k, f in snowfamilies.FAMILIES.items() if f["model"] == spec["om_model"]), "")
     try:
         q = dict(parse_qsl(urlsplit(om_url(spec, places, init, now)).query))
-        return valleysnow.recut(fam, blk, q, get)[0]
+        return valleysnow.recut(fam, blk, q, get, init=init)[0]
     except (OSError, ValueError, KeyError) as x:
         print(f"modelcheck: valley snow for {spec['om_model']}: {type(x).__name__}: {x}"[:200])
         return {k: v for k, v in h.items() if not k.startswith("snowfall")}

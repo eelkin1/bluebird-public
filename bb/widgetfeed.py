@@ -81,6 +81,8 @@ def plan_items(rec: dict | None, now: datetime, root: Path, c: dict) -> list[dic
         if p.get("status") != "active" or p.get("type") != "trip" or start is None or end is None or end <= now \
                 or start > now + timedelta(days=int(c["plan_ahead_days"])):
             continue
+        if not wants.wants_snow(p, now):        # any other trip shows here through what is on watch there (watch_items)
+            continue
         a = wants._answer(p, root)
         if not a or a.get("p") is None:
             continue
@@ -101,7 +103,9 @@ def plan_items(rec: dict | None, now: datetime, root: Path, c: dict) -> list[dic
 
 
 def open_cards(rec: dict | None) -> list[dict]:
-    return [w for w in (rec or {}).get("cards") or [] if not planpush.gone_by(w, rec) and w["last"] >= rec["local_date"]]
+    """"""
+    return [w for w in (rec or {}).get("cards") or [] if not planpush.gone_by(w, rec) and w["last"] >= rec["local_date"]
+            and (watchpush.warnings(w) or not planpush.elsewhere(w, rec))]
 
 
 def watch_items(rec: dict, now: datetime, c: dict, with_answer: set[str]) -> list[dict]:
@@ -134,16 +138,18 @@ def watch_items(rec: dict, now: datetime, c: dict, with_answer: set[str]) -> lis
     return out
 
 
-def quiet_item(rec: dict, c: dict) -> dict | None:
-    home = next((p for p in rec.get("places") or [] if p.get("role") == "home"), None)
-    stay = next((r for r in rec.get("trip_days") or [] if home and r.get("place") == home["id"] and r.get("date") == "stay"), None)
-    if not stay or stay.get("snow_lo") is None:
+def quiet_item(rec: dict, now: datetime, c: dict, rows: dict[str, dict]) -> dict | None:
+    """"""
+    stays = {r["place"]: r for r in rec.get("trip_days") or [] if r.get("date") == "stay" and r.get("snow_lo") is not None}
+    home = next((p for p in rows.values() if p["id"] in stays and not p.get("away")), None)
+    if not home:
         return None
+    stay = stays[home["id"]]
     days = _days(rec, home["id"], "snow", c)
     unchecked = any(str(g).startswith("nws alerts") for g in rec.get("gaps") or [])
     line = planpush.group_line("snow")
     return {"kind": "quiet", "rank": 5, "title": _cap(pushwords.phrase({"variable": planpush.SNOW, "threshold": {"op": ">=", "value": line}})), "brief": brief("snow"),
-            "where": pushwords.place(home["name"]), "when": f"next {len(days)} days", "last": days[-1]["day"] if days else rec["local_date"],
+            "where": pushwords.place(home["name"]), "when": pushwords.when(*home["window"], now) if home.get("window") else f"next {len(days)} days", "last": days[-1]["day"] if days else rec["local_date"],
             **_chance(float(stay["snow_lo"])), "days": days, "plan": None,
             "note": None if open_cards(rec) else "Official warnings not checked" if unchecked else "Nothing on watch"}
 
@@ -239,10 +245,10 @@ def moved(history: list[list], now: datetime) -> dict | None:
     return {"from": f"{a}%", "at": pushwords.utc_text(at), "up": b > a} if abs(b - a) >= int(c["move_points"]) else None
 
 
-def ranges(home: dict, hours: dict[str, dict], today: str, had: set, c: dict) -> list[dict]:
+def ranges(rows: dict[str, dict], hours: dict[str, dict], today: str, had: set, c: dict) -> list[dict]:
     """"""
     out = []
-    for d in (hours.get(home["id"]) or {}).get("days") or []:
+    for home, d in ((p, d) for day, p in rows.items() for d in (hours.get(p["id"]) or {}).get("days") or [] if d["date"] == day):
         if d.get("partial") or not today < d["date"] <= (date.fromisoformat(today) + timedelta(days=int(c["range_days"]))).isoformat():
             continue
         for q, wide in c["wide"].items():
@@ -250,10 +256,10 @@ def ranges(home: dict, hours: dict[str, dict], today: str, had: set, c: dict) ->
             s = spread(home["id"], d["date"], q, None, hours) if runs and (KIND[q], d["date"]) not in had else None
             if s:
                 cut = len(runs) // 10
-                out.append(((runs[-1 - cut] - runs[cut]) / float(wide), d["date"], q, s))
+                out.append(((runs[-1 - cut] - runs[cut]) / float(wide), d["date"], q, s, home))
     out.sort(key=lambda x: (-x[0], x[1], x[2]))
     keep, seen = [], set()
-    for _, day, q, s in out:
+    for _, day, q, s, home in out:
         if day in seen or q in seen:            # one row a day and one a quantity, so three rows say three things
             continue
         seen |= {day, q}
@@ -265,9 +271,15 @@ def ranges(home: dict, hours: dict[str, dict], today: str, had: set, c: dict) ->
 
 # ----- the sky and the ground behind it ---------------------------------------------------------------------------------
 
-def sky(card: dict | None, now: datetime, c: dict) -> dict | None:
+def sky(spots: list[tuple[dict | None, datetime | None]], now: datetime, c: dict) -> dict | None:
     """"""
-    rows = [s for s in (card or {}).get("steps") or [] if wants._parse(s[0]) > now - timedelta(hours=3)][:int(c["sky_steps"])]
+    rows: list = []
+    for card, leaves in spots:
+        if not card:
+            break
+        rows += [s for s in card.get("steps") or [] if wants._parse(s[0]) > (wants._parse(rows[-1][0]) if rows else now - timedelta(hours=3))
+                 and (leaves is None or wants._parse(s[0]) <= leaves)]
+    rows = rows[:int(c["sky_steps"])]
     if len(rows) < 2:
         return None
     pc = lambda x: round((x or 0) * 100)
@@ -327,6 +339,21 @@ def here_of(now: datetime, rec: dict | None, root: Path) -> tuple[dict, dict | N
     return at, row or next((p for p in rows if p.get("role") == "home"), None)
 
 
+def _row(s: dict, rec: dict) -> dict | None:
+    """The screen's row for one stay (whereabouts.stays): the trip's own, else the one at that town."""
+    rows = rec.get("places") or []
+    return next((p for p in rows if s.get("plan_id") and p.get("plan_id") == s["plan_id"]), None) \
+        or (watch.row_at(rec, s["lat"], s["lon"]) if s.get("lat") is not None else None)
+
+
+def town_rows(rec: dict, now: datetime, root: Path, c: dict) -> dict[str, dict]:
+    """{date"""
+    got = whereabouts.stays(now, root=root)
+    days = [(date.fromisoformat(rec["local_date"]) + timedelta(days=n)).isoformat() for n in range(int(c["days"]) + 1)]
+    by = {d: _row(whereabouts.town_on(d, got), rec) for d in days}
+    return {d: p for d, p in by.items() if p}
+
+
 def build(now: datetime, root: Path | None = None) -> dict:
     root, c = root or config.ROOT, cfg()
     rec = planpush.newest(now, root, float(c["carry_h"]))
@@ -341,23 +368,26 @@ def build(now: datetime, root: Path | None = None) -> dict:
         items = [i for i in items if best.get((i["where"], i["brief"]), -1) < i["p"]] + seen
         tell(items, rec, hours, now, root)
     items.sort(key=lambda i: (i["rank"], -((i["p"] or 0) + (int(c["near_tie"]) if i.get("heads_up") else 0)), i["last"]))
-    q = quiet_item(rec, c) if rec else None
+    rows = town_rows(rec, now, root, c) if rec else {}
+    q = quiet_item(rec, now, c, rows) if rec else None
     if q and (not items or all(i["rank"] == 9 for i in items)):
         items.insert(0, q)
     elif q and not any(i["pct"] for i in items):     # only names so far: the week's snow keeps it company
         items.append(q)
-    if home:
+    if rows:
         had = {(i["spread"]["of"], i["spread"]["day"]) for i in items if i.get("spread")}
-        items += ranges(home, hours, rec["local_date"], had, c)
+        items += ranges(rows, hours, rec["local_date"], had, c)
     more = sum(i["kind"] != "range" for i in items[int(c["max_items"]):])
     items = items[:int(c["max_items"])]
     warned, official = ({i.get("card") for i in items if i["kind"] == k and i["soon"]} - {None} for k in ("warning", "official"))
     pics = [n for n, i in enumerate(items) if i.get("spread")]
     first = lambda i: 0 if i.get("card") in warned else 1 if (i["p"] or 0) >= int(c["beats_official"]) else 2 if i.get("card") in official else 3
     lead = min(pics, key=lambda n: (first(items[n]), items[n]["pct"] is None, items[n]["kind"] == "range", n), default=None)
+    spots = [(hours.get(p["id"]), wants._parse(s["until_utc"]) if s["until_utc"] else None) if (p := _row(s, rec)) else (None, None)
+             for s in whereabouts.stays(now, root=root)] if rec else []
     # at: when the numbers were made, not when the file was written: the widget says its age from it
     out = {"v": 2, "at": rec["at_utc"] if rec else pushwords.utc_text(now), "numbersAt": rec["at_utc"] if rec else None, "tz": here["tz"], "place": pushwords.place(here["place"]),
-           "lat": home["lat"] if home else None, "lon": home["lon"] if home else None, "sky": sky(hours.get(home["id"]), now, c) if home else None,
+           "lat": home["lat"] if home else None, "lon": home["lon"] if home else None, "sky": sky(spots, now, c),
            "land": horizon(home["lat"], home["lon"], root) if home else None, "lead": lead, "more": more,
            "items": [{k: v for k, v in i.items() if k not in ("rank", "plan", "heads_up", "card", "stay")} for i in items]}
     if len(json.dumps(out, ensure_ascii=False).encode()) > int(c["max_bytes"]):

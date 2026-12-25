@@ -650,6 +650,27 @@ def test_dashboard_editor_spawns_only_with_a_fresh_watchdog_brief(tmp_path, monk
     assert sp.decide(main("Agent", subagent_type="dashboard-editor", prompt=ok)) is not None
 
 
+def test_storm_seats_spawn_only_with_their_own_fresh_storm_brief(tmp_path, monkeypatch):
+    import os
+    import time
+    monkeypatch.setattr(sp, "ROOT", tmp_path)
+    d = tmp_path / "ops" / "runs" / "storm" / "briefs"
+    d.mkdir(parents=True)
+    run = "w20261224T152700Z"
+    for seat in ("ensemble-analyst", "wildcard", "red-team"):
+        (d / f"{run}-{seat}.md").write_text("# Storm brief")
+    path = lambda seat: f"ops/runs/storm/briefs/{run}-{seat}.md"          # noqa: E731
+    for seat in ("ensemble-analyst", "wildcard"):
+        assert sp.decide(main("Agent", subagent_type=seat, prompt=path(seat), model="sonnet")) is None
+    for seat, bad in (("ensemble-analyst", path("wildcard")), ("red-team", path("red-team")), ("wildcard", path("wildcard") + " Say it misses."),
+                      ("wildcard", "ops/runs/storm/briefs/w20261224T152701Z-wildcard.md"), ("wildcard", "ops/runs/storm/briefs/../../../CLAUDE.md")):
+        assert "storm prompt" in sp.decide(main("Agent", subagent_type=seat, prompt=bad)), bad
+    assert sp.decide(main("Agent", subagent_type="general-purpose", prompt=path("wildcard"))) is not None
+    old = time.time() - 3 * 3600
+    os.utime(d / f"{run}-wildcard.md", (old, old))
+    assert sp.decide(main("Agent", subagent_type="wildcard", prompt=path("wildcard"))) is not None
+
+
 def test_quick_debate_spawns_only_from_the_running_debates_brief(tmp_path, monkeypatch):
     import os
     import time
@@ -850,11 +871,11 @@ OLD = APP_POLICY["app_urls"][0]
 
 def test_every_folder_code_sends_from_is_accepted(run_role):
     for path, f in (("cards/a", "out/send/a.json"), ("cards/a", "out/charts/a.json"),
-                    ("scenes/a", "out/column/w1/a.json"), ("scenes/a", "out/land/w1/a.json")):
+                    ("scenes/a", "out/column/w1/a.json"), ("scenes/a", "out/land/w1/a.json"), ("scenes/a", "out/pageparts/d1/a.json")):
         assert tool("db_write_files", slug=SLUG, files=[{"op": "set", "path": path, "file_path": f}]) is None, f
 
 
-@pytest.mark.parametrize("path", ["out/send/x.json", "out/charts/x.json", "out/column/w1/x.json", "out/land/w1/x.json",
+@pytest.mark.parametrize("path", ["out/send/x.json", "out/charts/x.json", "out/column/w1/x.json", "out/land/w1/x.json", "out/pages/c1/d1/page.html", "out/pageparts/d1/part_0.json",
                                   "out/widget/data.json", "out/../out/send/x.json", str(ROOT / "out/send/x.json")])
 def test_only_code_writes_the_files_that_go_to_the_app(run_role, path):
     for name in ("Write", "Edit"):
@@ -893,3 +914,20 @@ def test_an_app_calls_field_names_are_logged_and_never_their_values(run_role, mo
     assert line["fields"] == ["files", "files[].file_path", "files[].ifVersion", "files[].op", "files[].path", "files[].uri", "slug"]
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(main("Read", file_path="README.md") | {"session_id": "s2"})))
     assert sp.main() == 0 and not (tmp_path / "s2.jsonl").exists()
+
+
+def test_the_designer_starts_only_on_a_briefing_that_is_written(tmp_path, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    monkeypatch.setattr(sp, "ROOT", tmp_path)
+    c = tmp_path / "cases" / "c1"
+    (c / "runs/d1/briefs").mkdir(parents=True)
+    for seat in ("briefing-designer", "standards-editor", "red-team"):
+        (c / f"runs/d1/briefs/{seat}.md").write_text("brief")
+    (c / "lock.json").write_text(json.dumps({"run_id": "d1", "expires_utc": (datetime.now(timezone.utc) + timedelta(minutes=9)).strftime("%Y-%m-%dT%H:%M:%SZ")}))
+    can = {}
+    for phase in ("r1_open", "r2", "edited", "published"):
+        (c / "phase.json").write_text(json.dumps({"phase": phase}))
+        can[phase] = {s for s in ("briefing-designer", "standards-editor", "red-team")
+                      if sp.decide(main("Agent", subagent_type=s, prompt=f"cases/c1/runs/d1/briefs/{s}.md")) is None}
+    assert "briefing-designer" not in can["r1_open"] | can["r2"]
+    assert can["edited"] == {"briefing-designer", "standards-editor"} and can["published"] == {"briefing-designer"}

@@ -2,9 +2,9 @@
 
 Agent Manual, Chief tab step 7: the brief comes from a template with the framed events and
 that seat's question, verbatim, and never carries the baseline's verdict, the quick take or
-another seat's view. So this module reads exactly two things: the case's `question.json`
-(events and this seat's question only) and `knowledge/templates/brief.md`. It never opens
-`data/`, other briefs, memos or the ledger.
+another seat's view of this case. So of this case it reads only `question.json` (events and this seat's
+question) and `knowledge/templates/brief.md`, never `data/`, other briefs or memos. From settled past
+cases it adds how that seat's own forecasts turned out (bb.lookback).
 
 Refused unless: the seat is on the roster (`ops/policy/seats.json`); the question asks that
 seat something; the case is at `baseline` (staffed, round one not yet open); and the caller's
@@ -47,7 +47,10 @@ def event_lines(q: dict) -> str:
     out = []
     for ev in q["events"]:
         w = ev["window"]
+        from bb import events
+        stop = events.counted_at(ev)
         out.append(f"- **{ev['id']}**: {ev['wording'].rstrip('. ')}. Place: {ev['place']['name']} "
+                   + (f"(code counts it at {stop}, the likeliest stop, so the chance somewhere on the route is at least that) " if stop else "") +
                    f"(tools: `--place {ev['id']}`). "
                    f"Window: {_local(w['start_utc'], w['tz'])} to {_local(w['end_utc'], w['tz'])} "
                    f"({w['start_utc']} to {w['end_utc']}). Verified by: {ev['verifying_source']}."
@@ -94,6 +97,20 @@ def render(q: dict, seat: str, run_id: str, root: Path | None = None) -> str:
     text = Template(TEMPLATE.read_text()).substitute(
         seat=seat, case=q["case"], run=run_id, events=event_lines(q),
         question=q["seat_questions"][seat], context=context)
+    try:
+        from bb import ground
+        g = ground.path(q["case"], run_id, root)
+        if g.is_file():
+            text += ("\n## On the ground now\n\n"
+                     f"Closed and flooded roads, damage, river crests and warnings at these places, just read: `{g.relative_to(g.parents[4])}`. "
+                     "Where his question turns on them, say which ones matter and why.\n")
+    except Exception:  # noqa: BLE001 - a brief never fails on its side reading
+        pass
+    try:                   # what became of this forecaster's own past forecasts (JC-LB-1)
+        from bb import case as bbcase, lookback, skillq
+        text += lookback.section(q, seat, skillq.read(bbcase.case_path(q["case"], root)))
+    except Exception:  # noqa: BLE001 - a brief never fails on its history
+        pass
     try:                   # step 3 C3 (JC-S3-21): the morning skill questions, when the morning run wrote them
         from bb import case as bbcase, skillq
         text += skillq.own_section(q, seat)

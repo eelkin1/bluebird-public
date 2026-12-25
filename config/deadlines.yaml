@@ -10,6 +10,7 @@ commands:            # seconds, by the first word after `bb`, or "wn3 <sub>" for
   climo: 120
   trend: 120
   rain: 120
+  page: 180
   # Only the seats' WeatherNext tools: `bb wn3 fetch` and `purge` belong to their routines and
   # keep running as long as they need.
   wn3 point: 120

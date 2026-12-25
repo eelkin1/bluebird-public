@@ -82,6 +82,8 @@ def main(argv=None) -> int:
         agents = dict(st.get("agents") or {})
         if (st.get("editor") or {}).get("agent_id"):
             agents["standards-editor"] = st["editor"]["agent_id"]
+        if (st.get("design") or {}).get("agent_id"):
+            agents["briefing-designer"] = st["design"]["agent_id"]
         path = write(cdir, a.run, agents)
     except Exception as e:  # noqa: BLE001 - a missing record never costs a briefing
         print(json.dumps({"ok": False, "error": f"{type(e).__name__}: {str(e)[:160]}"}))

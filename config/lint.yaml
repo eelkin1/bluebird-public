@@ -105,5 +105,5 @@ plain_words:
 probability_words: '\b(almost no chance|very unlikely|unlikely|roughly even odds|even odds|very likely|likely|almost certain)\b'
 
 words_only:
-  label: "no Bluebird number for this yet"
-  banner: "**No Bluebird number for this yet.** Code can't put odds on this kind of question yet, so what follows is the team's reading in words. Any figures below are quoted from the National Weather Service."
+  label: "the forecasters' answer, in words"
+  banner: "**This is the forecasters' answer in words.** The computer models' numbers didn't come through this time."

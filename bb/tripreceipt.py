@@ -221,7 +221,7 @@ def build(plan: dict, now: datetime, root: Path, get=grib.http_get, saved: list[
         return compose(plan, None, [], True, now)
     saved = officialcall.saved(root) if saved is None else saved
     want = wants.want_for(plan, _t(plan["start"])) or {}
-    wanted = [g for g in want.get("groups") or [] if g in s["p"]]
+    wanted = [g for g in want.get("groups") or [] if g in s["p"]] if want.get("prefer") == "yes" else []
     rows, unknown, complete = [], [], True
     many = len(trip_days(plan)) > 1
     for g in sorted(s["p"], key=lambda g: (g not in wanted, -s["p"][g])):

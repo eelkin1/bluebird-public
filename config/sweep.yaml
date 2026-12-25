@@ -1,4 +1,5 @@
 tz: America/New_York
+resend_h: 6              # a finished briefing whose card could not be written is sent again each hour for this long
 stuck_minutes: 60        # a case with no progress this long after its last phase change is stuck: run it again once
 window_hours: 24         # cases stuck longer than this are left alone (the question has usually passed)
 retry_tiers: [standard, full]   # tiers the desk-briefing task can run; others go straight to the fallback

@@ -98,21 +98,31 @@ def build(case_id: str, run_id: str, wn3_ref: str | None = None, partial_gaps: l
                                        "no plan of his is known for this question."))
     for e, ej in zip(evs, q["events"]):
         s.say(f"{e}: {(ej.get('wording') or 'no wording').rstrip('.')}. Window: {_window(ej, now)}."
-              + ("" if e in numbered else " Bluebird has no number for this kind of event yet: answer in words."))
+              + ("" if e in numbered else " No number came through for this one: answer it in words."))
 
     probs = {e: asm[e].get("p_team") for e in numbered}
     s.h("The answer (the team's number is the headline)")
     for e in numbered:
         a = asm[e]
         s.num(f"asm-{e}.p_team", "pctword", f"the team's number for {e}"
-              + ("; the headline" if e == numbered[0] else ""))
+              + ("; the headline" if e == numbered[0] else "")
+              + {"forecasters": ". No computer model counts this, so it is the middle of the forecasters' own odds: say so in a few words",
+                 "quick_take": ". The models didn't come through this time, so it is the quick take's number: say so in a few words"}
+              .get(a.get("basis") or "", ""))
+        from bb import events
+        stop = events.counted_at(next(x for x in q["events"] if x["id"] == e))
+        if stop:
+            s.say(f"{e} is counted at {stop}, the likeliest stop on the route. Name that stop beside the number; the chance somewhere "
+                  "along the drive is at least as high.")
+        s.num(f"q-{e}.line", "line", f"what {e} is the chance of, amount included: the way to write that amount anywhere in the briefing")
         conf = a.get("confidence") or {}
         if conf.get("label"):
             # step 1 F2 1.9: a rounded typical move, never "could still move 9 points" as if it were a limit
             if not s.num(f"asm-{e}.confidence.shift_pts", "count",
                          f"{conf['label']} confidence: a typical move for {e} before he decides, in percentage "
-                         "points, either way (say \"often moves about N points\"; it can move more, so never "
-                         "write it as a limit)"):
+                         "points, either way (say it as \"Confidence is "
+                         f"{conf['label']}: the chance often moves about N points either way\", with that word for the confidence and "
+                         "no other; it can move more, so never write it as a limit)"):
                 s.say(f"{e} confidence: {conf['label']}" + (f" ({conf['why']})" if conf.get("why") else "") + ".")
         if e == (numbered[0] if numbered else None):
             call = sk._call_line(q, probs, now)
@@ -125,8 +135,7 @@ def build(case_id: str, run_id: str, wn3_ref: str | None = None, partial_gaps: l
         s.say("No team number for this question: say so plainly in the first line, then answer in words from the "
               "sources and the team's reading.")
     elif evs[0] not in numbered:
-        s.say(f"Code can't count exactly what he asked ({evs[0]}): say so plainly in the first line, answer it in "
-              f"words, then give {numbered[0]}'s number as the nearest one code stands behind.")
+        s.say(f"No number came through for {evs[0]}: answer it plainly in words first, then give {numbered[0]}'s number.")
     if not (numbered and sk._call_line(q, probs, now)):
         s.say(f"Next model runs: \"{sk._check_back(q, now)}\"")
 
@@ -245,7 +254,8 @@ def build(case_id: str, run_id: str, wn3_ref: str | None = None, partial_gaps: l
     any_gut = False
     for e in numbered:
         for seat in sk._gut_seats(rdir, e):
-            any_gut |= s.num(f"jdg-{e}.{seat.replace('-', '_')}", "pctword", f"{sk.seat_title(seat)}'s own number for {e}")
+            any_gut |= s.num(f"jdg-{e}.{seat.replace('-', '_')}", "pctword", f"{sk.seat_title(seat)}'s own number for {e}; the same line must say \"Dissent\" or \"judgment\", "
+                             "so it can't be read as the team's (the number check sends it back otherwise)")
     if not any_gut:
         s.say("None.")
 
@@ -285,6 +295,9 @@ def _told(s: "_Sheet", case_id: str, now: datetime, tz: str) -> None:
             s.num(f"told-{ref}.days.{i}.p_4in", "pct", f"trip card: chance of a major storm (4 in) on {day}")
     words = {"cold": "hard cold (the trip's cold line)", "snow": "snow", "wind": "strong wind", "rain": "heavy rain",
              "ice": "ice"}
+    for g, (var, op) in told.GROUP_VAR.items():
+        if told.group_line(g) is not None:
+            words[g] = render.phrase({"variable": var, "threshold": {"op": op, "value": told.group_line(g)}})
     for i, w in enumerate(data.get("watch") or []):
         day = datetime.fromisoformat(w["date"]).strftime("%a %d %b")
         s.num(f"told-{ref}.watch.{i}.p", "pct",

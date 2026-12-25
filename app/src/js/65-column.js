@@ -30,10 +30,16 @@ async function sha256Hex(text) {
 /** Read a scene's parts and check each against the index the card carries (and the whole); any mismatch means no
  * picture. Each bake writes new part documents, so the card and its parts always belong to one bake. */
 async function loadScene(index) {
-  const db = state.db;
-  if (!db) throw new Error("Sign in to Claude to see the 3D view.");
+  if (!state.db) throw new Error("Sign in to Claude to see the 3D view.");
   const have = colScenes.get(index.sha256);
   if (have) return have;
+  const scene = JSON.parse(await loadParts(index));
+  colScenes.set(index.sha256, scene);
+  return scene;
+}
+/** The text a card's index names, put together from its parts in `scenes`, each part and the whole checked. */
+async function loadParts(index) {
+  const db = state.db;
   const texts = [];
   for (const p of arr(index.parts)) {
     const d = await db.collection("scenes").doc(str(p.id)).get();
@@ -46,9 +52,7 @@ async function loadScene(index) {
   const whole = texts.join("");
   const sh = await sha256Hex(whole);
   if (sh !== null ? sh !== index.sha256 : whole.length !== index.bytes) throw new Error("This 3D scene doesn't match its index; the next run writes it again.");
-  const scene = JSON.parse(whole);
-  colScenes.set(index.sha256, scene);
-  return scene;
+  return whole;
 }
 async function loadColumnScene(key) {
   const c = columnFor({ key });
@@ -109,6 +113,7 @@ async function columnMount(key) {
   colState.loading = true;
   try {
     const { scene, wider } = await loadColumnScene(key);
+    const ground = typeof columnGround === "function" ? await columnGround(key, scene, wider) : null;      // the place's real land (app/longsky/js/80-column.js)
     if (colState.key !== key) return;
     colState.scene = scene;
     if (!window.BBColumn) throw new Error("The 3D view didn't load.");
@@ -120,7 +125,7 @@ async function columnMount(key) {
       .formatToParts(new Date(Date.parse(arr(scene.frames)[0].valid_utc.replace(/Z$/, ":00Z")))).find((x) => x.type === "timeZoneName").value; } catch (e) { return ""; } })();
     const c = columnFor({ key });
     colState.handle = await window.BBColumn.mount(colState.host, scene, {
-      tz, tzLabel: zl, wider, hour: openHour(scene, c && c.p), speed: !!BB_PREVIEW, title: "3D view of the sky over " + str(obj(scene.spot).name),
+      tz, tzLabel: zl, wider, land: ground, hour: openHour(scene, c && c.p), speed: !!BB_PREVIEW, title: "3D view of the sky over " + str(obj(scene.spot).name),
       onHour: (i) => { colState.hour = i; columnPanel(); },
       // preview only: the speed check saves itself as a tap, so the builder reads it from the page's data
       onSpeed: (m) => { if (!state.db) return; const t = new Date().toISOString(), ua = navigator.userAgent;

@@ -60,3 +60,14 @@ high_bias:
   KRDU:
     ecmwf: {JJA: -1.75, MAM: -2.058, SON: -1.778}
     gefs: {JJA: 0.275, MAM: -1.336, SON: -0.806}
+nws:
+  dir: data/yearround/nws
+  own_hours: data/yearround/obs/own_hours.json      # the airport's extremes over the offices' and the Blend's own hours
+  url: https://mesonet.agron.iastate.edu/cgi-bin/afos/retrieve.py
+  asos_url: https://mesonet.agron.iastate.edu/cgi-bin/request/asos.py
+  limit: 12                                         # newest matrices of the day asked for in one request
+  by_local: {main: 15, late: 17}                    # out by 3 pm, like the models; 5 pm is a check only
+  min_hour_share: 0.8
+  stations:
+    KBOS: {product: PFMBOX, point: "Boston-Suffolk MA"}
+    KRDU: {product: PFMRAH, point: "RALEIGH DURHAM AIRPORT-WAKE NC"}

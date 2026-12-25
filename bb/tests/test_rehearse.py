@@ -23,4 +23,4 @@ def test_a_broken_step_is_caught(monkeypatch):
     from bb import assemble
     monkeypatch.setattr(assemble, "main", lambda argv: 1)
     res = rehearse.run_one(rehearse.SCENARIOS[0])
-    assert not res["pass"] and res["outcome"] == "stopped:assemble_failed"
+    assert res["outcome"] == "rendered" and not res["pass"] and "assemble_failed" in str(res["problems"])

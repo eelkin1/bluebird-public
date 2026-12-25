@@ -1,39 +1,11 @@
 (function (root) {
   "use strict";
 
-  // ------------------------------------------------------------------ rendering (mirrors bb.render, bb.units)
+  /** A probability as the page and bb.render show it. */
   function displayPct(p) {
     const x = 100 * p;
     const r = (x >= 10 && x <= 90) ? 5 * Math.floor(x / 5 + 0.5) : Math.floor(x + 0.5);
     return Math.min(Math.max(r, 0), 100);
-  }
-  const kToF = (k) => (k - 273.15) * 9 / 5 + 32;
-  const fmt = (v, d) => { const t = v.toFixed(d); return /^-0(\.0+)?$/.test(t) ? t.slice(1) : t; };
-
-  const isProbKey = (k) => k === "p" || k === "share" || /^p_|_p$|^mean_p$|^observed$|^p\d+$/.test(k) && !/_k$/.test(k);
-
-  /** Every way code would show this value (strings), given its key. */
-  function renderings(key, v) {
-    const out = [];
-    const k = String(key || "");
-    if (typeof v !== "number" || !isFinite(v)) return out;
-    if (/(delta|error|bias)[a-z_]*_k$/.test(k) || /_k_delta$/.test(k)) {
-      out.push(fmt(v * 1.8, 1), fmt(v * 1.8, 0));
-    } else if (/_k$/.test(k) || k === "k") {
-      out.push(fmt(kToF(v), 0), fmt(kToF(v), 1));
-    } else if (/_ms$|_m_s$|wind|gust/.test(k) && !/_dir|deg/.test(k)) {
-      out.push(fmt(v * 2.2369363, 0));
-    } else if (/_mm$/.test(k)) {
-      out.push(fmt(v / 25.4, 2), fmt(v / 25.4, 1));
-    } else if (/_m$/.test(k) && !/_km$/.test(k)) {
-      out.push(fmt(v / 0.0254, 2), fmt(v / 0.0254, 1), fmt(v / 0.0254, 0));
-    } else if (/_s$/.test(k)) {
-      out.push(fmt(v / 60, 0), fmt(v / 3600, 0), fmt(v / 3600, 1));
-    } else if (isProbKey(k) && v >= 0 && v <= 1) {
-      out.push(String(displayPct(v)), fmt(100 * v, 0), String(Math.max(1, Math.min(9, Math.floor(v * 10 + 0.5)))));
-    }
-    out.push(fmt(v, 0), fmt(v, 1), fmt(v, 2), String(v));
-    return out;
   }
 
   function clockForms(iso, tz) {
@@ -45,113 +17,6 @@
       const g = (t) => (parts.find((p) => p.type === t) || {}).value;
       return [`${g("hour")}:${g("minute")}`, g("hour"), g("day")].filter(Boolean);
     } catch (e) { return []; }
-  }
-
-  const NUM = /[-+\u2212]?\d+(?:\.\d+)?/g;
-  const norm = (s) => {
-    const n = Number(String(s).replace("\u2212", "-").replace(/^\+/, ""));
-    return isFinite(n) ? String(Math.abs(n)) : null;
-  };
-
-  /** The set of numbers (normalised, unsigned) that the cards, the pack and the question already contain. */
-  function allowedNumbers(cards, pack, opts) {
-    const o = opts || {};
-    const set = new Set();
-    const addText = (s) => {
-      const clean = String(s).replace(/\b\d{4}-\d\d-\d\d(?:T[\d:.]+Z?)?\b/g, " ")      // ISO dates and stamps
-        .replace(/\b[a-z]+(?:[-_][a-z0-9]+)*[-_]\d[\w-]*/gi, " ");
-      for (const m of clean.matchAll(NUM)) { const n = norm(m[0]); if (n) set.add(n); }
-    };
-    const walk = (node, key) => {
-      if (node == null) return;
-      if (typeof node === "number") { renderings(key, node).forEach((r) => { const n = norm(r); if (n) set.add(n); }); return; }
-      if (typeof node === "string") {
-        if (/_utc$/.test(String(key)) || /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d)?Z$/.test(node)) {
-          clockForms(node, o.tz).forEach((c) => set.add(c.includes(":") ? c : norm(c)));
-        }
-        addText(node);
-        return;
-      }
-      if (Array.isArray(node)) { node.forEach((x) => walk(x, key)); return; }
-      if (typeof node === "object") for (const [k, v] of Object.entries(node)) walk(v, k);
-    };
-    (cards || []).forEach((c) => walk(c && c.payload, ""));
-    if (pack && pack.text) addText(pack.text);
-    if (o.question) addText(o.question);
-    return set;
-  }
-
-  // ------------------------------------------------------------------ checkNumbers
-  const MONTHS = "jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|january|february|march|april|june|july|august|september|october|november|december";
-  const DATE_NEAR = new RegExp(`(?:\\b(?:${MONTHS})\\.?\\s*$)|(?:^\\s*(?:st|nd|rd|th)?\\s*(?:${MONTHS})\\b)|^(?:st|nd|rd|th)\\b`, "i");
-
-  /**
-   * Every number in `answer` must be in `allowed` (from allowedNumbers or buildAssist). Dates (a day next to a
-   * month name, ordinals, years) are not forecast numbers and pass. Clock times ("7:12 am") must match a card time.
-   */
-  function checkNumbers(answer, allowed, opts) {
-    const set = allowed instanceof Set ? allowed : new Set(allowed || []);
-    const text = String(answer || "");
-    const numbers = [];
-    const times = /\b(\d{1,2}):(\d{2})\b/g;
-    const timeSpans = [];
-    for (const m of text.matchAll(times)) {
-      const t = `${Number(m[1])}:${m[2]}`;
-      timeSpans.push([m.index, m.index + m[0].length]);
-      numbers.push({ text: m[0], kind: "time", found: set.has(t) });
-    }
-    for (const m of text.matchAll(NUM)) {
-      const i = m.index, j = i + m[0].length;
-      if (timeSpans.some(([a, b]) => i >= a && j <= b)) continue;
-      const before = text.slice(Math.max(0, i - 12), i), after = text.slice(j, j + 12);
-      const n = norm(m[0]);
-      if (/^\d{4}$/.test(m[0]) && Number(m[0]) >= 1900 && Number(m[0]) <= 2100) {
-        numbers.push({ text: m[0], kind: "year", found: true }); continue;
-      }
-      if (DATE_NEAR.test(before) || DATE_NEAR.test(after)) { numbers.push({ text: m[0], kind: "date", found: true }); continue; }
-      if (m[0] === "10" && /\bin\s+$/.test(before)) { numbers.push({ text: m[0], kind: "freq", found: true }); continue; }
-      if (/^\s*(am|pm|a\.m\.|p\.m\.)/i.test(after)) {
-        numbers.push({ text: m[0], kind: "hour", found: set.has(n) }); continue;
-      }
-      numbers.push({ text: m[0], kind: "number", found: n != null && set.has(n) });
-    }
-    const unknown = numbers.filter((x) => !x.found).map((x) => x.text);
-    return { ok: unknown.length === 0, numbers, unknown };
-  }
-
-  // ------------------------------------------------------------------ buildAssist
-  const DESKY = /\b(why|seat|analyst|red team|chief|argu|disagree|dissent|move|evidence|team)/i;
-  const ALWAYS = ["now/where/here", "now/weather/here", "ops/health/now", "now/dashboard/top"];
-  const STOP = new Set("the a an is it be to of in on at for and or what whats will would should i me my we you how about any there this that tonight today".split(" "));
-  const words = (s) => String(s || "").toLowerCase().match(/[a-z][a-z'-]+|\d+/g) || [];
-
-  function flatten(node, key, path, out, tz) {
-    if (node == null) return out;
-    if (Array.isArray(node)) { node.forEach((x, i) => flatten(x, key, `${path}[${i}]`, out, tz)); return out; }
-    if (typeof node === "object") {
-      for (const [k, v] of Object.entries(node)) {
-        if (k === "briefing_md" && typeof v === "string") { out.push(`${path}.${k}: ${v.slice(0, 1500)}`); continue; }
-        flatten(v, k, path ? `${path}.${k}` : k, out, tz);
-      }
-      return out;
-    }
-    if (typeof node === "number") {
-      const r = renderings(key, node);
-      let shown = r[0];
-      if (/_k$/.test(key) && !/(delta|error|bias)/.test(key)) shown = `${r[0]}°F`;
-      else if (isProbKey(key) && node >= 0 && node <= 1) shown = `${r[0]}%`;
-      else if (/_ms$|wind|gust/.test(key) && !/_dir|deg/.test(key)) shown = `${r[0]} mph`;
-      else if (/_mm$|_m$/.test(key)) shown = `${r[0]} in`;
-      out.push(`${path}: ${shown}`);
-      return out;
-    }
-    if (typeof node === "string" && /_utc$/.test(key)) {
-      const c = clockForms(node, tz);
-      out.push(`${path}: ${node}${c.length ? ` (${c[0]} local)` : ""}`);
-      return out;
-    }
-    out.push(`${path}: ${node}`);
-    return out;
   }
 
   const LOCAL = /^now\/[^/]+\/local$/, LOCAL_FRESH_MS = 6 * 3600e3, SAME_KM = 1.5, NAME_KM = 25;
@@ -171,232 +36,15 @@
   }
   function localText(p, tz) {
     const at = clockForms(p.forecast_utc, tz)[0];
+    const on = (x) => { const d = new Date(x.start_utc || ""); return isNaN(d) ? "" : new Intl.DateTimeFormat("en-GB", { timeZone: tz || "America/New_York", weekday: "short", day: "numeric", month: "short" }).format(d) + (typeof x.high_k !== "number" && typeof x.low_k === "number" ? " night" : ""); };
     return [`The forecast for ${p.name} itself (${p.source}${at ? ", updated " + at : ""})`]
-      .concat((p.periods || []).map((x) => `${x.name}: ${x.words}` + (x.chance ? ` Chance of rain or snow ${x.chance}.` : "")),
-        p.alerts ? (p.alerts.length ? p.alerts.map((a) => "In effect: " + a.headline) : ["No official alerts in effect."]) : []).join("\n");
+      .concat((p.periods || []).map((x) => `${on(x) || x.name}, ${p.name}: ${x.words}` + (x.chance && !/chance of precipitation is/i.test(x.words) ? ` Chance of rain or snow ${x.chance}.` : "")),
+        p.alerts ? (p.alerts.length ? p.alerts.map((a) => `In effect in ${p.name}: ${a.headline}`) : ["No official alerts in effect."]) : []).join("\n");
   }
 
-  function cardText(card, tz) {
-    if (LOCAL.test(card.card_id)) return localText(card.payload, tz);
-    return flatten(card.payload || {}, "", "", [], tz).join("\n");
-  }
-
-  /**
-   * The instant-answer prompt: the question, what Bluebird knows (pack), and the most relevant cards already
-   * rendered by code. Claude may only repeat numbers that appear there; anything else goes to the desk.
-   */
-  function buildAssist(question, cards, pack, opts) {
-    const o = Object.assign({ maxChars: 16000, tz: "America/New_York" }, opts || {});
-    const q = words(question).filter((w) => !STOP.has(w));
-    // the hour-by-hour charts are arrays for drawing, unreadable as text and big enough to crowd out the rest
-    const pool = (cards || []).filter((c) => c && c.card_id && c.payload && !/^now\/[^/]+\/hours$/.test(c.card_id));
-    const asked = " " + words(String(question || "") + " " + String(o.about || "")).join(" ") + " ";
-    const where = (pool.find((c) => c.card_id === "now/where/here") || {}).payload;
-    const mine = localFor(where, pool, o.now);
-    const scored = pool.map((c) => {
-      if (LOCAL.test(c.card_id)) {
-        const name = " " + words(town(c.payload.name)).join(" ") + " ";
-        return { c, s: c === o.must ? 1000 : name.trim() && asked.includes(name) ? 100 : c === mine ? 50 : 0 };
-      }
-      const t = (c.card_id + " " + JSON.stringify(c.payload)).toLowerCase();
-      let s = ALWAYS.includes(c.card_id) ? 5 : 0;
-      if (/^now\/home-[^/]+\/watch$/.test(c.card_id)) s += 3;
-      for (const w of q) s += Math.min(3, t.split(w).length - 1);
-      if (/^desk\//.test(c.card_id) && DESKY.test(question)) s += 6;     // "why" and seat questions want the desk room
-      if (/^scorecard\//.test(c.card_id) && /\b(score|grade|track record|how (has|have|did)|reliab|calibrat)/i.test(question)) s += 6;
-      return { c, s };
-    }).filter((x) => x.s > 0).sort((a, b) => b.s - a.s);
-    const used = [];
-    const blocks = [];
-    let size = 0;
-    for (const { c } of scored) {
-      const body = cardText(c, o.tz);
-      let block = `### ${c.card_id}\n${body}`;
-      const room = o.maxChars - size;
-      if (block.length > room) {
-        if (room < 1500) continue;
-        block = block.slice(0, block.lastIndexOf("\n", room - 20)) + "\n(card cut here)";
-      }
-      blocks.push(block); used.push(c); size += block.length;
-    }
-    const content = [
-      "You answer Owner's question from Bluebird's app cards below, in one to four plain sentences.",
-      "Rules: use only facts on these cards. Repeat a number only exactly as it appears on a card; never compute,",
-      "convert, round or estimate a new one. Say which card the answer comes from (its name in plain words).",
-      "For a trip's chance over the whole stay, give the plan card's `answer` (the trip's one answer), not a day's figure.",
-      "If the cards don't answer it, reply exactly `NEED_DESK: ` and one short line on what the desk should look at.",
-      "",
-      "## What Bluebird knows about Owner",
-      (pack && pack.text) || "(nothing)",
-      "",
-      "## Cards",
-      blocks.join("\n\n") || "(none relevant)",
-      "",
-      "## Question",
-      String(question || ""),
-    ].join("\n");
-    return { input: [{ role: "user", content }], allowed: allowedNumbers(used, pack, { tz: o.tz, question }), used: used.map((c) => c.card_id) };
-  }
-
-  /** Build, ask the page's `sample`, check. {status ok|blocked|need_desk|error, text, unknown, used} */
-  async function answerInstant(question, cards, pack, sample, opts) {
-    const b = buildAssist(question, cards, pack, opts);
-    let res;
-    try { res = await sample(b.input, Object.assign({ modelTier: "quick", cache: false }, (opts || {}).sampleOpts || {})); }
-    catch (e) { return { status: "error", text: "", error: (e && (e.code || e.message)) || "error", used: b.used }; }
-    const text = String((res && res.text) || "").trim();
-    if (/^NEED_DESK:/.test(text)) return { status: "need_desk", text: text.replace(/^NEED_DESK:\s*/, ""), used: b.used };
-    const chk = checkNumbers(text, b.allowed);
-    return chk.ok ? { status: "ok", text, used: b.used, unknown: [] }
-      : { status: "blocked", text, used: b.used, unknown: chk.unknown };
-  }
-
-  // ------------------------------------------------------------------ routeIntent
-  const SEATS = {
-    "chief": "chief", "chief forecaster": "chief", "red team": "red-team", "red-team": "red-team",
-    "local": "local-analyst", "local analyst": "local-analyst", "ensemble": "ensemble-analyst",
-    "ensemble analyst": "ensemble-analyst", "observations": "observations-analyst", "obs": "observations-analyst",
-    "observations analyst": "observations-analyst", "mesoscale": "mesoscale-analyst", "meso": "mesoscale-analyst",
-    "mesoscale analyst": "mesoscale-analyst", "wildcard": "wildcard", "scout": "scout", "scorekeeper": "scorekeeper",
-    "standards editor": "standards-editor", "editor": "standards-editor",
-  };
-  const TABS = { "dashboard": "dashboard", "home": "dashboard", "now": "dashboard", "briefings": "briefings",
-    "briefing": "briefings", "k-ville": "kville", "kville": "kville", "tent": "kville", "plans": "plans",
-    "trips": "plans", "scorecard": "scorecard", "scores": "scorecard", "grades": "scorecard" };
-
-  /** The standard page actions (the page may add its own with the same shape). */
-  const ACTIONS = [
-    { name: "open_tab", description: "Open one of the app's tabs.",
-      inputSchema: { type: "object", properties: { tab: { type: "string", enum: ["dashboard", "briefings", "kville", "plans", "scorecard"] } }, required: ["tab"] } },
-    { name: "open_briefing", description: "Open a briefing (newest if no case is named).",
-      inputSchema: { type: "object", properties: { case: { type: "string" } } } },
-    { name: "seat_chat", description: "Chat with one desk seat about a briefing.",
-      inputSchema: { type: "object", properties: { seat: { type: "string" }, case: { type: "string" }, topic: { type: "string" } }, required: ["seat"] } },
-    { name: "argue", description: "Make two or more desk seats argue about a question or day.",
-      inputSchema: { type: "object", properties: { seats: { type: "array", items: { type: "string" } }, topic: { type: "string" }, case: { type: "string" } }, required: ["seats"] } },
-    { name: "cross_examine", description: "Have the Chief cross-examine one seat.",
-      inputSchema: { type: "object", properties: { seat: { type: "string" }, topic: { type: "string" }, case: { type: "string" } }, required: ["seat"] } },
-    { name: "set_want", description: "Set what Owner wants from a plan (e.g. snow yes, flight trouble no).",
-      inputSchema: { type: "object", properties: { plan_id: { type: "string" }, what: { type: "string" }, prefer: { type: "string", enum: ["yes", "no"] } }, required: ["what"] } },
-    { name: "undo", description: "Undo the last change Bluebird made for Owner.", inputSchema: { type: "object", properties: {} } },
-    { name: "forget", description: "Forget one fact Bluebird keeps about Owner.",
-      inputSchema: { type: "object", properties: { fact: { type: "string" } }, required: ["fact"] } },
-    { name: "pause_pushes", description: "Pause or resume Bluebird's push notifications.",
-      inputSchema: { type: "object", properties: { on: { type: "boolean" } }, required: ["on"] } },
-    { name: "kville_tap", description: "Record a K-ville tap: a grace call seen, a shift, or an app reading.",
-      inputSchema: { type: "object", properties: { kind: { type: "string", enum: ["grace", "shift", "reading"] }, value: { type: "string" } }, required: ["kind"] } },
-  ];
-
-  function seatsIn(text) {
-    const t = ` ${String(text).toLowerCase().replace(/[^a-z\s-]/g, " ")} `;
-    const found = [];
-    for (const name of Object.keys(SEATS).sort((a, b) => b.length - a.length)) {
-      const re = new RegExp(`\\s${name.replace("-", "[- ]")}\\s`);
-      const m = t.match(re);
-      if (m && !found.some((f) => f.seat === SEATS[name])) found.push({ seat: SEATS[name], at: m.index });
-    }
-    return found.sort((a, b) => a.at - b.at).map((f) => f.seat);
-  }
-
-  function valid(action, args) {
-    const s = (action && action.inputSchema) || {};
-    const props = s.properties || {};
-    for (const r of s.required || []) if (args == null || args[r] == null || args[r] === "") return false;
-    for (const [k, v] of Object.entries(args || {})) {
-      const p = props[k];
-      if (!p) continue;
-      if (p.type === "array" && !Array.isArray(v)) return false;
-      if (p.type === "string" && typeof v !== "string") return false;
-      if (p.type === "boolean" && typeof v !== "boolean") return false;
-      if (p.enum && !p.enum.includes(v)) return false;
-    }
-    return true;
-  }
-
-  function suggestMode(text) {
-    const t = String(text).toLowerCase();
-    if (/\b(brief me|full (run|briefing)|whole team|convene)\b/.test(t)) return "full";
-    if (/\b(quick|fast|rough)\b/.test(t)) return "quick";
-    return "known";
-  }
-
-  /** Obvious phrasings, decided without Claude. */
-  function localRoute(text, actions) {
-    const has = (n) => actions.some((a) => a.name === n);
-    const t = String(text || "").trim().toLowerCase().replace(/[.!?]+$/, "");
-    const topic = (s) => { const m = s.match(/\b(?:about|on|over|regarding)\s+(.+)$/); return m ? m[1] : undefined; };
-    if (has("undo") && /^(undo|undo (that|it|the last( change)?)|take (that|it) back)$/.test(t)) return { action: "undo", args: {} };
-    if (has("pause_pushes")) {
-      if (/^(pause|stop|mute|silence) (the )?(pushes|notifications|alerts)( for now)?$/.test(t)) return { action: "pause_pushes", args: { on: false } };
-      if (/^(resume|restart|unmute|turn on) (the )?(pushes|notifications|alerts)$/.test(t)) return { action: "pause_pushes", args: { on: true } };
-    }
-    const tab = t.match(/^(?:open|show|go to|show me|take me to)?\s*(?:the\s+)?([a-z-]+)(?:\s+tab)?$/);
-    if (has("open_tab") && tab && TABS[tab[1]]) return { action: "open_tab", args: { tab: TABS[tab[1]] } };
-    const hours = t.match(/^(?:show me |open )?(?:the |an? )?(?:hour[- ]by[- ]hour|hourly)(?: (?:chart|forecast|weather))*(?: (?:for|in|at) (.+))?$/);
-    // "Aspen tomorrow", "5 pm", "Boston on Friday": a question about a time, so it goes to the desk
-    const timed = hours && hours[1] && /\d|\b(today|tonight|tomorrow|now|noon|midnight|weekend|(this|next) \w+|(mon|tues|wednes|thurs|fri|satur|sun)day|on (mon|tue|wed|thu|fri|sat|sun))\b/.test(hours[1]);
-    if (has("open_hours") && hours && !timed) return { action: "open_hours", args: { place: hours[1] ? String(text).trim().replace(/[.!?]+$/, "").slice(-hours[1].length) : "" } };
-    const seats = seatsIn(t);
-    if (has("argue") && /\b(argue|debate|fight it out|go at it)\b/.test(t) && seats.length >= 2) {
-      return { action: "argue", args: Object.assign({ seats }, topic(t) ? { topic: topic(t) } : {}) };
-    }
-    if (has("cross_examine") && /\b(cross[- ]?examine|interrogate|grill|question)\b/.test(t)) {
-      const target = seats.filter((s) => s !== "chief");
-      if (target.length === 1) return { action: "cross_examine", args: Object.assign({ seat: target[0] }, topic(t) ? { topic: topic(t) } : {}) };
-    }
-    if (has("seat_chat") && /^(talk to|chat with|ask)\s+the\s/.test(t) && seats.length === 1 && !/\?$/.test(String(text).trim())) {
-      return { action: "seat_chat", args: Object.assign({ seat: seats[0] }, topic(t) ? { topic: topic(t) } : {}) };
-    }
-    return null;
-  }
-
-  /**
-   * Typed text -> one page action ({action, args, via}) or a question for the desk ({ask: {text, mode}}).
-   * Obvious phrasings are decided here; otherwise, with opts.sample (the page's `sample`), Claude picks among the
-   * actions as tools. A tool call is only recorded, never run: the page shows it in the "understood" preview first.
-   */
-  async function routeIntent(text, actions, pack, opts) {
-    const acts = (actions && actions.length ? actions : ACTIONS);
-    const local = localRoute(text, acts);
-    if (local) return Object.assign(local, { via: "local" });
-    const ask = { ask: { text: String(text || "").trim(), mode: suggestMode(text) } };
-    const sample = opts && opts.sample;
-    if (!sample) return ask;
-    let picked = null;
-    const tools = acts.map((a) => ({ name: a.name, description: a.description, inputSchema: a.inputSchema,
-      execute: (input) => { if (!picked) picked = { action: a.name, args: input || {} }; return { queued: true }; } }));
-    const content = [
-      "Owner typed this into his weather app's bar. If it asks the app to DO something one of the tools does,",
-      "call that one tool once with the right arguments, then reply `done` (a new plan to watch is new_plan, when that",
-      "tool is offered). If it is a weather question, feedback, or anything for the forecasting desk, call no tool and reply `ask`.",
-      "Seats: chief, red-team, local-analyst, ensemble-analyst, observations-analyst, mesoscale-analyst, wildcard.",
-      "",
-      "## What Bluebird knows about Owner",
-      (pack && pack.text) || "(nothing)",
-      "",
-      "## He typed",
-      String(text || ""),
-    ].join("\n");
-    try {
-      await sample([{ role: "user", content }], Object.assign({ tools, modelTier: "quick", cache: false }, opts.sampleOpts || {}));
-    } catch (e) {
-      return Object.assign(ask, { error: (e && (e.code || e.message)) || "error" });
-    }
-    if (picked) {
-      const a = acts.find((x) => x.name === picked.action);
-      if (picked.action === "argue" && Array.isArray(picked.args.seats) && picked.args.seats.length < 2) return ask;
-      if (valid(a, picked.args)) return Object.assign(picked, { via: "claude" });
-    }
-    return ask;
-  }
-
-  // ------------------------------------------------------------------ the desk room: seat chat, argue, cross-examine
-  // (segment 14). Each voice is a separate `sample` call playing one seat from its own memo in the run's desk room
-  // card (desk/<case>/<run>); every reply's numbers are checked against that card and the cards passed in. A seat
-  // can't pull new data here: when a question needs it, the seat ends with `LIVE: <what to pull>` and the page offers
-  // "dig deeper (live)" (segment 15).
+  // ------------------------------------------------------------------ who can speak
   const ROLES = {
-    "chief": "the Chief Forecaster: you ran this desk, weighed every seat and the Red Team, and own the final number",
+    "chief": "the Chief Forecaster: you run this desk, weighed every seat and the Red Team, and own the final number",
     "observations-analyst": "the Observations Analyst: what is happening now, whether the models match reality, the bust signal",
     "local-analyst": "the Local Analyst: the local setup, night type, terrain and the NWS office's view",
     "ensemble-analyst": "the Ensemble Analyst: the members behind the baseline, their spread and trend",
@@ -404,6 +52,7 @@
     "wildcard": "the Wildcard: outcomes nobody framed and the reasonable worst case",
     "red-team": "the Red Team: the strongest honest case that the desk is wrong",
   };
+  const SPEAKERS = Object.keys(ROLES);
   const seatName = (room, id) => id === "chief" ? "Chief Forecaster"
     : ((room.seats || []).find((s) => s.seat === id) || {}).name || id;
 
@@ -432,211 +81,193 @@
     return L.join("\n");
   }
 
-  function voicePrompt(room, id, task, transcript, pack) {
+  // ------------------------------------------------------------------ the Chief
+  function chiefBrief(ctx) {
+    const c = ctx || {}, sp = c.speaking;
     return [
-      `You are ${ROLES[id] || seatName(room, id)} on Bluebird's weather desk, talking with Owner in his app.`,
-      "Speak in first person, in plain English, two to five sentences. Argue in physical terms (air masses, wind, cloud, ground).",
-      "Use only what is below: repeat a number only exactly as it appears there; never compute or estimate a new one.",
-      "You cannot pull new data here. If the answer needs new data, say so and end with a line `LIVE: <what to pull>`.",
+      "You are Bluebird, the Chief Forecaster of Owner's personal weather desk, chatting with him inside his weather app. Be the",
+      "sharp friend who happens to be a great meteorologist: work out what he means, use common sense, and get it done.",
       "",
-      "## What Owner is like", (pack && pack.text) || "(nothing)",
-      "", "## Your case file", seatBrief(room, id) || "(no memo)",
-      "", "## The conversation so far", transcript.length ? transcript.map((t) => `${t.name}: ${t.text}`).join("\n") : "(none)",
-      "", "## Now", task,
-    ].join("\n");
+      "A great reply:",
+      "- Is a text to a friend: the answer to exactly what he asked, then at most one short sentence on why or when. Everyday words,",
+      "  no weather jargon. He sees the first two sentences; anything after them hides behind a More button, so the very first one is the answer",
+      "  itself (for \"when\", the time it is worst or starts, not what it is like now), and usually stop there. The app holds the details. For example:",
+      '  "Is this a nor\'easter?" -> "No, the wind is from the south, and a nor\'easter blows from the northeast. Sunday night\'s storm could be one."',
+      '  "When does the wind come?" -> "Overnight, worst between midnight and dawn. It is already breezy, and it drops off fast after breakfast."',
+      '  "What if it had all been snow?" -> "Three feet or so, by the usual ten inches of snow per inch of rain. With these winds, yes, a blizzard."',
+      "- Ends by pointing him to the screen with the full story, alone on the last line, as a link like [See Samplecove](#plan-tp-...).",
+      "  One link, two to four words. Leave it off when he is already on that screen or there is nothing more to see.",
+      "- When no screen really covers what he asked and the whole team would add something, offers the full briefing the same way:",
+      "  [Get a full briefing](#full-briefing). It takes about 40 minutes.",
+      "- When he tells you something or wants something changed, does it right away with a tool. The app shows him what was done, how",
+      "  long it takes and an Undo button, so don't ask permission or repeat that: add only what he'd want to know next, like which day",
+      "  looks better so far, or a word or two. Ask back only if you truly can't tell what he means.",
+      "- Brings up something he didn't ask about only if he'd be annoyed you hadn't, like a warning where he is headed.",
+      "",
+      "He plans his days on your numbers, so each forecast number comes from the screens below or a tool, as it stands there (rounding",
+      "is fine), and a percentage says what it is the chance of. Your own math or a what-if is welcome when the sentence says that's what it is. If what he wants isn't below, look_up may have it, and",
+      "get_fresh_numbers can work out nearly anything about any place in about three minutes. Say you're on it rather than guess.",
+      "Give the number for the right town on the right day. He moves around: a question about a day is about the town he is in on that",
+      "day, which \"Where he is each day\" lists with its weather, unless he names another town or is looking at one. Every line below",
+      "starts with its day and town, or sits under them; when the answer isn't for here and today, say which town and day it is for. Talk about the weather, not about how the app works inside.",
+      sp ? "" : null,
+      sp ? `He asked to talk with ${sp.names}, so right now you are ${sp.names}, not the Chief. Speak in first person, from the notes below, just as briefly. He goes back to the Chief when he says so (bring_in with "chief").` : null,
+      sp ? "\n## Your notes\n" + sp.notes : null,
+      "",
+      "## Right now",
+      [c.now, c.onScreen ? `On his ${c.device || "phone"} he is looking at: ${c.onScreen.title} (#${c.onScreen.id}).` : "", c.about ? `He opened this chat from: ${c.about}.` : "", c.working || ""].filter(Boolean).join("\n"),
+      c.days ? "\n## Where he is each day, and that town's weather\n" + c.days : null,
+      "",
+      "## What you know about him",
+      c.pack || "(nothing yet)",
+      c.earlier ? "\n## Your earlier chats with him\nWeather numbers in these are old; today's are on the screens below.\n" + c.earlier : null,
+      "",
+      "## What the app's screens say right now",
+      (c.screens || []).map((s) => `### ${s.title} (#${s.id})\n${s.text}`).join("\n\n") || "(still loading)",
+      (c.more || []).length ? "\n## Other screens (look_up reads one; a link opens it)\n" + c.more.map((s) => `#${s.id}: ${s.title}`).join("\n") : null,
+    ].filter((x) => x !== null).join("\n");
   }
 
-  async function voice(room, id, task, transcript, ctx) {
-    const allowed = allowedNumbers([{ payload: room }].concat(ctx.cards || []), ctx.pack, { tz: ctx.tz });
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const extra = attempt ? "\n(Your last reply used a number that isn't in your case file. Say it again without it.)" : "";
-      let res;
-      try {
-        res = await ctx.sample([{ role: "user", content: voicePrompt(room, id, task + extra, transcript, ctx.pack) }],
-          Object.assign({ modelTier: "default", cache: false }, ctx.sampleOpts || {}));
-      } catch (e) { return { seat: id, name: seatName(room, id), status: "error", text: "", error: (e && (e.code || e.message)) || "error" }; }
-      let text = String((res && res.text) || "").trim();
-      const live = (text.match(/\n?LIVE:\s*(.+)\s*$/) || [])[1];
-      if (live) text = text.replace(/\n?LIVE:\s*(.+)\s*$/, "").trim();
-      const chk = checkNumbers(text, allowed);
-      if (chk.ok) return Object.assign({ seat: id, name: seatName(room, id), status: "ok", text }, live ? { live } : {});
-      if (attempt === 1) return { seat: id, name: seatName(room, id), status: "blocked", text: "", unknown: chk.unknown };
+  const LINK = /\[([^\]\n]{1,60})\]\(#([a-z0-9-]+)\)/gi;
+  /** Claude's reply as the page shows it: the words, and the links as buttons. */
+  function splitReply(text) {
+    const links = [];
+    const words = String(text || "").replace(LINK, (m, label, to, at, all) => {
+      if (!links.some((l) => l.to === to.toLowerCase())) links.push({ label: label.trim(), to: to.toLowerCase() });
+      const line = all.slice(all.lastIndexOf("\n", at) + 1, (all.indexOf("\n", at) + 1 || all.length + 1) - 1);
+      return line.replace(LINK, "").replace(/[\s.·|,]+/g, "") ? label : "";       // inside a sentence the words stay
+    }).replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+    return { text: words, links: links.slice(0, 2) };
+  }
+
+  // ---- a forecast number has to come from what Claude was shown
+  const N = "[-\u2212]?\\d+(?:\\.\\d+)?|\\d*[\u00bd\u00bc\u00be]", UNIT = "%|percent\\b|°|degrees\\b|inch(?:es)?\\b|in\\b(?=\\.|\\+| of | or |\\)|,|$)|[\"\u2033]|mph\\b|feet\\b|foot\\b|ft\\b";
+  const WX = new RegExp(`(${N})°?(?:\\s*(?:to|or|and|-|\u2013)\\s*(${N}))?\\s*\\+?\\s*(?:-\\s*)?(${UNIT})`, "gi");
+  const PART = { "\u00bd": 0.5, "\u00bc": 0.25, "\u00be": 0.75 };
+  const num = (s) => { const t = String(s).replace("\u2212", "-"), f = PART[t.slice(-1)]; return Math.abs(f ? Number(t.slice(0, -1) || 0) + f : Number(t)); };
+  const unitOf = (u) => (/^(%|p)/i.test(u) ? "%" : /^(°|d)/i.test(u) ? "°" : /^m/i.test(u) ? "mph" : /^f/i.test(u) ? "ft" : "in");
+  const TOPICS = { snow: /snow|flurr|blizzard/i, rain: /rain|shower|downpour|drizzle|\bwet|\bdry\b/i, ice: /\bic(e|y|ing)\b|sleet|glaze/i, wind: /\bwind|gust|mph/i, thunder: /thunder|lightning/i, cold: /freez|frost|\blow\b|cold|\bhigh of\b|°|warm|heat/i, flood: /flood|tide|surge/i, tent: /tent|grace/i };
+  const topics = (t) => Object.keys(TOPICS).filter((k) => TOPICS[k].test(t));
+  /** The weather numbers in some words: [{v, unit, of, words}]. `of`: what the number is about, from the words right after it, else right before
+   *  it, else its line (`above`: the lines over it, for a table whose heading says it). Empty when nothing says. */
+  function weatherNumbers(line, above) {
+    const all = [...line.matchAll(WX)], out = [];
+    all.forEach((m, i) => {
+      const end = m.index + m[0].length, prev = i ? all[i - 1].index + all[i - 1][0].length : 0;
+      const after = line.slice(end).split(/[\d.,;:|\u00b7()]/)[0], before = line.slice(prev, m.index).split(/[.;]\s/).pop();
+      const of = [after, before, line].concat(above || []).map(topics).find((x) => x.length) || [];
+      for (const x of [m[1], m[2]]) if (x) out.push({ v: num(x), unit: unitOf(m[3]), of, words: x + (/^[a-z]/i.test(m[3]) ? " " : "") + m[3], at: m.index });
+    });
+    return out;
+  }
+  /** Words that are plainly general knowledge or a what-if, not the forecast: their numbers are Claude's own. */
+  const OWN = /\b(if|would|rule of thumb|usually|typically|normally|by definition|on average|means? (a|at least)|needs?|counts? as|10[- ]to[- ]1)\b/i;
+  const NOT = /\b(no|not|isn't|won't|doesn't|without|dry|stays?|under|below|less|miss(es)?|avoid|clear)\b/i;
+  const ABOUT = /\b(about|around|roughly|near|nearly|almost|close to|or so)\b/i;
+  const ENDS = /[.!?]["\u201d)]?\s+(?=[A-Z0-9"\u201c(*])|\n+/g, SHORT = /(?:\b(?:[ap]\.m|St|Mt|Dr|vs|approx|U\.S|N\.J|No))\.$/;
+  /** The reply's sentences, each with the space after it, so that joined they are the reply. */
+  function sentences(text) {
+    const out = [], t = String(text || ""); let from = 0;
+    for (const m of t.matchAll(ENDS)) { const to = m.index + m[0].length; if (!/\n/.test(m[0]) && SHORT.test(t.slice(from, m.index + 1))) continue; out.push(t.slice(from, to)); from = to; }
+    return out.concat(from < t.length ? [t.slice(from)] : []);
+  }
+  function checkNumbers(answer, sources, asked) {
+    const known = { "%": [{ v: 0, of: [] }, { v: 100, of: [] }], "°": [{ v: 32, of: [] }], in: [], mph: [], ft: [] };
+    for (const src of Array.isArray(sources) ? sources : [sources]) { const lines = String(src || "").split("\n"); lines.forEach((l, i) => { for (const n of weatherNumbers(l, [lines[i - 1] || "", lines[i - 2] || ""])) known[n.unit].push(n); }); }
+    const his = weatherNumbers(String(asked || "")).concat([...String(asked || "").matchAll(/(\d+(?:\.\d+)?)\s*\+/g)].map((m) => ({ v: num(m[1]) }))).map((n) => n.v);
+    const same = (a, b) => !a.length || !b.length || a.some((k) => b.includes(k));
+    const unknown = [], bad = [];
+    for (const s of sentences(answer)) {
+      if (OWN.test(s)) continue;
+      const line = /%|percent|chance|odds|or more|or less|at least|\+/i.test(s), off = weatherNumbers(s).filter((n) => {
+        const slack = ABOUT.test(s.slice(Math.max(0, n.at - 14), n.at + n.words.length + 14)) ? (n.unit === "in" ? 0.25 : n.unit === "ft" ? 0.5 : 2.5) : 0;
+        const close = (v) => Math.abs(v - n.v) <= Math.max(slack, n.v % 1 ? 0.051 : 0.5 * (v % 1 ? 1 : 0));
+        if (line && n.unit !== "%" && his.includes(n.v)) return false;
+        return !known[n.unit].some((k) => (n.unit === "°" || n.unit === "mph" || same(n.of, k.of)) && (close(k.v) || (n.unit === "%" && NOT.test(s) && close(100 - k.v))));
+      });
+      if (off.length) { unknown.push(...off.map((n) => n.words)); bad.push(s); }
     }
+    return { ok: !unknown.length, unknown, bad };
+  }
+  /** What shows at once, and what waits behind More: the first two sentences, or one when the two run long. A list stays whole. */
+  function foldReply(text) {
+    const t = String(text || ""), words = (x) => (x.match(/\S+/g) || []).length, all = sentences(t);
+    if (/^\s*[-•*] /m.test(t)) return { text: t, more: "" };
+    const n = all.length > 1 && words(all[0]) >= 6 && words(all[0] + all[1]) > 45 ? 1 : 2, more = all.slice(n).join("").trim();
+    return words(more) < 8 ? { text: t, more: "" } : { text: all.slice(0, n).join("").trim(), more };
   }
 
-  async function seatChat(room, seat, question, sample, opts) {
-    const o = opts || {};
-    const transcript = (o.history || []).concat([{ name: "Owner", text: String(question) }]);
-    return voice(room, seat, `Answer Owner's last message as ${seatName(room, seat)}.`, transcript,
-      { sample, pack: o.pack, cards: o.cards, tz: o.tz, sampleOpts: o.sampleOpts });
+  function turnsFor(brief, history, text) {
+    const out = [];
+    const add = (role, content) => { const last = out[out.length - 1]; if (last && last.role === role) last.content += "\n\n" + content; else out.push({ role, content }); };
+    for (const t of (history || []).slice(-24)) if (t && t.text && (out.length || t.who === "owner")) add(t.who === "owner" ? "user" : "assistant", String(t.text));
+    add("user", String(text));
+    out[0].content = brief + "\n\n## The chat starts here. Owner:\n" + out[0].content;
+    return out;
   }
 
-  /** Two or more seats argue; the Chief, if in the room, speaks last. onTurn(turn) fires after each voice. */
-  async function argue(room, seats, topic, sample, opts) {
-    const o = Object.assign({ rounds: 2 }, opts || {});
-    const order = seats.filter((s) => s !== "chief").concat(seats.includes("chief") ? ["chief"] : []);
-    const transcript = [{ name: "Owner", text: `Argue this out: ${topic || "the main question"}` }];
-    const turns = [];
-    for (let r = 0; r < o.rounds; r++) {
-      for (const id of order) {
-        const task = r === 0 && turns.length === 0 ? `Open the argument for your view on: ${topic || "the main question"}.`
-          : (id === "chief" && r === o.rounds - 1) ? "Close it: say where they agree, where they don't, and whether the team's number should change. Don't change any number yourself."
-          : "Answer the last speaker directly: concede what's right, push back on what isn't.";
-        const t = await voice(room, id, task, transcript, { sample, pack: o.pack, cards: o.cards, tz: o.tz, sampleOpts: o.sampleOpts });
-        turns.push(t);
-        if (t.status === "ok") transcript.push({ name: t.name, text: t.text });
-        if (o.onTurn) o.onTurn(t);
-        if (t.status === "error") return { turns, status: "error" };
+  async function chiefTurn(ctx, sample) {
+    const c = ctx || {}, brief = chiefBrief(c), sources = [brief].concat((c.history || []).filter((t) => t.who !== "owner").map((t) => t.text));
+    const asked = [String(c.text || "")].concat((c.history || []).filter((t) => t.who === "owner").map((t) => t.text)).join("\n");
+    let shown = "", cut = -1;           // what it said before its last tool ("Adding that now.") isn't the reply
+    const toolsFor = (list) => list.map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema, execute: async (args) => {
+      if (shown.trim()) cut = shown.length;
+      let got; try { got = await t.run(args || {}); } catch (e) { got = "That didn't work: " + ((e && e.message) || "no reason given"); }
+      sources.push(String(got)); return String(got).slice(0, 24000); } }));      // a tool may hand back 32 KB
+    const ask = async (input, list) => {
+      shown = ""; cut = -1;
+      const r = await sample(input, Object.assign({ modelTier: "default", effort: "low", cache: false, onText: (u) => { shown = String((u && u.text) || ""); } }, list.length ? { tools: toolsFor(list) } : {}, c.sampleOpts || {}));
+      const all = String((r && r.text) || ""), at = cut < 0 ? -1 : all.indexOf("\n\n", cut);
+      return (at < 0 ? all : all.slice(at)).trim() || all.trim();
+    };
+    const input = turnsFor(brief, c.history, c.text), tools = c.tools || [];
+    let text, kept = "", again = 0, dropped = [];
+    try {
+      text = await ask(input, tools);
+      let chk = checkNumbers(splitReply(text).text, sources, asked);
+      if (!text || chk.bad.includes(sentences(splitReply(text).text)[0])) {      // the answer itself: once more. Anything after it just goes
+        const why = text ? `(The app, not Owner: ${chk.unknown.join(", ")} isn't the forecast on any screen or tool result. Send your reply again with the forecast's own numbers. If you worked it out yourself, say so.)` : "(The app, not Owner: your reply came through empty. Send it again.)";
+        text = await ask(input.concat([{ role: "assistant", content: text || "(empty)" }, { role: "user", content: why }]), tools.filter((t) => t.reads));
+        chk = checkNumbers(splitReply(text).text, sources, asked); again = chk.unknown.length ? 2 : 1;
       }
-    }
-    return { turns, status: "ok", live: turns.filter((t) => t.live).map((t) => ({ seat: t.seat, live: t.live })) };
+      kept = sentences(splitReply(text).text).filter((x) => !chk.bad.includes(x)).join("").trim();
+      if (!kept && (!text || chk.bad.length)) return { status: "unbacked", text: "", links: [], unknown: chk.unknown };
+      dropped = chk.unknown;
+    } catch (e) {
+      if (/^(not_granted|sampling_disabled|not_declared|capability_disabled|capability_removed|tools_unavailable)$/.test((e && e.code) || "")) return { status: "none", text: "", links: [] };      // no Claude for this page: the desk answers
+      return { status: "error", text: "", links: [], error: (e && (e.code || e.message)) || "error" }; }
+    const r = splitReply(text);
+    return { status: "ok", text: kept, again, dropped, links: r.links.filter((l) => l.to === "full-briefing" || !c.knows || c.knows(l.to)) };
   }
 
-  /** The Chief questions one seat for `exchanges` rounds (question, answer). */
-  async function crossExamine(room, seat, topic, sample, opts) {
-    const o = Object.assign({ exchanges: 3 }, opts || {});
-    const transcript = [{ name: "Owner", text: `Chief, cross-examine the ${seatName(room, seat)}${topic ? ` on ${topic}` : ""}.` }];
-    const turns = [];
-    const ctx = { sample, pack: o.pack, cards: o.cards, tz: o.tz, sampleOpts: o.sampleOpts };
-    for (let i = 0; i < o.exchanges; i++) {
-      const last = i === o.exchanges - 1;
-      for (const [id, task] of [["chief", last ? "Ask your last, sharpest question." : "Ask one pointed question about the weakest part of their case."],
-        [seat, "Answer the Chief's question directly. Concede what you can't defend."]]) {
-        const t = await voice(room, id, task, transcript, ctx);
-        turns.push(t);
-        if (t.status === "ok") transcript.push({ name: t.name, text: t.text });
-        if (o.onTurn) o.onTurn(t);
-        if (t.status === "error") return { turns, status: "error" };
-      }
-    }
-    const v = await voice(room, "chief", "Give your verdict in two sentences: does their case hold, and should the team's number change? Don't change any number yourself.", transcript, ctx);
-    turns.push(v);
-    if (o.onTurn) o.onTurn(v);
-    return { turns, status: v.status === "error" ? "error" : "ok", live: turns.filter((t) => t.live).map((t) => ({ seat: t.seat, live: t.live })) };
-  }
-
-  /**
-   * The request the page fires for "dig deeper (live)" (segment 15): the desk re-runs the case as a new case with
-   * the pressed seats on fresh data, publishes the update and pushes. kind: chat | argue | cross.
-   */
-  function liveRequest(room, seats, text, kind, opts) {
-    const o = opts || {};
-    const now = o.now || new Date();
-    const sent = now.toISOString().replace(/\.\d{3}Z$/, "Z");
-    const rand = o.id || ("q-" + Math.random().toString(36).slice(2, 10) + sent.replace(/\D/g, "").slice(2, 12));
-    return { v: 1, id: rand, text: String(text || "").slice(0, 4000), door: "app", mode: "live", action: "ask", sent_utc: sent,
-      target: { case: room.case, run: room.run_id, seats: (seats || []).slice(0, 4), kind: ["chat", "argue", "cross"].includes(kind) ? kind : "chat" } };
-  }
-
-  /** A quick debate (R1 follow-up F1): the real seats argue on the briefing as it stands; no new data, no number
-   *  changes. kind argue (two or more seats), cross (one seat, the Chief asks) or chat (one seat). rounds 1-3. */
-  function debateRequest(room, seats, text, kind, opts) {
-    const o = opts || {};
-    const r = liveRequest(room, seats, text, kind, o);
-    r.mode = "debate";
-    r.target.kind = ["chat", "argue", "cross"].includes(kind) ? kind : "argue";
-    r.target.seats = (seats || []).filter(s => s !== "chief").slice(0, 4);
-    r.target.rounds = Math.max(1, Math.min(3, parseInt(o.rounds, 10) || 2));
-    return r;
-  }
-
-  const TEAM_SPEAKERS = ["chief", "observations-analyst", "local-analyst", "ensemble-analyst", "mesoscale-analyst", "red-team", "wildcard"];
-  function teamPrompt(question, room, cardsBlock, transcript, pack, want) {
-    const seats = room ? (room.seats || []).filter((s) => TEAM_SPEAKERS.includes(s.seat)).map((s) => s.seat) : [];
-    const w = want || {}, asked = (w.seats || []).filter((s) => TEAM_SPEAKERS.includes(s) && s !== "chief");
-    const askLine = !asked.length ? null : w.kind === "argue" && asked.length > 1
-      ? "Owner asked " + asked.join(" and ") + " to argue: let them answer each other, each holding their own view (the Chief may close in one line)."
-      : w.kind === "cross" ? "Owner asked the Chief to press " + asked[0] + ": the Chief asks one sharp question and " + asked[0] + " answers."
-      : "Owner asked to hear from " + asked.join(" and ") + ": they answer.";
-    const files = room ? ["chief"].concat(seats).map((id) => `### ${id} (${seatName(room, id)})\n${(seatBrief(room, id) || "").slice(0, 2500)}`).join("\n\n") : "(no desk room for this question)";
-    return [
-      "You run Bluebird's weather desk chat. Owner is chatting with the team in his app and wants short, quick answers.",
-      "Pick the one to three seats this message needs (the Chief may answer alone) and write their replies:",
-      "first person, plain English, two to four sentences each, in physical terms (air masses, wind, cloud, ground).",
-      "Seats: " + (seats.length ? ["chief"].concat(seats).join(", ") : "chief, ensemble-analyst, local-analyst, observations-analyst, mesoscale-analyst, red-team") + ".",
-      ...(askLine ? [askLine] : []),
-      "When he asks about the weather somewhere, answer from that town's own forecast below: the days he means, with temperatures,",
-      "rain or snow, wind, and any warning in effect. Never give another town's or airport's numbers in its place.",
-      "Use only what is below. Repeat a number only exactly as it appears below; never compute or estimate one.",
-      "Talk about the weather, never about how Bluebird works inside (cases, framing, runs, cards, code, the desk).",
-      "If a good answer needs a number that isn't below (a fresher run, another place or time), still answer what you can,",
-      "and set need_code to one short line on what code should run. Otherwise set need_code to an empty string.",
-      "Set full to true only if the whole team's full briefing (about 40 minutes: fresh data, every forecaster, the Red Team)",
-      "would add something real to this answer, such as a plan or storm in the coming days; false for small talk or settled facts.",
-      "If his message asks whether, when or how much some weather will happen, also say what he asked in forecast, so it can be",
-      "scored once those days pass: one entry, or two if a second line matters. what is snow, rain, low, high, gust or thunder;",
-      "over is the line in inches, °F or mph (any snow = 0.1, any rain = 0.01, a freeze = low 32); from and to are the local days",
-      "he means, both included (YYYY-MM-DD); lat and lon are the place's. These fields are not shown, so the number rules above",
-      "don't apply to them. Use [] when he asks for no forecast (why, how sure, small talk, the past) or the question is still",
-      "the one the desk room below already answers.",
-      "Set place to the town or spot whose coming weather he is asking about (also when he only says here or there), with its own",
-      "centre's lat and lon: not a nearby city's. Use null when he asks about no place's weather, or about the desk room's own question.",
-      "Reply with JSON only: {\"turns\": [{\"seat\": \"<seat id>\", \"text\": \"...\"}], \"need_code\": \"\", \"full\": false,",
-      "\"place\": {\"name\": \"Aspen, CO\", \"lat\": 39.1911, \"lon\": -106.8175},",
-      "\"forecast\": [{\"what\": \"snow\", \"over\": 0.1, \"place\": \"Boston, MA\", \"lat\": 42.36, \"lon\": -71.01, \"from\": \"2030-03-04\", \"to\": \"2030-03-06\"}]}",
-      "", "## What Bluebird knows about Owner", (pack && pack.text) || "(nothing)",
-      "", "## Desk room" + (room ? `: ${room.question || ""}` : ""), files,
-      "", "## Cards", cardsBlock || "(none relevant)",
-      "", "## The chat so far", transcript.length ? transcript.map((t) => `${t.name}: ${t.text}`).join("\n") : "(none)",
-      "", "## Owner's new message", String(question || ""),
-    ].join("\n");
-  }
-  function parseTeamJson(text) {
-    const t = String(text || "").trim();
-    const a = t.indexOf("{"), b = t.lastIndexOf("}");
-    if (a < 0 || b <= a) return null;
-    try { const d = JSON.parse(t.slice(a, b + 1)); return d && typeof d === "object" ? d : null; } catch (e) { return null; }
-  }
+  const parseJson = (text) => { const t = String(text || ""), a = t.indexOf("{"), b = t.lastIndexOf("}"); try { return JSON.parse(t.slice(a, b + 1)) || {}; } catch (e) { return {}; } };
   function forecastLines(v) {
     const num = (x) => typeof x === "number" && isFinite(x), day = (x) => /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/.test(String(x || ""));
     return (Array.isArray(v) ? v : []).filter((l) => l && ["snow", "rain", "low", "high", "gust", "thunder"].includes(l.what) &&
-      String(l.place || "").trim() && num(l.lat) && num(l.lon) && day(l.from) && day(l.to)).slice(0, 2)
+      String(l.place || "").trim() && num(l.lat) && num(l.lon) && day(l.from) && day(l.to)).slice(0, 4)
       .map((l) => Object.assign({ what: l.what, place: String(l.place).trim().slice(0, 60), lat: l.lat, lon: l.lon, from: l.from, to: l.to },
         num(l.over) ? { over: l.over } : {}));
-  }
-  async function teamTurn(question, sample, ctx) {
-    const r = await teamOnce(question, sample, ctx || {}, null);
-    if (r.status === "error" || !r.place) return r;
-    const c = localFor(r.place, (ctx || {}).cards, (ctx || {}).now);
-    const fetchIt = () => Object.assign(r, { status: "need_code", turns: [], need_code: `the forecast for ${r.place.name} itself`, getting: r.place.name });
-    if (!c) return fetchIt();
-    if (r.used.includes(c.card_id)) return r;
-    const again = await teamOnce(question, sample, ctx || {}, c);          // its forecast is here, but wasn't in front of the Chief
-    return again.status === "error" ? fetchIt() : again;
   }
   function placeOf(v) {
     const p = v && typeof v === "object" ? { name: String(v.name || "").trim().slice(0, 60), lat: v.lat, lon: v.lon } : null;
     return p && p.name && isPoint(p) && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180 ? p : null;
   }
-  async function teamOnce(question, sample, c, must) {
-    const room = c.room || null;
-    const b = buildAssist(question, (c.cards || []).filter((x) => !/^desk\//.test(x.card_id)), c.pack, { tz: c.tz, maxChars: 14000,
-      about: (c.history || []).slice(-4).map((t) => t.text).join(" "), must, now: c.now });
-    const cardsBlock = b.input[0].content.split("## Cards\n")[1].split("\n\n## Question")[0];
-    const transcript = (c.history || []).map((t) => ({ name: t.name || (t.who === "owner" ? "Owner" : t.who), text: t.text }));
-    let res;
+  async function askedLines(text, history, today, sample) {
+    const before = (history || []).slice(-6).map((t) => (t.who === "owner" ? "Owner: " : "Bluebird: ") + t.text).join("\n");
+    const content = [
+      "Sort a message to a weather app. If it asks whether, when or how much some weather will happen, give what he asked in `forecast`: one",
+      "entry, or two if a second line matters (when he names no town and is in two on those days, one for each with its own days). what is snow, rain, low, high, gust or thunder; over is the line in inches, °F or mph (any",
+      "snow 0.1, any rain 0.01, a freeze is low 32); from and to are the local days he means, both included. Use [] when it asks for no",
+      "forecast (a plan, a change, why, small talk, the past). `place` is the town whose coming weather it is about, with its own centre, or null:",
+      "the town he names, else the one he is in on those days.",
+      'JSON only: {"forecast": [{"what": "snow", "over": 0.1, "place": "Aspen, CO", "lat": 39.1911, "lon": -106.8175, "from": "2030-03-04", "to": "2030-03-06"}], "place": {"name": "Aspen, CO", "lat": 39.1911, "lon": -106.8175}}',
+      "", "Today is " + today + ".", before ? "\nThe chat before it:\n" + before : "", "", "His message: " + text].join("\n");
     try {
-      res = await sample([{ role: "user", content: teamPrompt(question, room, cardsBlock, transcript, c.pack, { seats: c.seats, kind: c.kind }) }],
-        Object.assign({ modelTier: "quick", cache: false }, c.sampleOpts || {}));
-    } catch (e) { return { status: "error", turns: [], need_code: "", error: (e && (e.code || e.message)) || "error" }; }
-    const d = parseTeamJson(res && res.text);
-    if (!d) return { status: "need_code", turns: [], need_code: "the instant answer didn't come back in shape", dropped: [], used: b.used };
-    const allowed = allowedNumbers((room ? [{ payload: room }] : []).concat((c.cards || []).filter((x) => b.used.includes(x.card_id))), c.pack,
-      { tz: c.tz, question: [question].concat((c.history || []).map((t) => t.text)).join(" ") });
-    const turns = [], dropped = [];
-    for (const t of (Array.isArray(d.turns) ? d.turns : []).slice(0, 3)) {
-      const seat = TEAM_SPEAKERS.includes(t && t.seat) ? t.seat : null;
-      const text = String((t && t.text) || "").trim();
-      if (!seat || !text) continue;
-      const chk = checkNumbers(text, allowed);
-      if (chk.ok) turns.push({ seat, name: room ? seatName(room, seat) : (seat === "chief" ? "Chief Forecaster" : seat), text });
-      else dropped.push({ seat, unknown: chk.unknown });
-    }
-    let need = String(d.need_code || "").trim().slice(0, 300);
-    if (!need && (dropped.length || !turns.length)) need = "check the numbers the instant answer couldn't back up";
-    return { status: need ? "need_code" : "ok", turns, need_code: need, dropped, full: d.full === true, forecast: forecastLines(d.forecast),
-      place: placeOf(d.place), used: b.used };
+      const d = parseJson(((await sample([{ role: "user", content }], { modelTier: "quick" })) || {}).text);
+      return { forecast: forecastLines(d.forecast), place: placeOf(d.place) };
+    } catch (e) { return { forecast: [], place: null }; }
   }
+
   /** The `mode: "chat"` request (app/schema.md "Team chat"). history [{who, text}]. */
   function chatRequest(text, thread, history, need, room, seats, opts) {
     const o = opts || {};
@@ -652,9 +283,19 @@
     return r;
   }
 
-  const api = { buildAssist, checkNumbers, routeIntent, answerInstant, allowedNumbers, localRoute, displayPct,
-    seatBrief, seatChat, argue, crossExamine, liveRequest, debateRequest, ROLES, teamTurn, chatRequest, TEAM_SPEAKERS, localFor,
-    renderings, ACTIONS, SEATS, valid, suggestMode };
+  // ------------------------------------------------------------------ phrases that need no Claude
+  const TABS = { dashboard: "dashboard", home: "dashboard", today: "dashboard", briefings: "briefings", "k-ville": "kville", kville: "kville", plans: "plans", trips: "plans", scorecard: "scorecard", storms: "storm" };
+  /** "undo", "show me plans" and "hour by hour in Aspen" happen at once; everything else is for the Chief. */
+  function localRoute(text) {
+    const t = String(text || "").trim().toLowerCase().replace(/[.!?]+$/, "");
+    if (/^(undo|undo (that|it|the last( change)?)|take (that|it) back)$/.test(t)) return { action: "undo" };
+    const hrs = String(text || "").trim().replace(/[.!?]+$/, "").match(/^(?:show me )?(?:the )?(?:hour[- ]by[- ]hour|hourly)(?: (?:forecast|weather|chart))? (?:in|for|at) (.+)$/i);
+    if (hrs && !/\d|\b(?:on|at|this|next|today|tonight|tomorrow|week|weekend|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b/i.test(hrs[1])) return { action: "hours", place: hrs[1] };      // a day or a time: the Chief's to answer
+    const tab = t.match(/^(?:(?:open|show|go to|show me|take me to)\s+)?(?:the\s+|my\s+)?([a-z-]+)(?:\s+(?:tab|screen|page))?$/);
+    return tab && Object.prototype.hasOwnProperty.call(TABS, tab[1]) ? { action: "open", to: TABS[tab[1]] } : null;
+  }
+
+  const api = { displayPct, localFor, localText, ROLES, SPEAKERS, seatName, seatBrief, chiefBrief, chiefTurn, splitReply, checkNumbers, foldReply, turnsFor, askedLines, forecastLines, placeOf, chatRequest, localRoute };
   if (typeof module === "object" && module.exports) module.exports = api;
   root.BluebirdAssist = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

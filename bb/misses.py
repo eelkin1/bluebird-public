@@ -38,11 +38,18 @@ def slug(event: str) -> str:
     return s[:64] or "miss"
 
 
+def _town(pid: str, root: Path) -> str:
+    """The name of a card's place"""
+    from bb import plans
+    name = ((plans.read_registry(root).get(pid) or {}).get("place") or {}).get("name")
+    return name or pid.upper()
+
+
 def _wording(cases: Path, event: str, row: dict) -> str:
     if row["family"] == "kville":
         return f"grace at your shift start on the night of {row['date']}"
     if row["family"] == "card":
-        return f"{row.get('group')} at {row.get('place', '').upper()} from {row['date']}"
+        return f"{row.get('group')} at {_town(row.get('place', ''), cases.parent)} from {row['date']}"
     case, eid = event.split(":", 1)
     q = cases / case / "question.json"
     if q.is_file():

@@ -25,11 +25,15 @@ instructions: `case:<id>;tier:<t>`. Read `knowledge/chief.md` first, then run `u
    - `review`: read `briefing.md` once; add `--redraft` only if you then fixed `draft.md`.
    - `write_cards`: follow *Writing cards to the app* below, then add `--cards written` (or
      `--cards failed`).
+   - `write_scenes` (the briefing's designed page): *Writing files the driver lists* in `ops/run-steps/app-tools.md`, with DOCS =
+     `out/scenes.json` and `--collection scenes`. Never open or paste a file's content. Then add `--cards written` (or
+     `--cards failed` if any call failed).
    - `push`: call PushNotification once with the printed `status` and `message`, exactly; then add
      `--pushed sent` (or `--pushed failed`).
    - `done`: reply with its `closing` line only. The run is over.
-3. If the command prints no JSON (a crash), run it once more. If it still fails, reply with its
-   last line and stop; the next run restarts the case.
+3. If the command prints no JSON (a crash), run it once more. If it still fails, Owner still gets his answer: read what the
+   run has (`cases/CASE/runs/RUN/`), look for a way round, and at the least run `uv run --frozen python -m bb.sweep --help` for
+   code's own fallback card. Reply with what broke and what he got.
 
 **Writing cards to the app**: read `ops/run-steps/app-tools.md` once and follow its section of that name.
 

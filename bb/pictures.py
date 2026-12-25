@@ -266,6 +266,13 @@ def squeeze(points: list[tuple[str, float | None]], nd: int = 3) -> list[list]:
 def case_chance(c: dict, rec: dict) -> float | None:
     """The chance this case's card would show from that record, for the same days and hazard."""
     from bb import planpush
+    if c.get("storm"):          # the whole storm's rain: only the records that worked it out for the same days
+        same = next((x["storm"] for x in rec.get("cards") or [] if x.get("storm") and x["place"] == c["place"]
+                     and all(x["storm"][k] == c["storm"][k] for k in ("start_utc", "end_utc"))), None)
+        if not same:
+            return None
+        used, k = c["storm"].get("used") or [], str(same["odds"][0]["m"])        # today's models throughout, so a change of models isn't drawn as a change of forecast
+        return round(sum(same["votes"][f][k] for f in used) / len(used), 4) if used and all(f in same["votes"] for f in used) else same["odds"][0]["p"]
     if c["group"] in SNOW:
         return planpush.snow_number(dict(c, rest_of_day=False, p_max=None), rec)
     ps = [w["p"] for w in rec.get("wires") or [] if w.get("place") == c["place"] and w.get("group") == c["group"]
@@ -311,6 +318,9 @@ def whose(c: dict, rec: dict) -> str | None:
 def case(c: dict, rec: dict, recs: list[dict]) -> dict:
     """A watch card's `picture`: {place, group, date, days, quantity, line, whose, history}."""
     past = [r for r in recs if r.get("at_utc") and r["at_utc"] < rec["at_utc"] and not r.get("keepalive")] + [rec]
+    if c.get("storm"):          # the number is the whole storm's, the models' rows are its wettest day: nothing compares the two
+        return {"place": c["place"], "group": "rain_storm", "date": _peak(c, rec), "days": 1, "whose": None, "quantity": QUANTITY.get(c["group"]),
+                "line": event_line(c["group"], c["place"]), "history": squeeze([(r["at_utc"], case_chance(c, r)) for r in past])}
     return {"place": c["place"], "group": c["group"], "date": _peak(c, rec), "days": (date.fromisoformat(c["last"]) - date.fromisoformat(c["first"])).days + 1,
             "whose": whose(c, rec), "quantity": QUANTITY.get(c["group"]),
             "line": event_line(c["group"], c["place"]),

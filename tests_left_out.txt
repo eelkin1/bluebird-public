@@ -47,3 +47,4 @@ bb/tests/test_snapshot.py::test_places_add_valid_plans_only  # these three read 
 bb/tests/test_snapshot.py::test_write_two_places_shares_nothing_and_counts_gaps
 bb/tests/test_snapshot.py::test_afd_fetched_once_per_office
 bb/tests/test_page_longsky.py::test_longsky_in_browser  # its browser tests draw the private sample cards
+bb/tests/test_snowlive.py::test_the_trip_days_count_the_formula_too  # reads the state outlines, which are not in this copy

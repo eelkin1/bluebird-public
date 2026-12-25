@@ -338,8 +338,9 @@ def pull_grib(source: str, init: datetime, start: datetime, end: datetime, place
               getter=grib.http_get, decode=grib.point_value, max_bytes: int | None = None,
               max_messages: int | None = None, now: datetime | None = None,
               only_valid: set[str] | None = None, maxima: bool = False,
-              deadline: float | None = None, clock=time.monotonic) -> dict:
-    """`only_valid` (UTC texts): fetch just the instants at those valid times and no period
+              deadline: float | None = None, clock=time.monotonic, only: str | None = None) -> dict:
+    """`only` ("min" or "max"): just the period minima or maxima, a third of the messages (bb.townlive).
+    `only_valid` (UTC texts): fetch just the instants at those valid times and no period
     minima; the backtest uses it for its 6-hourly instants (about a fifth of the messages).
     `maxima`: also fetch in-window period maxima, returned as `period_max_end` (4.4a F3).
     `deadline` (a `clock` time; the seats' `bb ens`, step 1 item 1.6): fetch whole members until
@@ -362,6 +363,8 @@ def pull_grib(source: str, init: datetime, start: datetime, end: datetime, place
         jobs = ecmwf_jobs(init, fhours, start, end, texts, cfg, base=bases[0], maxima=maxima)
     if only_valid is not None:
         jobs = [j for j in jobs if j[1] == "instant"]
+    if only:
+        jobs = [j for j in jobs if j[1].startswith(only)]
     all_members = len({j[0] for j in jobs})
     kept = all_members
     if max_messages is not None:

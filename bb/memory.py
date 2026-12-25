@@ -24,7 +24,7 @@ import hashlib
 import json
 import re
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterable, Iterator
 
@@ -155,9 +155,11 @@ def _lines(paths: Iterable[Path]) -> Iterator[dict]:
                 yield d
 
 
-def backfill(run: str, root: Path | None = None) -> dict:
+def backfill(run: str, root: Path | None = None, now: datetime | None = None) -> dict:
     """Seed the Record from cases, plans, alerts and scored outcomes. Idempotent."""
+    from bb import sweep
     root = root or ROOT
+    given_up = sweep._utc((now or datetime.now(timezone.utc)) - timedelta(hours=int(sweep.settings()["window_hours"])))
     said_seen, ev_seen = known_ids("said", root), known_ids("events", root)
     n = {"said": 0, "events": 0}
 
@@ -188,7 +190,8 @@ def backfill(run: str, root: Path | None = None) -> dict:
         if UTC_RE.fullmatch(str(fb.get("at_utc", ""))):   # level R1 seg 7: code answered after the team didn't finish
             event(kind="briefing_fallback", text=f"Team didn't finish; code's answer published: {d['question']}",
                   at=fb["at_utc"], refs={"case": case}, source=f"case|{case}|fallback")
-        if ph.get("phase") not in (None, "published"):
+        if ph.get("phase") not in (None, "published") and not fb and not d.get("night_desk") \
+                and str(ph.get("updated_utc") or d["asked_utc"]) < given_up:
             event(kind="case_stuck",
                   text=f"No finished briefing on record (case stopped at {ph.get('phase')}): {d['question']}",
                   at=ph.get("updated_utc") or d["asked_utc"], refs={"case": case},

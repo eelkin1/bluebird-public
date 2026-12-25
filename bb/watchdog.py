@@ -386,13 +386,15 @@ def card_id(f: Finding) -> str:
 
 def title(f: Finding, wcfg: dict | None = None) -> str:
     wcfg = wcfg or settings()
-    return wcfg["words"][f.status].format(what=f.what)
+    late = wcfg["briefings"]
+    return (late["title"] if f.run in late["runs"] else wcfg["words"][f.status]).format(what=f.what)
 
 
 def card(f: Finding, writer: str, now: datetime, why: str | None = None, wcfg: dict | None = None) -> dict:
     """The Now-tab card for one finding (generic renderer: title and why), hidden after a day."""
     wcfg = wcfg or settings()
-    hide = now + timedelta(hours=float(wcfg["card_hide_hours"]))
+    late = wcfg["briefings"]
+    hide = now + timedelta(hours=float(late["hide_hours"] if f.run in late["runs"] else wcfg["card_hide_hours"]))
     return cards.validate_card({
         "card_id": card_id(f), "version": cards.CONTRACT_VERSION, "issued_utc": cards.utc_text(now),
         "stale_after_utc": cards.utc_text(hide), "desk_version": cards.desk_version(), "writer": writer,
@@ -532,7 +534,7 @@ def _why(f: dict, took: dict | None, wcfg: dict) -> str:
     if took and took["run"] == f["run"] and took["slot"] == f["slot"]:
         key = {"ok": "rerun_ok", "skipped": "rerun_skipped"}.get(took.get("result"), "rerun_failed")
         return wcfg["words"][key].format(at=took["at"])
-    return wcfg["words"]["why"]
+    return wcfg["briefings"]["why"] if f["run"] in wcfg["briefings"]["runs"] else wcfg["words"]["why"]
 
 
 def _still(st: dict) -> list[dict]:
@@ -852,17 +854,26 @@ DAYTRUTH = None         # tests set a fake: fn(now, run) -> [paths written]; Non
 
 
 def step_daytruth(st: dict, now: datetime) -> None:
-    """Once a day, in the hour the Scorecard is written: what the airports measured on the days somebody forecast
-    (bb.dayscore), and which of the briefings' sentences came true (bb.words); step 4 P1. Code only; a failure is noted and tried again tomorrow, never the run's."""
+    """Once a day, in the hour the Scorecard is written"""
     fn = DAYTRUTH
     try:
         if fn is None:
-            from bb import dayscore, scoretab, words
+            from bb import dayscore, placemodels, scoretab, words
             if st.get("no_commit") or not scoretab.due(now, _root()):
                 return
 
             def fn(t, run):
-                return [p for p in (dayscore.write_truth(_root(), t, run), words.write(_root(), t, run)) if p]
+                got = [p for p in (dayscore.write_truth(_root(), t, run), words.write(_root(), t, run)) if p]
+                try:
+                    got += placemodels.daily(_root(), t, run)
+                except Exception as e:  # noqa: BLE001
+                    st["placemodels"] = f"failed: {type(e).__name__}: {str(e)[:120]}"
+                try:                            # which way a passed storm went, and who called it: NOAA's analyses and an airport
+                    from bb import stormscore
+                    got += stormscore.update(_root(), t)
+                except Exception as e:  # noqa: BLE001
+                    st["stormscore"] = f"failed: {type(e).__name__}: {str(e)[:120]}"
+                return got
         paths = fn(now, st["run"])
     except Exception as e:  # noqa: BLE001 - the scores never break the watchdog
         st["daytruth"] = {"result": f"failed: {type(e).__name__}: {str(e)[:120]}"}
@@ -1309,17 +1320,16 @@ def step_column(st: dict, now: datetime) -> dict | None:
     except Exception as e:  # noqa: BLE001 - the Column never breaks the watchdog
         st["column"] = {"result": f"failed: {type(e).__name__}: {str(e)[:120]}"}
         return None
-    if not res.get("docs"):         # an hour without a new sky: the land under any new place (bb.land), so neither waits on the other
-        try:
-            if LAND is not None or COLUMN is None:
-                from bb import land
-                docs, errs = (LAND or (lambda run, t: land.due(t, _root() / "out" / "land" / run, _root())))(st["run"], now)
-                if docs:
-                    res.update(docs=docs, land=[d["doc_id"] for d in docs])
-                if errs:
-                    res["land_errors"] = errs
-        except Exception as e:  # noqa: BLE001 - a drawing never breaks the watchdog
-            res["land_errors"] = [f"{type(e).__name__}: {str(e)[:120]}"]
+    try:                            # the land under any new place (bb.land), in the same writes as a new sky and before it
+        if LAND is not None or COLUMN is None:
+            from bb import land
+            docs, errs = (LAND or (lambda run, t: land.due(t, _root() / "out" / "land" / run, _root())))(st["run"], now)
+            if docs:
+                res.update(docs=docs + list(res.get("docs") or []), land=[d["doc_id"] for d in docs])
+            if errs:
+                res["land_errors"] = errs
+    except Exception as e:  # noqa: BLE001 - a drawing never breaks the watchdog
+        res["land_errors"] = [f"{type(e).__name__}: {str(e)[:120]}"]
     st["column"] = {"res": res, "wrote": {}, "result": "nothing due" if not res.get("docs") else "baked"}
     if not res.get("docs") and res.get("batch"):        # a re-check only: the card again, with the new checks
         st["column"]["result"] = "re-checked"
@@ -1399,7 +1409,8 @@ def step_storm(st: dict, now: datetime) -> dict | None:
     try:
         res = (STORM or _storm)(st["run"], now)
     except subprocess.TimeoutExpired:
-        st["storm"] = {"result": f"failed: not done in {s['seconds']} seconds"}
+        kept = not st.get("no_commit") and stormrun.salvage(st["run"], now, _root())
+        st["storm"] = {"result": f"failed: not done in {s['seconds']} seconds" + (" (what it read is kept)" if kept else ""), "record": kept}
         return _storm_save(st)
     except Exception as e:  # noqa: BLE001 - the Storm Table never breaks the watchdog
         st["storm"] = {"result": f"failed: {type(e).__name__}: {str(e)[:120]}"}
@@ -1456,6 +1467,114 @@ def _storm_next(st: dict) -> dict | None:
     if c.get("record"):
         _storm_save(st)
     return None
+
+
+TREND = None           # tests set a fake: fn(run, now) -> bb.stormtrend.bake's result; None = that command in its own process
+
+
+def _trend(run: str, now: datetime) -> dict:
+    from bb import stormtrend
+    p = subprocess.run([sys.executable, "-m", "bb.stormtrend", "bake", "--grade", "--run", run, "--now", cards.utc_text(now)],
+                       cwd=config.ROOT, capture_output=True, text=True, timeout=float(stormtrend.cfg()["seconds"]))
+    if p.returncode:
+        raise RuntimeError((p.stderr or p.stdout).strip()[-160:])
+    return json.loads(p.stdout)
+
+
+def step_storm_trend(st: dict, now: datetime) -> dict | None:
+    """How each model's main run has moved on the coming storms, and the grades of storms that are over (bb.stormtrend, bb.stormgrade).
+    After the Storm Table and before the team's take, which reads it. Code only, never pushes, never breaks the run."""
+    from bb import stormrun, stormtrend
+    if st.get("stormtrend"):
+        return None
+    st["stormtrend"] = {"result": "failed: cut off before it was done"}
+    if not stormrun.settings()["enabled"] or not stormtrend.cfg()["enabled"] or (TREND is None and st.get("no_commit")):
+        st["stormtrend"] = {"result": "not run"}
+        return None
+    save(st)
+    try:
+        res = (TREND or _trend)(st["run"], now)
+    except subprocess.TimeoutExpired:
+        res = {"result": "failed: out of time (the runs it read are kept)", "batch": None, "read": ["?"]}
+    except Exception as e:  # noqa: BLE001 - the trend never breaks the watchdog
+        st["stormtrend"] = {"result": f"failed: {type(e).__name__}: {str(e)[:120]}"}
+        return None
+    st["stormtrend"] = {k: v for k, v in res.items() if k != "batch"}
+    if res.get("batch"):
+        st["step"] = "storm_trend_cards"
+        return {"do": "write_cards", "batch": res["batch"], "say": "Write this batch to the app as the run step's 'Writing cards to the app' says, then "
+                                                                   "call next --cards written (or --cards failed)."}
+    if res.get("read") or res.get("graded"):
+        _storm_trend_save(st)
+    return None
+
+
+def _storm_trend_save(st: dict) -> None:
+    from bb import stormgrade, stormtrend
+    from bb.dispatchnext import _run as run_mod
+    save(st)
+    if st.get("no_commit"):
+        return
+    paths = [str(p) + "/" for p in (stormtrend.MAIN, stormgrade.OUT) if (_root() / p).is_dir()]
+    code, _ = run_mod("commit", ["-m", f"Storm models {st['run']}", "--branch", "main", "--run", st["run"], "--slot", st["run"], *paths, settings()["out_dir"]])
+    if code:
+        st["stormtrend"]["result"] += f" (not saved: {code})"
+
+
+def step_storm_team(st: dict, now: datetime, agents: dict[str, str]) -> dict | None:
+    """The team's take on each coming storm (bb.stormteam): when the ways have changed, two forecasters read a brief code wrote and pick
+    the way they expect; code checks the words (one resume each) and writes the card. The run's very last step, after its records and the
+    Storm Table are saved. Never pushes, never breaks the run."""
+    from bb import stormteam as T
+    d, root = st.setdefault("stormteam", {"state": "none", "seats": {}, "problems": {}}), _root()
+    try:
+        if d["state"] == "none":
+            rec = None if st.get("no_commit") else T.due(now, root)
+            if rec is None:
+                d["state"] = "not due"
+                return None
+            d["briefs"] = T.write_briefs(st["run"], now, rec, root)
+            d["state"] = "spawned"
+            models = T.settings()["models"]
+            return {"do": "spawn", "seats": [{"seat": k, "brief": b, "model": models[k]} for k, b in d["briefs"].items()],
+                    "say": "Spawn each listed seat at the same time: one Agent call each, subagent_type = its seat, prompt = its brief path only, "
+                           "model as printed. Wait for them all, then call next with --agent SEAT=AGENT_ID for each. Leave out one that couldn't start."}
+        if d["state"] in ("spawned", "resumed"):
+            d["seats"] |= {k: v for k, v in agents.items() if k in d["briefs"]}
+            got, again = {}, []
+            for seat, aid in d["seats"].items():
+                got[seat], probs = T.from_agent(st["run"], seat, aid, root)
+                d["problems"][seat] = probs
+                if probs and d["state"] == "spawned":
+                    again.append({"seat": seat, "agent_id": aid, "message": T.RESUME.format(problems="; ".join(probs)[:800])})
+            if again:
+                d["state"] = "resumed"
+                return {"do": "resume", "seats": again,
+                        "say": "SendMessage each listed agent its message, wait for their replies, then call next with --agent SEAT=AGENT_ID for each."}
+            doc = T.keep(st["run"], now, got, d["seats"], root)
+            batch = T.write_batch(st["run"], doc, now, root)
+            if batch:
+                d["state"], st["step"] = "said", "storm_team_cards"
+                return {"do": "write_cards", "batch": batch, "say": "Write this batch to the app as the run step's 'Writing cards to the app' says, then "
+                                                                    "call next --cards written (or --cards failed)."}
+            d["state"] = "nothing usable"
+            _storm_team_save(st)
+    except Exception as e:  # noqa: BLE001 - the team's words never break the watchdog
+        d.update(state="failed", error=f"{type(e).__name__}: {str(e)[:120]}")
+    return None
+
+
+def _storm_team_save(st: dict) -> None:
+    from bb import stormteam as T
+    from bb.dispatchnext import _run as run_mod
+    st["step"] = "done"
+    save(st)
+    if st.get("no_commit"):
+        return
+    code, _ = run_mod("commit", ["-m", f"Storm team {st['run']}", "--branch", "main", "--run", st["run"], "--slot", st["run"],
+                                 str(T.TAKES) + "/", str(T.BRIEFS) + "/", settings()["out_dir"]])
+    if code:
+        st["stormteam"]["error"] = f"not saved: {code}"
 
 
 def step_dashboard(st: dict, now: datetime, agents: dict[str, str]) -> dict | None:
@@ -1679,6 +1798,12 @@ def _refresh_note(st: dict) -> str:
     so = st.get("storm") or {}
     if so.get("result") not in (None, "off", "nothing due", "not run (rehearsal)", "in the air", "no storm in reach"):
         out += f" · storm table: {so['result']}"
+    tr = st.get("stormtrend") or {}
+    if tr.get("result") not in (None, "not run", "in the air", "no storm on the page", "nothing new", "no runs to compare yet"):
+        out += f" · storm models: {tr['result']}"
+    tm = st.get("stormteam") or {}
+    if tm.get("state") not in (None, "none", "not due"):
+        out += f" · storm team: {tm['state']}" + (f" ({tm['error']})" if tm.get("error") else "")
     uc = st.get("usercheck") or {}
     if uc.get("result") not in (None, "clean", "off", "no listing"):
         out += f" · as he'd see it: {uc['result']}" + (" (quiet week)" if uc.get("quiet") else "")
@@ -1701,6 +1826,74 @@ def closing(st: dict) -> str:
         (f" ({tk['detail']})" if tk and tk.get("detail") else "") if tk else ""
     return f"{st['run']}: {names}{took} · cards: {st['cards']} · push: {st['push']}" + \
         (f" · app not updating: {st['frozen']}" if st.get("frozen") else "") + f" · records: {st['records']}"
+
+
+def _part(st: dict) -> str:
+    """The first of the hour's parts that isn't over yet."""
+    if not st.get("refresh_done"):
+        return "refresh"
+    if st.get("refresh_push") and not st["refresh_push"].get("done"):
+        return "refresh_push"
+    if not st.get("sweep_done"):
+        return "sweep"
+    if not (st.get("requests") or {}).get("done"):
+        return "requests"
+    if not st.get("minute_done"):
+        return "minute"
+    if not st.get("column_done"):
+        return "column"
+    if (st.get("dashboard") or {}).get("state") in (None, "none", "spawned", "resumed"):
+        return "dashboard"
+    if st.get("deferred") and not st.get("deferred_done"):
+        return "hour_cards"
+    if not st.get("charts_done"):
+        return "charts"
+    if not (st.get("widget") or {}).get("done"):
+        return "widget"
+    return "frozen" if not st.get("frozen_done") else "records"
+
+
+def _next_part(st: dict, part: str, clock: datetime, agents: dict[str, str]) -> dict | None:
+    if part == "dashboard":
+        ins = step_dashboard(st, clock, agents)
+        if ins is None and (st.get("dashboard") or {}).get("state") in ("none", "spawned", "resumed"):
+            st["dashboard"]["state"] = "failed"
+        return ins
+    if part == "hour_cards":
+        return step_hour_cards(st, None)
+    if part == "records":
+        step_records(st)
+        st["step"] = "storm"
+        return None
+    return {"refresh": step_refresh, "refresh_push": step_refresh_push, "sweep": step_sweep, "requests": step_requests,
+            "minute": step_minute, "column": step_column, "charts": step_charts, "widget": step_widget,
+            "frozen": step_frozen}[part](st, clock)
+
+
+def _skip_part(st: dict, part: str, e: BaseException) -> None:
+    """A part that broke is over, says so in the closing line, and the hour goes on with the next one (JC-FD-1: a missing password
+    ended the whole run, and with it every card of that hour)."""
+    said = f"failed: {type(e).__name__}: {str(e)[:120]}"
+    st["step"] = "records"
+    if part in ("refresh", "sweep", "minute", "column", "charts"):
+        st[f"{part}_done"] = True
+        st.setdefault(part, {}).setdefault("result", said)
+    elif part in ("refresh_push", "requests", "widget"):
+        d = st.setdefault(part, {})
+        d["done"] = True
+        d.setdefault("results", []).append(said)
+        d.setdefault("result", said)
+    elif part == "dashboard":
+        st.setdefault("dashboard", {}).update(state="failed", result=said)
+    elif part == "hour_cards":
+        for d in st.get("deferred") or []:
+            st[PARTS[d["key"]]]["cards"] = "failed"
+        st["deferred_done"] = True
+    elif part == "frozen":
+        st["frozen_done"] = True
+    else:
+        st["records"], st["step"] = said, "storm"
+    st["notes"].append(f"{part.replace('_', ' ')} {said}")
 
 
 def next_instruction(run: str, *, took_over: str | None = None, taps: str | None = None,
@@ -1788,44 +1981,36 @@ def next_instruction(run: str, *, took_over: str | None = None, taps: str | None
             st.setdefault("push_results", []).append(f"{st['alert']}: {res}")
             st["step"] = "decide"
         elif s == "records":
-            if not st.get("refresh_done"):
-                ins = step_refresh(st, clock)
-            elif st.get("refresh_push") and not st["refresh_push"].get("done"):
-                ins = step_refresh_push(st, clock)
-            elif not st.get("sweep_done"):
-                ins = step_sweep(st, clock)
-            elif not (st.get("requests") or {}).get("done"):
-                ins = step_requests(st, clock)
-            elif not st.get("minute_done"):
-                ins = step_minute(st, clock)
-            elif not st.get("column_done"):
-                ins = step_column(st, clock)
-            elif (st.get("dashboard") or {}).get("state") in (None, "none", "spawned", "resumed"):
-                ins = step_dashboard(st, clock, agents or {})
-                if ins is None and (st.get("dashboard") or {}).get("state") in ("none", "spawned", "resumed"):
-                    st["dashboard"]["state"] = "failed"
-            elif st.get("deferred") and not st.get("deferred_done"):
-                try:
-                    ins = step_hour_cards(st, None)
-                except Exception as e:  # noqa: BLE001 - a bad merge never loses the run's records
-                    st["notes"].append(f"hour cards failed: {type(e).__name__}: {str(e)[:120]}")
-                    for d in st.get("deferred") or []:
-                        st[PARTS[d["key"]]]["cards"] = "failed"
-                    st["deferred_done"] = True
-            elif not st.get("charts_done"):
-                ins = step_charts(st, clock)
-            elif not (st.get("widget") or {}).get("done"):
-                ins = step_widget(st, clock)
-            elif not st.get("frozen_done"):
-                ins = step_frozen(st, clock)
-            else:
-                step_records(st)
-                st["step"] = "storm"
+            part = _part(st)
+            try:
+                ins = _next_part(st, part, clock, agents or {})
+            except (Exception, SystemExit) as e:  # noqa: BLE001 - one broken part never takes the rest of the hour with it
+                _skip_part(st, part, e)
         elif s == "storm":
             if not st.get("storm_done"):
                 ins = step_storm(st, clock)
-            else:
+            if ins is None:
+                st["step"] = "storm_trend"
+        elif s == "storm_trend":
+            ins = step_storm_trend(st, clock)
+            if ins is None:
+                st["step"] = "storm_team"
+        elif s == "storm_trend_cards":
+            from bb import stormtrend
+            st["stormtrend"]["cards"] = "written" if cards_result == "written" else "failed"
+            cards_result = None
+            if st["stormtrend"]["cards"] == "written" and not st.get("no_commit"):
+                stormtrend.written(st["run"], _root())
+            _storm_trend_save(st)
+            st["step"] = "storm_team"
+        elif s == "storm_team":
+            ins = step_storm_team(st, clock, agents or {})
+            if ins is None:
                 st["step"] = "done"
+        elif s == "storm_team_cards":
+            st["stormteam"]["cards"] = "written" if cards_result == "written" else "failed"
+            cards_result = None
+            _storm_team_save(st)
         elif s == "frozen_pushed":
             from bb import watchpush as wp
             res = pushed if pushed in ("sent", "failed") else "failed"
@@ -1858,7 +2043,7 @@ def next_instruction(run: str, *, took_over: str | None = None, taps: str | None
             c["wrote"]["parts"] = "written" if scenes == "written" else "failed"
             scenes = None
             res = c.get("res") or {}
-            if (c["wrote"]["parts"] == "written" or res.get("land")) and res.get("batch"):      # new land isn't part of the card: a failed one doesn't hold it
+            if (c["wrote"]["parts"] == "written" or (res.get("land") and not res.get("baked"))) and res.get("batch"):      # new land isn't part of the card: only a new sky's own parts hold it
                 st["step"] = "column_cards"
                 ins = {"do": "write_cards", "batch": str(Path(c["res"]["batch"]).relative_to(_root())),
                        "say": "Write this batch to the app as the run step's 'Writing cards to the app' says, then "
@@ -1884,6 +2069,8 @@ def next_instruction(run: str, *, took_over: str | None = None, taps: str | None
             st["storm"]["wrote"][s.removeprefix("storm_")] = "written" if said == "written" else "failed"
             cards_result = scenes = None
             ins = _storm_next(st)
+            if ins is None:
+                st["step"] = "storm_trend"
         elif s == "sweep_cards":
             st["sweep"]["cards"] = "written" if cards_result == "written" else "failed"
             cards_result = None

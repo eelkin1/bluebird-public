@@ -128,8 +128,7 @@ def parse(raw: str, now: datetime) -> dict:
                          "seats": seats[:4], "kind": t.get("kind") if t.get("kind") in TARGET_KINDS else "chat"}
         if isinstance(t.get("rounds"), int) and 1 <= t["rounds"] <= 3:
             rec["target"]["rounds"] = t["rounds"]
-    if rec["mode"] == "chat":
-        # team chat (bb.chat): the page's conversation id, the last few turns and what the instant layer said to run
+    if rec["mode"] == "chat" or (action == "ask" and isinstance(d.get("chat"), dict)):
         c = d.get("chat") if isinstance(d.get("chat"), dict) else {}
         thread = c.get("thread") if isinstance(c.get("thread"), str) and THREAD_RE.fullmatch(c["thread"]) else \
             "t-" + hashlib.sha256(rid.encode()).hexdigest()[:12]
@@ -283,6 +282,13 @@ def take(run: str, raw: str, now: datetime | None = None, root: Path | None = No
                 res = reply(run, rec["id"], UNDONE[bool(ch.get("already"))], now=now, root=root, links=["plans:places"], extra={"undid": ch["undoes"]}, check=False)
                 res["commit_paths"] = ["plans"]
                 return res
+            if rec["change_id"].startswith("p-"):
+                from bb import plans
+                ch = plans.undo(run, rec["change_id"], _tapped(rec, now), root)
+                res = reply(run, rec["id"], ch["words"], now=now, root=root, links=[f"plans:{ch['id']}"], extra={"undid": rec["change_id"]}, check=False,
+                            plan=ch["id"])
+                res["commit_paths"] = ["plans"]
+                return res
             if rec["change_id"].startswith("s-"):
                 ch = settings.undo(run, rec["change_id"], at=rec["received_utc"], root=root)
             else:
@@ -396,6 +402,8 @@ def check_numbers(answer: str, evidence: str) -> list[str]:
     """Numbers in the answer that appear nowhere in what this request read (code makes every number)."""
     have = set(NUM_RE.findall(evidence))
     answer = re.sub(r"(?m)^\s*\d+[.)]\s", "", answer)   # list numbering is not a claim
+    # "in the 40s" is backed by any number from 40 to 49 it read
+    answer = re.sub(r"\b([1-9]\d?0)s\b", lambda m: "" if any(n.isdigit() and int(n) // 10 == int(m[1]) // 10 for n in have) else m[1], answer)
     return sorted({n for n in NUM_RE.findall(answer) if n not in have})
 
 
@@ -407,8 +415,7 @@ def _card(rec: dict, run: str, now: datetime, version: str | None) -> dict:
                "target": rec.get("target"), "case": rec.get("case"), "eta_utc": rec.get("eta_utc"),
                "change_id": rec.get("change_id"), "fact_id": rec.get("fact_id"), "sent_utc": rec.get("sent_utc"),
                "cost": rec.get("cost"), "confirm": rec.get("confirm"), "plan_change": rec.get("plan_change"), "debate": rec.get("debate"),
-               "chat": rec.get("chat") or ({"thread": rec["chat_in"]["thread"], "turns": [], "ran": [], "recheck": None,
-                                           "followup": None} if rec.get("chat_in") else None)}
+               "chat": rec.get("chat") or ({"thread": rec["chat_in"]["thread"], "turns": [], "ran": [], "recheck": None} if rec.get("chat_in") else None)}
     return cards.validate_card({
         "card_id": f"replies/{rec['id']}/reply", "version": cards.CONTRACT_VERSION, "issued_utc": _utc(now),
         "stale_after_utc": _utc(now + timedelta(days=STALE_DAYS)), "desk_version": version or cards.desk_version(),
@@ -561,7 +568,13 @@ def reply(run: str, rid: str, answer: str, status: str = "done", now: datetime |
         print(f"local forecasts left for the hourly run: {type(e).__name__}: {str(e)[:120]}", file=sys.stderr)
     first = answer.splitlines()[0].lstrip("#* ").strip()
     line = first if len(first) <= PUSH_CAP else first[:PUSH_CAP - 1].rsplit(" ", 1)[0] + "…"
-    return {"ok": True, "do": "finish", "id": rid, "batch": str(batch),
+    draw = {}
+    try:
+        from bb import land
+        draw = {"land": True} if land.missing(now, root) else {}
+    except Exception as e:  # noqa: BLE001 - the hourly run draws it
+        print(f"land left for the hourly run: {type(e).__name__}: {str(e)[:120]}", file=sys.stderr)
+    return {"ok": True, "do": "finish", "id": rid, "batch": str(batch), **draw,
             "push": {"status": "proactive", "message": f"<routine_summary>Bluebird: {line}</routine_summary>"}}
 
 

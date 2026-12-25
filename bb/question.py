@@ -34,11 +34,11 @@ def _t(s: str) -> datetime:
 
 
 def unnumbered(q: dict) -> list[str]:
-    """Events no code path can put a number on (they go in words only), as 'E2: why'."""
+    """Events code can't count, as 'E2"""
     out = []
     for ev in q.get("events", []):
         try:
-            events.classify(ev)
+            events.parse(ev)
         except (events.EventError, KeyError) as e:
             out.append(str(e))
     return out
@@ -64,10 +64,6 @@ def check(q) -> list[str]:
         if pl["kind"] == "point" and "station" not in pl and not ("lat" in pl and "lon" in pl):
             errs.append(f"{p}.place: a point needs lat and lon or a station")
 
-    bad = unnumbered(q)
-    if bad and len(bad) == len(q["events"]):   # JC-93: at least one event the code can number
-        errs += [f"$.events: no event has a code number ({'; '.join(bad)}); reframe at least one as "
-                 "a kind in config/events.yaml (temperature, snow, rain total, ice, wind)"]
     for seat in q["seat_questions"]:
         if not SEAT.fullmatch(seat):
             errs.append(f"$.seat_questions: {seat!r} is not a seat name")

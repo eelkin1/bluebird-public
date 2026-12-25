@@ -14,6 +14,7 @@ land:                        # the real ground under a place (bb/land.py); drawn
   near: {km: 14, cells: 128, zoom: 11}      # the floating island
   wide: {km: 72, cells: 200, zoom: 9, ahead_km: 14}   # the landscape, centered this far in front of the place
   box: {km: 150, cells: 151, zoom: 8}       # the block under the live sky seen from above
+  far: {km: 420, cells: 211, zoom: 6}       # the land under the 3D sky's wider area (about 300 km, turned as the model's grid is)
   towers: 90                 # most tall buildings drawn (data/world), tallest first
   sea_m: 0.6                 # at or below this the tiles mean open water
   per_run: 5                 # places baked in one hourly run; each place once, ever

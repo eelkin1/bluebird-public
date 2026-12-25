@@ -60,6 +60,14 @@ def test_team_against_the_models(tmp_path, lines):
                     "further on 0, the same on 0.")
 
 
+@pytest.mark.parametrize("team, base, verdict", [(0.04, 0.03, "same"), (0.868, 0.887, "same"), (0.54, 0.50, "same"), (0.55, 0.50, "closer"), (0.80, 0.90, "further")])
+def test_a_change_of_a_point_or_two_is_the_same_number(tmp_path, lines, team, base, verdict):
+    """"""
+    ask(tmp_path, "c1", {"E1": FRI})
+    lines += [pred("c1:E1", "desk_team", team), pred("c1:E1", "desk_baseline", base), out("c1:E1", True)]
+    assert scoretab.record(tmp_path, NOW)["cases"][0]["verdict"].startswith(verdict)
+
+
 def test_one_place_is_one_place_and_from_now_is_one_question():
     """Review of JC-SC-1: 42.3601 and 42.36 split one question in two; so did asking "by Friday" again twelve hours later."""
     t = datetime(2026, 12, 22, 15, tzinfo=timezone.utc)

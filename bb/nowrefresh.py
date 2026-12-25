@@ -101,7 +101,7 @@ def carry(rec: dict, morning: dict | None, today: date) -> None:
               if (m["place"], m["group"], d) in wires]
         top = max(ps, key=lambda w: w["p"]) if ps else None
         c = dict(m, p_max=top["p"] if top else None, below_line=True)
-        for k in ("airport", "airport_words"):       # said while it holds; then the case would be on the screen itself
+        for k in ("airport", "airport_words", "town", "storm"):       # said while it holds; then the case would be on the screen itself
             c.pop(k, None)
         if top and top.get("partial"):
             c["rest_of_day"] = True
@@ -111,7 +111,7 @@ def carry(rec: dict, morning: dict | None, today: date) -> None:
 
 
 # a gap in one of these can't hide a case: they only feed the trip lines, the scorecard and WeatherNext's own card
-SAFE_GAPS = ("trip ", "blend ", "wn3 ")
+SAFE_GAPS = ("trip ", "blend ", "wn3 ", "tide ", "rain ", "town wind")
 
 
 def drop(rec: dict, morning: dict | None, now: datetime, root: Path) -> None:
@@ -182,6 +182,8 @@ def compute(now: datetime, run: str, src: watch.Sources, root: Path | None = Non
     rec["morning"] = (morning or {}).get("run")
     rec["jumps"] = []
     carry(rec, morning, today)
+    watch.rain_storms(rec["cards"], rec.get("places") or [], src, rec["gaps"], today)      # the cases carried from the morning
+    watch.save_pull(rec, src)
     return rec
 
 
@@ -257,6 +259,7 @@ def run(now: datetime, run_id: str, root: Path | None = None, batch: Path | None
         src.gefs = gefs
     nbm_rows: list[dict] = []
     gefs_rows: list[dict] = []
+    src = watch.with_last_good(src, now, root)
     nbm0, gefs0 = src.nbm, src.gefs
 
     def nbm(d: date, pts: dict) -> list[dict]:
@@ -288,7 +291,7 @@ def run(now: datetime, run_id: str, root: Path | None = None, batch: Path | None
             return {"changed": False, "batch": None, "record": None, "runs": runs}
         keepalive = True
         rec = {k: rec[k] for k in ("schema", "kind", "run", "at_utc", "local_date", "morning", "fingerprint", "runs",
-                                   "gefs") if k in rec}
+                                   "gefs", "last_good") if k in rec}
         rec["keepalive"] = True
     d = out_dir(root)
     d.mkdir(parents=True, exist_ok=True)
