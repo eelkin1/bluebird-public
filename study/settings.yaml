@@ -1,0 +1,31 @@
+# The study's fixed choices. Nothing here changes once the first forecast has been asked for (study/PLAN.md).
+seed: 20261226
+issue_et: [6, 15]                     # every page is cut at this New York time
+text_lag_min: 10                      # a national bulletin or airport forecast stamped in the last minutes before the cut-off is not used: the archive keeps no arrival times
+report_lag_min: 10                    # an airport report counts as out this many minutes after its own time
+real: {first: "2026-05-13", last: "2026-12-20"}          # the forecasters' models remember older weather, so no date is earlier
+winter: {first: "2025-12-21", last: "2026-05-12", pages: 95}   # drawn with the rest at the start, then left out of this study
+dropped: ["2026-05-14", "2026-07-14", "2026-09-30"]     # the first: its page was built and read while the program was being tested. The others: a file every page needs was posted late or lost by its archive, found while the pages were made
+used_before: {from: "2026-05-13", every_days: 3, count: 75}    # the first study's mornings: they train the simple code, no forecaster is asked about them
+blend_5_1: "2026-11-04"               # the first page wholly after the Blend's version 5.1, when newer short-range models replaced older ones in it
+leads: {rain: [0, 1, 2, 4], heavy: [1, 2], high: [0, 1, 2, 4], low: [1, 2, 4]}     # days ahead
+high_line_offsets: [-3, 0, 3]         # degrees F from the Blend's middle number, for the one yes-or-no question about tomorrow's high
+stages:                               # in the order they run; each is a full answer to its own question
+  0: {name: "Development: the first study's mornings, where everything is built and chosen"}
+  1: {name: "The main test"}
+models: {opus: claude-opus-5-6, sonnet: claude-sonnet-5-6}
+arms:                                 # who answers: model, effort, and the version of the page they read. All four start from the trained code's own numbers
+  numbers-opus: {model: opus, effort: medium, page: numbers}
+  numbers-sonnet: {model: sonnet, effort: medium, page: numbers}
+  text-opus: {model: opus, effort: medium, page: text}
+  text-sonnet: {model: sonnet, effort: medium, page: text}
+cap: {chance: 0.05, degrees: 1.5}     # the capped version of a move: at most this far from the code's number
+call: {timeout_s: 900, tries: 2, limit_wait_min: 20}
+hard_share: 0.2                       # set and sealed with the pages, before any forecast: the hardest fifth of questions: where the Blend, the American and the European members stand furthest apart
+verdict_rule: full                    # full, half or cap: which version of their moves the verdicts score. Chosen on the development mornings
+range_level: 0.99                     # how sure a verdict's range is
+block_days: [7, 14, 28]               # weather comes in spells: ranges redraw whole blocks of days, and the widest of these three is used
+rival: {past_block_days: 7, past_gap_days: 5, block_days: 14, gap_days: 7, least_days: 20, scikit_learn: "1.10.0",
+  kept: {rain: [w_, aifs], temps: [c_, aifs]}}         # the groups of new numbers that earned their place (develop.py)
+# the trained code: trained afresh each week on mornings more than five days before it, so that every four-day-ahead outcome it learns from was already in. The version that may
+# also learn from later weeks is tested two weeks at a time, never having learned from them or the week either side

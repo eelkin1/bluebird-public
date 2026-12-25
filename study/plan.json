@@ -1,0 +1,6246 @@
+{
+ "seed": 20261226,
+ "left_out": [
+  "2026-09-24",
+  "2026-01-25",
+  "2026-02-21",
+  "2026-05-05",
+  "2026-05-07"
+ ],
+ "mornings": [
+  {
+   "stamp": "20260513T1015",
+   "kind": "practice",
+   "places": [
+    "OKC",
+    "IAH",
+    "SAN",
+    "GEG",
+    "RDU"
+   ],
+   "seed": 204133311
+  },
+  {
+   "stamp": "20260515T1015",
+   "kind": "real",
+   "places": [
+    "LAS",
+    "BIL",
+    "CLT",
+    "MIA",
+    "PDX",
+    "MSP",
+    "PWM",
+    "DCA",
+    "BUF",
+    "ICT"
+   ],
+   "seed": 533042105
+  },
+  {
+   "stamp": "20260516T1015",
+   "kind": "practice",
+   "places": [
+    "SAN",
+    "JFK",
+    "PVD",
+    "DLH",
+    "SAT"
+   ],
+   "seed": 437520479
+  },
+  {
+   "stamp": "20260517T1015",
+   "kind": "real",
+   "places": [
+    "JAX",
+    "SLC",
+    "ABQ",
+    "ICT",
+    "SEA",
+    "SDF",
+    "BUF",
+    "BDL",
+    "BIS",
+    "MSY"
+   ],
+   "seed": 163384946
+  },
+  {
+   "stamp": "20260518T1015",
+   "kind": "real",
+   "places": [
+    "DFW",
+    "SLC",
+    "BDL",
+    "DTW",
+    "DCA",
+    "OMA",
+    "BNA",
+    "TPA",
+    "SFO",
+    "MSY"
+   ],
+   "seed": 202644819
+  },
+  {
+   "stamp": "20260519T1015",
+   "kind": "practice",
+   "places": [
+    "SFO",
+    "BNA",
+    "ABQ",
+    "GRR",
+    "IAH"
+   ],
+   "seed": 123186907
+  },
+  {
+   "stamp": "20260520T1015",
+   "kind": "real",
+   "places": [
+    "JAX",
+    "SLC",
+    "SAN",
+    "CLT",
+    "DFW",
+    "IND",
+    "MOB",
+    "OMA",
+    "DTW",
+    "ORH"
+   ],
+   "seed": 9485087
+  },
+  {
+   "stamp": "20260521T1015",
+   "kind": "real",
+   "places": [
+    "PHX",
+    "GJT",
+    "DTW",
+    "MOB",
+    "DFW",
+    "PVD",
+    "DCA",
+    "JAX",
+    "STL",
+    "PDX"
+   ],
+   "seed": 536298350
+  },
+  {
+   "stamp": "20260522T1015",
+   "kind": "practice",
+   "places": [
+    "BOI",
+    "JAX",
+    "JFK",
+    "PWM",
+    "FSD"
+   ],
+   "seed": 590217979
+  },
+  {
+   "stamp": "20260523T1015",
+   "kind": "real",
+   "places": [
+    "IAH",
+    "BOI",
+    "GSO",
+    "GRR",
+    "DLH",
+    "BOS",
+    "JAX",
+    "CVG",
+    "DCA",
+    "SAN"
+   ],
+   "seed": 298151439
+  },
+  {
+   "stamp": "20260524T1015",
+   "kind": "real",
+   "places": [
+    "RDU",
+    "GEG",
+    "MSP",
+    "HYA",
+    "MOB",
+    "PHL",
+    "DEN",
+    "MKE",
+    "IND",
+    "SAT"
+   ],
+   "seed": 908220980
+  },
+  {
+   "stamp": "20260525T1015",
+   "kind": "practice",
+   "places": [
+    "DCA",
+    "DEN",
+    "RIC",
+    "CVG",
+    "SEA"
+   ],
+   "seed": 271235137
+  },
+  {
+   "stamp": "20260526T1015",
+   "kind": "real",
+   "places": [
+    "ABQ",
+    "MSY",
+    "HYA",
+    "CVG",
+    "PDX",
+    "DFW",
+    "PHL",
+    "DEN",
+    "ATL",
+    "OMA"
+   ],
+   "seed": 55929324
+  },
+  {
+   "stamp": "20260527T1015",
+   "kind": "real",
+   "places": [
+    "MOB",
+    "CHS",
+    "JFK",
+    "MSP",
+    "CVG",
+    "GEG",
+    "DEN",
+    "PVD",
+    "JAX",
+    "ORD"
+   ],
+   "seed": 567333617
+  },
+  {
+   "stamp": "20260528T1015",
+   "kind": "practice",
+   "places": [
+    "SDF",
+    "CLT",
+    "GRR",
+    "JAX",
+    "PWM"
+   ],
+   "seed": 242381799
+  },
+  {
+   "stamp": "20260529T1015",
+   "kind": "real",
+   "places": [
+    "MFR",
+    "IND",
+    "DFW",
+    "CLT",
+    "OMA",
+    "MOB",
+    "JAX",
+    "ALB",
+    "LAS",
+    "MKE"
+   ],
+   "seed": 40173427
+  },
+  {
+   "stamp": "20260530T1015",
+   "kind": "real",
+   "places": [
+    "IND",
+    "TPA",
+    "BOS",
+    "GSO",
+    "BUF",
+    "DCA",
+    "FSD",
+    "ABQ",
+    "GJT",
+    "IAH"
+   ],
+   "seed": 902240500
+  },
+  {
+   "stamp": "20260531T1015",
+   "kind": "practice",
+   "places": [
+    "IND",
+    "BOS",
+    "OKC",
+    "GRR",
+    "PHX"
+   ],
+   "seed": 133261233
+  },
+  {
+   "stamp": "20260601T1015",
+   "kind": "real",
+   "places": [
+    "JAX",
+    "IAH",
+    "SAN",
+    "BIL",
+    "BUF",
+    "CLT",
+    "HYA",
+    "SFO",
+    "OKC",
+    "PHL"
+   ],
+   "seed": 989736745
+  },
+  {
+   "stamp": "20260602T1015",
+   "kind": "real",
+   "places": [
+    "SAN",
+    "PIT",
+    "BUF",
+    "ICT",
+    "ORH",
+    "MSP",
+    "JFK",
+    "JAX",
+    "AVL",
+    "BIL"
+   ],
+   "seed": 809491695
+  },
+  {
+   "stamp": "20260603T1015",
+   "kind": "practice",
+   "places": [
+    "MSY",
+    "CHS",
+    "JAX",
+    "IND",
+    "DFW"
+   ],
+   "seed": 350724918
+  },
+  {
+   "stamp": "20260604T1015",
+   "kind": "real",
+   "places": [
+    "PDX",
+    "ABQ",
+    "GJT",
+    "IAH",
+    "TPA",
+    "CVG",
+    "CLT",
+    "BUF",
+    "BTV",
+    "PHL"
+   ],
+   "seed": 702193699
+  },
+  {
+   "stamp": "20260605T1015",
+   "kind": "real",
+   "places": [
+    "PHX",
+    "PDX",
+    "OMA",
+    "JAX",
+    "BDL",
+    "JFK",
+    "GJT",
+    "CVG",
+    "RDU",
+    "ORD"
+   ],
+   "seed": 417668011
+  },
+  {
+   "stamp": "20260606T1015",
+   "kind": "practice",
+   "places": [
+    "CLE",
+    "BIS",
+    "PWM",
+    "GSO",
+    "SFO"
+   ],
+   "seed": 602001046
+  },
+  {
+   "stamp": "20260607T1015",
+   "kind": "real",
+   "places": [
+    "PHX",
+    "HYA",
+    "BNA",
+    "TPA",
+    "OKC",
+    "BIS",
+    "DCA",
+    "SEA",
+    "DTW",
+    "ATL"
+   ],
+   "seed": 442224159
+  },
+  {
+   "stamp": "20260608T1015",
+   "kind": "real",
+   "places": [
+    "MOB",
+    "ALB",
+    "PHX",
+    "MFR",
+    "MSP",
+    "RIC",
+    "GJT",
+    "SDF",
+    "ORD",
+    "DFW"
+   ],
+   "seed": 292171865
+  },
+  {
+   "stamp": "20260609T1015",
+   "kind": "practice",
+   "places": [
+    "OKC",
+    "MSY",
+    "ALB",
+    "PHX",
+    "JFK"
+   ],
+   "seed": 658076022
+  },
+  {
+   "stamp": "20260610T1015",
+   "kind": "real",
+   "places": [
+    "PHL",
+    "RIC",
+    "MFR",
+    "DTW",
+    "DEN",
+    "ABQ",
+    "HYA",
+    "DLH",
+    "MSY",
+    "PIT"
+   ],
+   "seed": 734417067
+  },
+  {
+   "stamp": "20260611T1015",
+   "kind": "real",
+   "places": [
+    "GRR",
+    "GJT",
+    "DFW",
+    "MSP",
+    "BOS",
+    "IND",
+    "JAX",
+    "SEA",
+    "IAH",
+    "RIC"
+   ],
+   "seed": 211631391
+  },
+  {
+   "stamp": "20260612T1015",
+   "kind": "practice",
+   "places": [
+    "DLH",
+    "SFO",
+    "JAX",
+    "BIL",
+    "OKC"
+   ],
+   "seed": 852283306
+  },
+  {
+   "stamp": "20260613T1015",
+   "kind": "real",
+   "places": [
+    "PHL",
+    "TPA",
+    "MKE",
+    "BIL",
+    "SAN",
+    "ALB",
+    "MFR",
+    "MOB",
+    "CLT",
+    "IND"
+   ],
+   "seed": 119814712
+  },
+  {
+   "stamp": "20260614T1015",
+   "kind": "real",
+   "places": [
+    "GRR",
+    "BOI",
+    "SDF",
+    "BOS",
+    "JAX",
+    "BIS",
+    "PHX",
+    "SFO",
+    "RDU",
+    "SAT"
+   ],
+   "seed": 539407983
+  },
+  {
+   "stamp": "20260615T1015",
+   "kind": "practice",
+   "places": [
+    "MOB",
+    "ORH",
+    "LAS",
+    "BIL",
+    "MIA"
+   ],
+   "seed": 378053926
+  },
+  {
+   "stamp": "20260616T1015",
+   "kind": "real",
+   "places": [
+    "SFO",
+    "ALB",
+    "DFW",
+    "ABQ",
+    "DEN",
+    "PIT",
+    "FSD",
+    "GSO",
+    "DCA",
+    "MOB"
+   ],
+   "seed": 660526715
+  },
+  {
+   "stamp": "20260617T1015",
+   "kind": "real",
+   "places": [
+    "GJT",
+    "BUF",
+    "ABQ",
+    "MOB",
+    "ALB",
+    "STL",
+    "SEA",
+    "DCA",
+    "MIA",
+    "CHS"
+   ],
+   "seed": 868009388
+  },
+  {
+   "stamp": "20260618T1015",
+   "kind": "practice",
+   "places": [
+    "OKC",
+    "JAX",
+    "IAH",
+    "BUF",
+    "SDF"
+   ],
+   "seed": 664586623
+  },
+  {
+   "stamp": "20260619T1015",
+   "kind": "real",
+   "places": [
+    "ORD",
+    "ICT",
+    "MSY",
+    "PDX",
+    "BOI",
+    "BNA",
+    "OMA",
+    "RDU",
+    "JAX",
+    "BTV"
+   ],
+   "seed": 353156158
+  },
+  {
+   "stamp": "20260620T1015",
+   "kind": "real",
+   "places": [
+    "JFK",
+    "SAN",
+    "JAX",
+    "DFW",
+    "BIS",
+    "MFR",
+    "MOB",
+    "BDL",
+    "DEN",
+    "BNA"
+   ],
+   "seed": 236858978
+  },
+  {
+   "stamp": "20260621T1015",
+   "kind": "practice",
+   "places": [
+    "PDX",
+    "HYA",
+    "SAT",
+    "STL",
+    "GRR"
+   ],
+   "seed": 793049482
+  },
+  {
+   "stamp": "20260622T1015",
+   "kind": "real",
+   "places": [
+    "CLT",
+    "OKC",
+    "BUF",
+    "SFO",
+    "TPA",
+    "ABQ",
+    "PVD",
+    "JFK",
+    "BIL",
+    "IND"
+   ],
+   "seed": 325923383
+  },
+  {
+   "stamp": "20260623T1015",
+   "kind": "real",
+   "places": [
+    "ABQ",
+    "MFR",
+    "RIC",
+    "MOB",
+    "BOI",
+    "PIT",
+    "BDL",
+    "MSP",
+    "OKC",
+    "PHL"
+   ],
+   "seed": 3935972
+  },
+  {
+   "stamp": "20260624T1015",
+   "kind": "practice",
+   "places": [
+    "CLT",
+    "BIL",
+    "MIA",
+    "LBB",
+    "PWM"
+   ],
+   "seed": 93047828
+  },
+  {
+   "stamp": "20260625T1015",
+   "kind": "real",
+   "places": [
+    "GRR",
+    "JFK",
+    "GEG",
+    "MSP",
+    "AVL",
+    "ALB",
+    "OKC",
+    "TPA",
+    "GJT",
+    "MSY"
+   ],
+   "seed": 6305216
+  },
+  {
+   "stamp": "20260626T1015",
+   "kind": "real",
+   "places": [
+    "SAT",
+    "STL",
+    "PHL",
+    "MSY",
+    "ATL",
+    "GJT",
+    "MSP",
+    "MIA",
+    "LAS",
+    "GRR"
+   ],
+   "seed": 948195594
+  },
+  {
+   "stamp": "20260627T1015",
+   "kind": "practice",
+   "places": [
+    "DCA",
+    "STL",
+    "GEG",
+    "SLC",
+    "AVL"
+   ],
+   "seed": 462358548
+  },
+  {
+   "stamp": "20260628T1015",
+   "kind": "real",
+   "places": [
+    "CVG",
+    "ATL",
+    "PHL",
+    "LAS",
+    "SFO",
+    "DLH",
+    "PWM",
+    "TPA",
+    "SAT",
+    "GJT"
+   ],
+   "seed": 819371165
+  },
+  {
+   "stamp": "20260629T1015",
+   "kind": "real",
+   "places": [
+    "JFK",
+    "MFR",
+    "ICT",
+    "MOB",
+    "JAX",
+    "SAN",
+    "CLT",
+    "BUF",
+    "BIS",
+    "BOI"
+   ],
+   "seed": 13670929
+  },
+  {
+   "stamp": "20260630T1015",
+   "kind": "practice",
+   "places": [
+    "GRR",
+    "ALB",
+    "MSY",
+    "BNA",
+    "SFO"
+   ],
+   "seed": 709558698
+  },
+  {
+   "stamp": "20260701T1015",
+   "kind": "real",
+   "places": [
+    "PIT",
+    "OMA",
+    "GEG",
+    "ABQ",
+    "IAH",
+    "PHL",
+    "SLC",
+    "RDU",
+    "MIA",
+    "DFW"
+   ],
+   "seed": 597987461
+  },
+  {
+   "stamp": "20260702T1015",
+   "kind": "real",
+   "places": [
+    "SLC",
+    "IND",
+    "MIA",
+    "MSP",
+    "JFK",
+    "PWM",
+    "BUF",
+    "LAS",
+    "OKC",
+    "MFR"
+   ],
+   "seed": 534440389
+  },
+  {
+   "stamp": "20260703T1015",
+   "kind": "practice",
+   "places": [
+    "BIL",
+    "GSO",
+    "MKE",
+    "IAH",
+    "JFK"
+   ],
+   "seed": 158439715
+  },
+  {
+   "stamp": "20260704T1015",
+   "kind": "real",
+   "places": [
+    "ALB",
+    "DCA",
+    "LBB",
+    "SLC",
+    "JAX",
+    "CHS",
+    "MKE",
+    "STL",
+    "LAS",
+    "PDX"
+   ],
+   "seed": 669437312
+  },
+  {
+   "stamp": "20260705T1015",
+   "kind": "real",
+   "places": [
+    "PIT",
+    "DCA",
+    "ORD",
+    "GEG",
+    "PVD",
+    "TPA",
+    "SLC",
+    "RIC",
+    "IAH",
+    "DFW"
+   ],
+   "seed": 969852040
+  },
+  {
+   "stamp": "20260706T1015",
+   "kind": "practice",
+   "places": [
+    "CHS",
+    "DTW",
+    "SAN",
+    "SFO",
+    "JAX"
+   ],
+   "seed": 569188345
+  },
+  {
+   "stamp": "20260707T1015",
+   "kind": "real",
+   "places": [
+    "BIS",
+    "BDL",
+    "MIA",
+    "PHX",
+    "GEG",
+    "CHS",
+    "BNA",
+    "LBB",
+    "GRR",
+    "DCA"
+   ],
+   "seed": 986646903
+  },
+  {
+   "stamp": "20260708T1015",
+   "kind": "real",
+   "places": [
+    "PHX",
+    "BIL",
+    "PHL",
+    "SEA",
+    "TPA",
+    "ICT",
+    "CLT",
+    "BNA",
+    "ORH",
+    "MSY"
+   ],
+   "seed": 272613063
+  },
+  {
+   "stamp": "20260709T1015",
+   "kind": "practice",
+   "places": [
+    "GJT",
+    "OMA",
+    "IAH",
+    "SFO",
+    "PHX"
+   ],
+   "seed": 147457697
+  },
+  {
+   "stamp": "20260710T1015",
+   "kind": "real",
+   "places": [
+    "BUF",
+    "IAH",
+    "PHL",
+    "GJT",
+    "LAS",
+    "FSD",
+    "BNA",
+    "GEG",
+    "OKC",
+    "JAX"
+   ],
+   "seed": 95689516
+  },
+  {
+   "stamp": "20260711T1015",
+   "kind": "real",
+   "places": [
+    "BOI",
+    "BIS",
+    "DCA",
+    "RDU",
+    "MIA",
+    "GEG",
+    "PHX",
+    "STL",
+    "MOB",
+    "LBB"
+   ],
+   "seed": 408486044
+  },
+  {
+   "stamp": "20260712T1015",
+   "kind": "practice",
+   "places": [
+    "GSO",
+    "IND",
+    "ORD",
+    "IAH",
+    "MSP"
+   ],
+   "seed": 66435827
+  },
+  {
+   "stamp": "20260713T1015",
+   "kind": "real",
+   "places": [
+    "ORD",
+    "SDF",
+    "PWM",
+    "LAS",
+    "IAH",
+    "PDX",
+    "AVL",
+    "ICT",
+    "PHL",
+    "DEN"
+   ],
+   "seed": 315586779
+  },
+  {
+   "stamp": "20260715T1015",
+   "kind": "practice",
+   "places": [
+    "ORD",
+    "MSY",
+    "BIL",
+    "PHL",
+    "ABQ"
+   ],
+   "seed": 436121000
+  },
+  {
+   "stamp": "20260716T1015",
+   "kind": "real",
+   "places": [
+    "BIS",
+    "MSY",
+    "ICT",
+    "PDX",
+    "DTW",
+    "TPA",
+    "DEN",
+    "ABQ",
+    "CHS",
+    "IND"
+   ],
+   "seed": 728318379
+  },
+  {
+   "stamp": "20260717T1015",
+   "kind": "real",
+   "places": [
+    "BNA",
+    "JFK",
+    "GEG",
+    "SLC",
+    "RDU",
+    "HYA",
+    "TPA",
+    "BIS",
+    "BUF",
+    "PHX"
+   ],
+   "seed": 148176658
+  },
+  {
+   "stamp": "20260718T1015",
+   "kind": "practice",
+   "places": [
+    "GJT",
+    "RDU",
+    "DTW",
+    "TPA",
+    "ABQ"
+   ],
+   "seed": 428327473
+  },
+  {
+   "stamp": "20260719T1015",
+   "kind": "real",
+   "places": [
+    "MOB",
+    "DLH",
+    "DEN",
+    "ALB",
+    "SAN",
+    "SAT",
+    "GEG",
+    "TPA",
+    "AVL",
+    "DTW"
+   ],
+   "seed": 620284529
+  },
+  {
+   "stamp": "20260720T1015",
+   "kind": "real",
+   "places": [
+    "GRR",
+    "MSP",
+    "LBB",
+    "GJT",
+    "PHL",
+    "GEG",
+    "PVD",
+    "PHX",
+    "TPA",
+    "MSY"
+   ],
+   "seed": 21873506
+  },
+  {
+   "stamp": "20260721T1015",
+   "kind": "practice",
+   "places": [
+    "GEG",
+    "CLE",
+    "SLC",
+    "DLH",
+    "MSY"
+   ],
+   "seed": 119149667
+  },
+  {
+   "stamp": "20260722T1015",
+   "kind": "real",
+   "places": [
+    "BTV",
+    "BUF",
+    "MFR",
+    "PHX",
+    "GSO",
+    "OKC",
+    "BIS",
+    "STL",
+    "SLC",
+    "JAX"
+   ],
+   "seed": 123330791
+  },
+  {
+   "stamp": "20260723T1015",
+   "kind": "real",
+   "places": [
+    "ATL",
+    "BOS",
+    "STL",
+    "PHX",
+    "PHL",
+    "MOB",
+    "PDX",
+    "DLH",
+    "SAT",
+    "BUF"
+   ],
+   "seed": 647188986
+  },
+  {
+   "stamp": "20260724T1015",
+   "kind": "practice",
+   "places": [
+    "HYA",
+    "GEG",
+    "SAT",
+    "BIL",
+    "ABQ"
+   ],
+   "seed": 367295559
+  },
+  {
+   "stamp": "20260725T1015",
+   "kind": "real",
+   "places": [
+    "SDF",
+    "PHL",
+    "BIL",
+    "BDL",
+    "PHX",
+    "OKC",
+    "OMA",
+    "MOB",
+    "CLE",
+    "GSO"
+   ],
+   "seed": 746039020
+  },
+  {
+   "stamp": "20260726T1015",
+   "kind": "real",
+   "places": [
+    "SAT",
+    "MSP",
+    "PHX",
+    "SLC",
+    "MOB",
+    "SEA",
+    "CVG",
+    "ALB",
+    "MIA",
+    "GSO"
+   ],
+   "seed": 292334059
+  },
+  {
+   "stamp": "20260727T1015",
+   "kind": "practice",
+   "places": [
+    "MIA",
+    "ATL",
+    "LAS",
+    "BIL",
+    "BUF"
+   ],
+   "seed": 516927180
+  },
+  {
+   "stamp": "20260728T1015",
+   "kind": "real",
+   "places": [
+    "IAH",
+    "SAN",
+    "SDF",
+    "TPA",
+    "OKC",
+    "PHL",
+    "ATL",
+    "PVD",
+    "PDX",
+    "DEN"
+   ],
+   "seed": 187867345
+  },
+  {
+   "stamp": "20260729T1015",
+   "kind": "real",
+   "places": [
+    "MIA",
+    "BNA",
+    "GSO",
+    "LAS",
+    "IAH",
+    "OMA",
+    "MKE",
+    "HYA",
+    "PHL",
+    "GEG"
+   ],
+   "seed": 800298337
+  },
+  {
+   "stamp": "20260730T1015",
+   "kind": "practice",
+   "places": [
+    "MSY",
+    "MSP",
+    "GSO",
+    "LBB",
+    "ALB"
+   ],
+   "seed": 241936807
+  },
+  {
+   "stamp": "20260731T1015",
+   "kind": "real",
+   "places": [
+    "ORD",
+    "DCA",
+    "MSP",
+    "DFW",
+    "BTV",
+    "ATL",
+    "PDX",
+    "BOI",
+    "TPA",
+    "IAH"
+   ],
+   "seed": 193712612
+  },
+  {
+   "stamp": "20260801T1015",
+   "kind": "real",
+   "places": [
+    "MSP",
+    "SAN",
+    "PHL",
+    "ICT",
+    "IND",
+    "CLT",
+    "SFO",
+    "IAH",
+    "JAX",
+    "MKE"
+   ],
+   "seed": 90404785
+  },
+  {
+   "stamp": "20260802T1015",
+   "kind": "practice",
+   "places": [
+    "BOI",
+    "ALB",
+    "RDU",
+    "PHL",
+    "ABQ"
+   ],
+   "seed": 735426602
+  },
+  {
+   "stamp": "20260803T1015",
+   "kind": "real",
+   "places": [
+    "ORD",
+    "SAT",
+    "MSY",
+    "DEN",
+    "MSP",
+    "PHX",
+    "RDU",
+    "GEG",
+    "MIA",
+    "DCA"
+   ],
+   "seed": 132539133
+  },
+  {
+   "stamp": "20260804T1015",
+   "kind": "real",
+   "places": [
+    "ALB",
+    "SLC",
+    "MOB",
+    "JAX",
+    "MFR",
+    "GSO",
+    "PHL",
+    "FSD",
+    "ABQ",
+    "SAT"
+   ],
+   "seed": 948905785
+  },
+  {
+   "stamp": "20260805T1015",
+   "kind": "practice",
+   "places": [
+    "PHL",
+    "MKE",
+    "MIA",
+    "LAS",
+    "OKC"
+   ],
+   "seed": 519502486
+  },
+  {
+   "stamp": "20260806T1015",
+   "kind": "real",
+   "places": [
+    "PWM",
+    "ATL",
+    "DEN",
+    "FSD",
+    "TPA",
+    "JFK",
+    "SFO",
+    "OKC",
+    "MSY",
+    "IND"
+   ],
+   "seed": 35778321
+  },
+  {
+   "stamp": "20260807T1015",
+   "kind": "real",
+   "places": [
+    "MSY",
+    "PHL",
+    "CLE",
+    "JAX",
+    "PHX",
+    "DFW",
+    "DLH",
+    "CHS",
+    "GJT",
+    "BDL"
+   ],
+   "seed": 589219917
+  },
+  {
+   "stamp": "20260808T1015",
+   "kind": "practice",
+   "places": [
+    "OKC",
+    "DCA",
+    "PHX",
+    "MIA",
+    "ORD"
+   ],
+   "seed": 489016455
+  },
+  {
+   "stamp": "20260809T1015",
+   "kind": "real",
+   "places": [
+    "BTV",
+    "SDF",
+    "JAX",
+    "BIL",
+    "OMA",
+    "BUF",
+    "SEA",
+    "RDU",
+    "IAH",
+    "ABQ"
+   ],
+   "seed": 351387110
+  },
+  {
+   "stamp": "20260810T1015",
+   "kind": "real",
+   "places": [
+    "ABQ",
+    "MIA",
+    "RIC",
+    "DTW",
+    "SAT",
+    "MFR",
+    "JFK",
+    "BDL",
+    "MOB",
+    "BOI"
+   ],
+   "seed": 860751975
+  },
+  {
+   "stamp": "20260811T1015",
+   "kind": "practice",
+   "places": [
+    "MIA",
+    "CLT",
+    "ORD",
+    "BIL",
+    "OMA"
+   ],
+   "seed": 359091134
+  },
+  {
+   "stamp": "20260812T1015",
+   "kind": "real",
+   "places": [
+    "MOB",
+    "JAX",
+    "MSP",
+    "DFW",
+    "GSO",
+    "SDF",
+    "MFR",
+    "ORD",
+    "SLC",
+    "BOS"
+   ],
+   "seed": 871480984
+  },
+  {
+   "stamp": "20260813T1015",
+   "kind": "real",
+   "places": [
+    "JAX",
+    "JFK",
+    "FSD",
+    "MSY",
+    "PIT",
+    "ORH",
+    "AVL",
+    "MKE",
+    "ABQ",
+    "DFW"
+   ],
+   "seed": 694570769
+  },
+  {
+   "stamp": "20260814T1015",
+   "kind": "practice",
+   "places": [
+    "DLH",
+    "BTV",
+    "TPA",
+    "LBB",
+    "DCA"
+   ],
+   "seed": 612621693
+  },
+  {
+   "stamp": "20260815T1015",
+   "kind": "real",
+   "places": [
+    "MSY",
+    "STL",
+    "DLH",
+    "BIL",
+    "SEA",
+    "BOS",
+    "PHL",
+    "GSO",
+    "DFW",
+    "TPA"
+   ],
+   "seed": 369642213
+  },
+  {
+   "stamp": "20260816T1015",
+   "kind": "real",
+   "places": [
+    "DTW",
+    "HYA",
+    "PDX",
+    "IAH",
+    "PHL",
+    "DEN",
+    "JAX",
+    "GSO",
+    "LAS",
+    "DFW"
+   ],
+   "seed": 180126988
+  },
+  {
+   "stamp": "20260817T1015",
+   "kind": "practice",
+   "places": [
+    "MOB",
+    "PHL",
+    "JAX",
+    "BUF",
+    "BOS"
+   ],
+   "seed": 656488395
+  },
+  {
+   "stamp": "20260818T1015",
+   "kind": "real",
+   "places": [
+    "IAH",
+    "RIC",
+    "DEN",
+    "PHX",
+    "DFW",
+    "MKE",
+    "TPA",
+    "SDF",
+    "JFK",
+    "BIS"
+   ],
+   "seed": 487018678
+  },
+  {
+   "stamp": "20260819T1015",
+   "kind": "real",
+   "places": [
+    "BOI",
+    "MKE",
+    "JAX",
+    "MFR",
+    "BNA",
+    "MOB",
+    "CHS",
+    "JFK",
+    "LAS",
+    "PVD"
+   ],
+   "seed": 995867146
+  },
+  {
+   "stamp": "20260820T1015",
+   "kind": "practice",
+   "places": [
+    "TPA",
+    "DCA",
+    "BUF",
+    "PHX",
+    "SFO"
+   ],
+   "seed": 658730719
+  },
+  {
+   "stamp": "20260821T1015",
+   "kind": "real",
+   "places": [
+    "TPA",
+    "GSO",
+    "PHL",
+    "GRR",
+    "IAH",
+    "MSP",
+    "MFR",
+    "SAN",
+    "ALB",
+    "GJT"
+   ],
+   "seed": 109366165
+  },
+  {
+   "stamp": "20260822T1015",
+   "kind": "real",
+   "places": [
+    "LBB",
+    "PHX",
+    "MOB",
+    "MKE",
+    "SLC",
+    "JAX",
+    "SEA",
+    "PIT",
+    "DCA",
+    "FSD"
+   ],
+   "seed": 206614181
+  },
+  {
+   "stamp": "20260823T1015",
+   "kind": "practice",
+   "places": [
+    "TPA",
+    "OMA",
+    "MSY",
+    "GJT",
+    "MFR"
+   ],
+   "seed": 894149899
+  },
+  {
+   "stamp": "20260824T1015",
+   "kind": "real",
+   "places": [
+    "SEA",
+    "ORD",
+    "ABQ",
+    "SAT",
+    "PHL",
+    "PWM",
+    "OMA",
+    "CLT",
+    "JAX",
+    "BNA"
+   ],
+   "seed": 9955418
+  },
+  {
+   "stamp": "20260825T1015",
+   "kind": "real",
+   "places": [
+    "DLH",
+    "RDU",
+    "LBB",
+    "JFK",
+    "ORD",
+    "SAN",
+    "BDL",
+    "DEN",
+    "TPA",
+    "IAH"
+   ],
+   "seed": 158214918
+  },
+  {
+   "stamp": "20260826T1015",
+   "kind": "practice",
+   "places": [
+    "ORH",
+    "STL",
+    "BUF",
+    "BOI",
+    "CHS"
+   ],
+   "seed": 301341722
+  },
+  {
+   "stamp": "20260827T1015",
+   "kind": "real",
+   "places": [
+    "DTW",
+    "MOB",
+    "ORH",
+    "GEG",
+    "RIC",
+    "OKC",
+    "JAX",
+    "PHL",
+    "LAS",
+    "IND"
+   ],
+   "seed": 511640881
+  },
+  {
+   "stamp": "20260828T1015",
+   "kind": "real",
+   "places": [
+    "BOS",
+    "MOB",
+    "FSD",
+    "SEA",
+    "JAX",
+    "PHL",
+    "SDF",
+    "DTW",
+    "LBB",
+    "GSO"
+   ],
+   "seed": 603791724
+  },
+  {
+   "stamp": "20260829T1015",
+   "kind": "practice",
+   "places": [
+    "MSP",
+    "ATL",
+    "SLC",
+    "SEA",
+    "PIT"
+   ],
+   "seed": 408002814
+  },
+  {
+   "stamp": "20260830T1015",
+   "kind": "real",
+   "places": [
+    "RIC",
+    "DTW",
+    "ALB",
+    "BIS",
+    "IND",
+    "MSY",
+    "DEN",
+    "DCA",
+    "PHX",
+    "JAX"
+   ],
+   "seed": 168596832
+  },
+  {
+   "stamp": "20260831T1015",
+   "kind": "real",
+   "places": [
+    "JAX",
+    "BIS",
+    "ORH",
+    "MSY",
+    "SEA",
+    "DTW",
+    "DFW",
+    "BIL",
+    "CLT",
+    "JFK"
+   ],
+   "seed": 629750338
+  },
+  {
+   "stamp": "20260901T1015",
+   "kind": "practice",
+   "places": [
+    "LBB",
+    "BNA",
+    "MKE",
+    "ABQ",
+    "JFK"
+   ],
+   "seed": 13104186
+  },
+  {
+   "stamp": "20260902T1015",
+   "kind": "real",
+   "places": [
+    "DFW",
+    "PDX",
+    "OMA",
+    "GRR",
+    "SLC",
+    "PHL",
+    "CVG",
+    "CHS",
+    "TPA",
+    "IAH"
+   ],
+   "seed": 630216592
+  },
+  {
+   "stamp": "20260903T1015",
+   "kind": "real",
+   "places": [
+    "ICT",
+    "JFK",
+    "MIA",
+    "GJT",
+    "BNA",
+    "BDL",
+    "RDU",
+    "BIS",
+    "PDX",
+    "MSY"
+   ],
+   "seed": 810136423
+  },
+  {
+   "stamp": "20260904T1015",
+   "kind": "practice",
+   "places": [
+    "PHL",
+    "BIL",
+    "BOS",
+    "RDU",
+    "TPA"
+   ],
+   "seed": 55335661
+  },
+  {
+   "stamp": "20260905T1015",
+   "kind": "real",
+   "places": [
+    "IAH",
+    "LBB",
+    "PIT",
+    "FSD",
+    "JFK",
+    "ATL",
+    "PHX",
+    "MIA",
+    "GJT",
+    "BUF"
+   ],
+   "seed": 635459284
+  },
+  {
+   "stamp": "20260906T1015",
+   "kind": "real",
+   "places": [
+    "ORD",
+    "BDL",
+    "BNA",
+    "JAX",
+    "LBB",
+    "MSP",
+    "PDX",
+    "JFK",
+    "MSY",
+    "BOI"
+   ],
+   "seed": 162248855
+  },
+  {
+   "stamp": "20260907T1015",
+   "kind": "practice",
+   "places": [
+    "MOB",
+    "MFR",
+    "CHS",
+    "BIL",
+    "DTW"
+   ],
+   "seed": 330088822
+  },
+  {
+   "stamp": "20260908T1015",
+   "kind": "real",
+   "places": [
+    "SEA",
+    "BIL",
+    "JAX",
+    "DFW",
+    "LAS",
+    "PHL",
+    "MSY",
+    "CVG",
+    "HYA",
+    "CLT"
+   ],
+   "seed": 798176700
+  },
+  {
+   "stamp": "20260909T1015",
+   "kind": "real",
+   "places": [
+    "DLH",
+    "SFO",
+    "PHX",
+    "DCA",
+    "IAH",
+    "BIL",
+    "PWM",
+    "RDU",
+    "SDF",
+    "DTW"
+   ],
+   "seed": 853268585
+  },
+  {
+   "stamp": "20260910T1015",
+   "kind": "practice",
+   "places": [
+    "BDL",
+    "AVL",
+    "TPA",
+    "IAH",
+    "BUF"
+   ],
+   "seed": 571402401
+  },
+  {
+   "stamp": "20260911T1015",
+   "kind": "real",
+   "places": [
+    "IAH",
+    "ATL",
+    "OMA",
+    "ORH",
+    "CVG",
+    "LAS",
+    "OKC",
+    "SLC",
+    "DCA",
+    "GRR"
+   ],
+   "seed": 126350658
+  },
+  {
+   "stamp": "20260912T1015",
+   "kind": "real",
+   "places": [
+    "DLH",
+    "DCA",
+    "HYA",
+    "OKC",
+    "MFR",
+    "MOB",
+    "RDU",
+    "MIA",
+    "SAN",
+    "SLC"
+   ],
+   "seed": 934371808
+  },
+  {
+   "stamp": "20260913T1015",
+   "kind": "practice",
+   "places": [
+    "TPA",
+    "MSY",
+    "ABQ",
+    "SFO",
+    "ORD"
+   ],
+   "seed": 859756519
+  },
+  {
+   "stamp": "20260914T1015",
+   "kind": "real",
+   "places": [
+    "TPA",
+    "ICT",
+    "BOS",
+    "MSP",
+    "MSY",
+    "CVG",
+    "BOI",
+    "PDX",
+    "GRR",
+    "RDU"
+   ],
+   "seed": 919102853
+  },
+  {
+   "stamp": "20260915T1015",
+   "kind": "real",
+   "places": [
+    "FSD",
+    "PVD",
+    "TPA",
+    "SEA",
+    "BOI",
+    "SAT",
+    "CVG",
+    "JFK",
+    "AVL",
+    "IAH"
+   ],
+   "seed": 686806481
+  },
+  {
+   "stamp": "20260916T1015",
+   "kind": "practice",
+   "places": [
+    "IAH",
+    "CLE",
+    "DCA",
+    "PDX",
+    "DEN"
+   ],
+   "seed": 621424144
+  },
+  {
+   "stamp": "20260917T1015",
+   "kind": "real",
+   "places": [
+    "OKC",
+    "JAX",
+    "CVG",
+    "IAH",
+    "HYA",
+    "OMA",
+    "PHL",
+    "GJT",
+    "SFO",
+    "CLT"
+   ],
+   "seed": 383924390
+  },
+  {
+   "stamp": "20260918T1015",
+   "kind": "real",
+   "places": [
+    "MSP",
+    "JAX",
+    "MSY",
+    "ATL",
+    "ORD",
+    "STL",
+    "HYA",
+    "ICT",
+    "SEA",
+    "DCA"
+   ],
+   "seed": 163152182
+  },
+  {
+   "stamp": "20260919T1015",
+   "kind": "practice",
+   "places": [
+    "JAX",
+    "LBB",
+    "SEA",
+    "DTW",
+    "IAH"
+   ],
+   "seed": 602346158
+  },
+  {
+   "stamp": "20260920T1015",
+   "kind": "real",
+   "places": [
+    "SEA",
+    "CVG",
+    "PHX",
+    "JAX",
+    "BUF",
+    "JFK",
+    "DFW",
+    "OMA",
+    "AVL",
+    "ALB"
+   ],
+   "seed": 78996125
+  },
+  {
+   "stamp": "20260921T1015",
+   "kind": "real",
+   "places": [
+    "BIL",
+    "ABQ",
+    "BDL",
+    "RIC",
+    "DTW",
+    "BIS",
+    "MIA",
+    "SFO",
+    "PHL",
+    "MOB"
+   ],
+   "seed": 979246992
+  },
+  {
+   "stamp": "20260922T1015",
+   "kind": "practice",
+   "places": [
+    "ORD",
+    "FSD",
+    "BNA",
+    "BIL",
+    "SAN"
+   ],
+   "seed": 933271717
+  },
+  {
+   "stamp": "20260923T1015",
+   "kind": "real",
+   "places": [
+    "CVG",
+    "GJT",
+    "MOB",
+    "RDU",
+    "SAN",
+    "BIS",
+    "DCA",
+    "ORD",
+    "GEG",
+    "ALB"
+   ],
+   "seed": 274759635
+  },
+  {
+   "stamp": "20260925T1015",
+   "kind": "practice",
+   "places": [
+    "SEA",
+    "BNA",
+    "ATL",
+    "DCA",
+    "MOB"
+   ],
+   "seed": 852658838
+  },
+  {
+   "stamp": "20260926T1015",
+   "kind": "real",
+   "places": [
+    "MOB",
+    "MFR",
+    "OKC",
+    "BOS",
+    "BIL",
+    "AVL",
+    "FSD",
+    "MKE",
+    "DCA",
+    "TPA"
+   ],
+   "seed": 900194401
+  },
+  {
+   "stamp": "20260927T1015",
+   "kind": "real",
+   "places": [
+    "LAS",
+    "CLE",
+    "GJT",
+    "LBB",
+    "PIT",
+    "CLT",
+    "BIS",
+    "JAX",
+    "MOB",
+    "ALB"
+   ],
+   "seed": 859677705
+  },
+  {
+   "stamp": "20260928T1015",
+   "kind": "practice",
+   "places": [
+    "RDU",
+    "GEG",
+    "CVG",
+    "TPA",
+    "SAT"
+   ],
+   "seed": 705512325
+  },
+  {
+   "stamp": "20260929T1015",
+   "kind": "real",
+   "places": [
+    "JAX",
+    "IAH",
+    "PVD",
+    "BUF",
+    "DCA",
+    "CHS",
+    "DLH",
+    "PIT",
+    "SAN",
+    "GJT"
+   ],
+   "seed": 741948344
+  },
+  {
+   "stamp": "20261001T1015",
+   "kind": "practice",
+   "places": [
+    "CLT",
+    "TPA",
+    "CLE",
+    "CVG",
+    "JFK"
+   ],
+   "seed": 446960190
+  },
+  {
+   "stamp": "20261002T1015",
+   "kind": "real",
+   "places": [
+    "BDL",
+    "DCA",
+    "GEG",
+    "BUF",
+    "MSY",
+    "BIL",
+    "LAS",
+    "TPA",
+    "SDF",
+    "DLH"
+   ],
+   "seed": 480650865
+  },
+  {
+   "stamp": "20261003T1015",
+   "kind": "real",
+   "places": [
+    "HYA",
+    "BOI",
+    "MIA",
+    "PHX",
+    "CHS",
+    "PDX",
+    "OKC",
+    "BIS",
+    "MOB",
+    "ORD"
+   ],
+   "seed": 973230986
+  },
+  {
+   "stamp": "20261004T1015",
+   "kind": "practice",
+   "places": [
+    "ABQ",
+    "CLE",
+    "GSO",
+    "MOB",
+    "DFW"
+   ],
+   "seed": 758123835
+  },
+  {
+   "stamp": "20261005T1015",
+   "kind": "real",
+   "places": [
+    "DLH",
+    "SEA",
+    "PHL",
+    "LBB",
+    "DTW",
+    "IAH",
+    "PWM",
+    "BIL",
+    "TPA",
+    "ABQ"
+   ],
+   "seed": 556661594
+  },
+  {
+   "stamp": "20261006T1015",
+   "kind": "real",
+   "places": [
+    "SLC",
+    "SDF",
+    "MSY",
+    "OKC",
+    "SAN",
+    "JAX",
+    "MSP",
+    "GRR",
+    "ATL",
+    "PDX"
+   ],
+   "seed": 402539721
+  },
+  {
+   "stamp": "20261007T1015",
+   "kind": "practice",
+   "places": [
+    "JFK",
+    "IAH",
+    "DLH",
+    "CHS",
+    "GEG"
+   ],
+   "seed": 712769418
+  },
+  {
+   "stamp": "20261008T1015",
+   "kind": "real",
+   "places": [
+    "IAH",
+    "GJT",
+    "HYA",
+    "CVG",
+    "CHS",
+    "BIS",
+    "GEG",
+    "MIA",
+    "BUF",
+    "DCA"
+   ],
+   "seed": 638743787
+  },
+  {
+   "stamp": "20261009T1015",
+   "kind": "real",
+   "places": [
+    "GEG",
+    "MSY",
+    "RDU",
+    "MKE",
+    "DFW",
+    "ALB",
+    "PHL",
+    "CVG",
+    "TPA",
+    "ABQ"
+   ],
+   "seed": 122055482
+  },
+  {
+   "stamp": "20261010T1015",
+   "kind": "practice",
+   "places": [
+    "SLC",
+    "DCA",
+    "ABQ",
+    "MIA",
+    "IAH"
+   ],
+   "seed": 642363813
+  },
+  {
+   "stamp": "20261011T1015",
+   "kind": "real",
+   "places": [
+    "HYA",
+    "MIA",
+    "ABQ",
+    "GRR",
+    "DFW",
+    "PDX",
+    "GSO",
+    "DLH",
+    "BIL",
+    "MSY"
+   ],
+   "seed": 163047697
+  },
+  {
+   "stamp": "20261012T1015",
+   "kind": "real",
+   "places": [
+    "BOS",
+    "OKC",
+    "SFO",
+    "ABQ",
+    "MSP",
+    "AVL",
+    "GRR",
+    "BIL",
+    "MOB",
+    "PHL"
+   ],
+   "seed": 891736936
+  },
+  {
+   "stamp": "20261013T1015",
+   "kind": "practice",
+   "places": [
+    "PVD",
+    "SDF",
+    "DFW",
+    "BIL",
+    "DTW"
+   ],
+   "seed": 930199102
+  },
+  {
+   "stamp": "20261014T1015",
+   "kind": "real",
+   "places": [
+    "ORD",
+    "ABQ",
+    "MOB",
+    "SFO",
+    "MIA",
+    "BOS",
+    "DFW",
+    "MSP",
+    "BIL",
+    "AVL"
+   ],
+   "seed": 406011445
+  },
+  {
+   "stamp": "20261015T1015",
+   "kind": "real",
+   "places": [
+    "PHL",
+    "MSY",
+    "BIL",
+    "BNA",
+    "MIA",
+    "BIS",
+    "GSO",
+    "LAS",
+    "ALB",
+    "GEG"
+   ],
+   "seed": 414141261
+  },
+  {
+   "stamp": "20261016T1015",
+   "kind": "practice",
+   "places": [
+    "HYA",
+    "JFK",
+    "PDX",
+    "PHX",
+    "DFW"
+   ],
+   "seed": 688878945
+  },
+  {
+   "stamp": "20261017T1015",
+   "kind": "real",
+   "places": [
+    "PWM",
+    "LBB",
+    "IND",
+    "SAN",
+    "JAX",
+    "MOB",
+    "CLE",
+    "PHL",
+    "GSO",
+    "SLC"
+   ],
+   "seed": 65990313
+  },
+  {
+   "stamp": "20261018T1015",
+   "kind": "real",
+   "places": [
+    "MFR",
+    "ATL",
+    "SAN",
+    "JFK",
+    "MSP",
+    "MSY",
+    "PIT",
+    "PVD",
+    "GJT",
+    "DTW"
+   ],
+   "seed": 106445881
+  },
+  {
+   "stamp": "20261019T1015",
+   "kind": "practice",
+   "places": [
+    "ABQ",
+    "PDX",
+    "IND",
+    "CHS",
+    "DCA"
+   ],
+   "seed": 342178099
+  },
+  {
+   "stamp": "20261020T1015",
+   "kind": "real",
+   "places": [
+    "MSP",
+    "TPA",
+    "ABQ",
+    "DTW",
+    "SAT",
+    "MOB",
+    "RIC",
+    "SFO",
+    "ORH",
+    "BIL"
+   ],
+   "seed": 872138139
+  },
+  {
+   "stamp": "20261021T1015",
+   "kind": "real",
+   "places": [
+    "LBB",
+    "PHX",
+    "JFK",
+    "TPA",
+    "CHS",
+    "BOI",
+    "SDF",
+    "DLH",
+    "MFR",
+    "CLE"
+   ],
+   "seed": 404400697
+  },
+  {
+   "stamp": "20261022T1015",
+   "kind": "practice",
+   "places": [
+    "TPA",
+    "LBB",
+    "GSO",
+    "GJT",
+    "MFR"
+   ],
+   "seed": 124942663
+  },
+  {
+   "stamp": "20261023T1015",
+   "kind": "real",
+   "places": [
+    "SAN",
+    "ATL",
+    "PHL",
+    "MFR",
+    "OMA",
+    "TPA",
+    "DFW",
+    "IAH",
+    "GJT",
+    "GRR"
+   ],
+   "seed": 208447008
+  },
+  {
+   "stamp": "20261024T1015",
+   "kind": "real",
+   "places": [
+    "MSY",
+    "BIL",
+    "PHX",
+    "CLE",
+    "PDX",
+    "DLH",
+    "DFW",
+    "STL",
+    "AVL",
+    "BDL"
+   ],
+   "seed": 767805747
+  },
+  {
+   "stamp": "20261025T1015",
+   "kind": "practice",
+   "places": [
+    "BDL",
+    "DEN",
+    "RIC",
+    "ABQ",
+    "PIT"
+   ],
+   "seed": 545863706
+  },
+  {
+   "stamp": "20261026T1015",
+   "kind": "real",
+   "places": [
+    "DCA",
+    "TPA",
+    "IAH",
+    "SAN",
+    "DTW",
+    "ATL",
+    "PVD",
+    "DFW",
+    "IND",
+    "GJT"
+   ],
+   "seed": 267907246
+  },
+  {
+   "stamp": "20261027T1015",
+   "kind": "real",
+   "places": [
+    "MKE",
+    "BTV",
+    "DFW",
+    "GEG",
+    "MSY",
+    "CVG",
+    "DEN",
+    "JAX",
+    "AVL",
+    "ABQ"
+   ],
+   "seed": 846120910
+  },
+  {
+   "stamp": "20261028T1015",
+   "kind": "practice",
+   "places": [
+    "RDU",
+    "DFW",
+    "PWM",
+    "MKE",
+    "GEG"
+   ],
+   "seed": 760713025
+  },
+  {
+   "stamp": "20261029T1015",
+   "kind": "real",
+   "places": [
+    "GSO",
+    "CVG",
+    "MFR",
+    "JFK",
+    "MSP",
+    "DEN",
+    "MIA",
+    "MKE",
+    "IAH",
+    "LAS"
+   ],
+   "seed": 790797576
+  },
+  {
+   "stamp": "20261030T1015",
+   "kind": "real",
+   "places": [
+    "IAH",
+    "SDF",
+    "BUF",
+    "PHX",
+    "CHS",
+    "SLC",
+    "SAT",
+    "ALB",
+    "BIS",
+    "JFK"
+   ],
+   "seed": 50949613
+  },
+  {
+   "stamp": "20261031T1015",
+   "kind": "practice",
+   "places": [
+    "BOI",
+    "RIC",
+    "BIS",
+    "DCA",
+    "DTW"
+   ],
+   "seed": 982603744
+  },
+  {
+   "stamp": "20261101T1115",
+   "kind": "real",
+   "places": [
+    "JAX",
+    "JFK",
+    "GRR",
+    "STL",
+    "RIC",
+    "ABQ",
+    "PWM",
+    "MSP",
+    "DEN",
+    "IAH"
+   ],
+   "seed": 634911150
+  },
+  {
+   "stamp": "20261102T1115",
+   "kind": "real",
+   "places": [
+    "MSY",
+    "SLC",
+    "BNA",
+    "ORH",
+    "ABQ",
+    "FSD",
+    "ORD",
+    "CHS",
+    "LBB",
+    "DCA"
+   ],
+   "seed": 586137833
+  },
+  {
+   "stamp": "20261103T1115",
+   "kind": "practice",
+   "places": [
+    "IND",
+    "GJT",
+    "TPA",
+    "MSP",
+    "GRR"
+   ],
+   "seed": 15574409
+  },
+  {
+   "stamp": "20261104T1115",
+   "kind": "real",
+   "places": [
+    "OMA",
+    "PDX",
+    "DFW",
+    "IAH",
+    "SAN",
+    "JFK",
+    "ORD",
+    "GJT",
+    "TPA",
+    "AVL"
+   ],
+   "seed": 282858647
+  },
+  {
+   "stamp": "20261105T1115",
+   "kind": "real",
+   "places": [
+    "DLH",
+    "BTV",
+    "SAN",
+    "LBB",
+    "ORD",
+    "MIA",
+    "IAH",
+    "DEN",
+    "PDX",
+    "BNA"
+   ],
+   "seed": 793593632
+  },
+  {
+   "stamp": "20261106T1115",
+   "kind": "practice",
+   "places": [
+    "ABQ",
+    "PDX",
+    "DEN",
+    "CVG",
+    "DCA"
+   ],
+   "seed": 247171977
+  },
+  {
+   "stamp": "20261107T1115",
+   "kind": "real",
+   "places": [
+    "HYA",
+    "LBB",
+    "PIT",
+    "MKE",
+    "JFK",
+    "MOB",
+    "SLC",
+    "AVL",
+    "GEG",
+    "MIA"
+   ],
+   "seed": 364972400
+  },
+  {
+   "stamp": "20261108T1115",
+   "kind": "real",
+   "places": [
+    "SEA",
+    "MSP",
+    "BTV",
+    "GJT",
+    "JFK",
+    "DFW",
+    "CVG",
+    "ABQ",
+    "IAH",
+    "ORD"
+   ],
+   "seed": 738361872
+  },
+  {
+   "stamp": "20261109T1115",
+   "kind": "practice",
+   "places": [
+    "BNA",
+    "SLC",
+    "DCA",
+    "GEG",
+    "GRR"
+   ],
+   "seed": 660122896
+  },
+  {
+   "stamp": "20261110T1115",
+   "kind": "real",
+   "places": [
+    "LAS",
+    "JAX",
+    "PIT",
+    "IAH",
+    "BIL",
+    "MFR",
+    "DTW",
+    "PWM",
+    "LBB",
+    "RIC"
+   ],
+   "seed": 825701032
+  },
+  {
+   "stamp": "20261111T1115",
+   "kind": "real",
+   "places": [
+    "PHX",
+    "GSO",
+    "MIA",
+    "BTV",
+    "GRR",
+    "LBB",
+    "BOI",
+    "DCA",
+    "MFR",
+    "BIS"
+   ],
+   "seed": 504101871
+  },
+  {
+   "stamp": "20261112T1115",
+   "kind": "practice",
+   "places": [
+    "MSY",
+    "CVG",
+    "PDX",
+    "GJT",
+    "PHX"
+   ],
+   "seed": 795884907
+  },
+  {
+   "stamp": "20261113T1115",
+   "kind": "real",
+   "places": [
+    "JAX",
+    "DCA",
+    "ATL",
+    "MFR",
+    "BIL",
+    "ABQ",
+    "FSD",
+    "GRR",
+    "IAH",
+    "SAT"
+   ],
+   "seed": 30855185
+  },
+  {
+   "stamp": "20261114T1115",
+   "kind": "real",
+   "places": [
+    "MOB",
+    "JFK",
+    "MFR",
+    "TPA",
+    "GJT",
+    "SAN",
+    "MSP",
+    "BOS",
+    "CLT",
+    "OKC"
+   ],
+   "seed": 389206701
+  },
+  {
+   "stamp": "20261115T1115",
+   "kind": "practice",
+   "places": [
+    "MSY",
+    "PHX",
+    "SAT",
+    "SDF",
+    "AVL"
+   ],
+   "seed": 600204814
+  },
+  {
+   "stamp": "20261116T1115",
+   "kind": "real",
+   "places": [
+    "GEG",
+    "TPA",
+    "SAT",
+    "IAH",
+    "STL",
+    "GJT",
+    "PVD",
+    "CHS",
+    "FSD",
+    "MKE"
+   ],
+   "seed": 242708809
+  },
+  {
+   "stamp": "20261117T1115",
+   "kind": "real",
+   "places": [
+    "RDU",
+    "IAH",
+    "PVD",
+    "MKE",
+    "SEA",
+    "BNA",
+    "OKC",
+    "ABQ",
+    "DLH",
+    "SLC"
+   ],
+   "seed": 107128632
+  },
+  {
+   "stamp": "20261118T1115",
+   "kind": "practice",
+   "places": [
+    "TPA",
+    "GRR",
+    "MSP",
+    "STL",
+    "MFR"
+   ],
+   "seed": 797551437
+  },
+  {
+   "stamp": "20261119T1115",
+   "kind": "real",
+   "places": [
+    "SAN",
+    "GEG",
+    "DLH",
+    "HYA",
+    "PHL",
+    "GJT",
+    "CHS",
+    "MKE",
+    "PIT",
+    "MOB"
+   ],
+   "seed": 780807076
+  },
+  {
+   "stamp": "20261120T1115",
+   "kind": "real",
+   "places": [
+    "PHX",
+    "SAT",
+    "GEG",
+    "MOB",
+    "BIL",
+    "CHS",
+    "BIS",
+    "BUF",
+    "ORH",
+    "TPA"
+   ],
+   "seed": 448940057
+  },
+  {
+   "stamp": "20261121T1115",
+   "kind": "practice",
+   "places": [
+    "MOB",
+    "IND",
+    "LAS",
+    "PDX",
+    "JFK"
+   ],
+   "seed": 817898672
+  },
+  {
+   "stamp": "20261122T1115",
+   "kind": "real",
+   "places": [
+    "OKC",
+    "IAH",
+    "BIL",
+    "BTV",
+    "LAS",
+    "JFK",
+    "IND",
+    "TPA",
+    "ORD",
+    "DLH"
+   ],
+   "seed": 995283106
+  },
+  {
+   "stamp": "20261123T1115",
+   "kind": "real",
+   "places": [
+    "MSP",
+    "AVL",
+    "LAS",
+    "JFK",
+    "BOS",
+    "CLE",
+    "BOI",
+    "MIA",
+    "MSY",
+    "SEA"
+   ],
+   "seed": 544574217
+  },
+  {
+   "stamp": "20261124T1115",
+   "kind": "practice",
+   "places": [
+    "PDX",
+    "JFK",
+    "CLE",
+    "PHX",
+    "SLC"
+   ],
+   "seed": 805838289
+  },
+  {
+   "stamp": "20261125T1115",
+   "kind": "real",
+   "places": [
+    "DCA",
+    "SAN",
+    "ATL",
+    "BIS",
+    "ORD",
+    "MFR",
+    "ALB",
+    "TPA",
+    "OKC",
+    "BNA"
+   ],
+   "seed": 461955906
+  },
+  {
+   "stamp": "20261126T1115",
+   "kind": "real",
+   "places": [
+    "OMA",
+    "MIA",
+    "SAT",
+    "ORD",
+    "MOB",
+    "RIC",
+    "BOI",
+    "JFK",
+    "PIT",
+    "LAS"
+   ],
+   "seed": 648489580
+  },
+  {
+   "stamp": "20261127T1115",
+   "kind": "practice",
+   "places": [
+    "AVL",
+    "OKC",
+    "PVD",
+    "TPA",
+    "JFK"
+   ],
+   "seed": 950786335
+  },
+  {
+   "stamp": "20261128T1115",
+   "kind": "real",
+   "places": [
+    "MIA",
+    "OMA",
+    "BIL",
+    "MKE",
+    "GEG",
+    "IAH",
+    "PIT",
+    "DCA",
+    "ATL",
+    "SAN"
+   ],
+   "seed": 1175961
+  },
+  {
+   "stamp": "20261129T1115",
+   "kind": "real",
+   "places": [
+    "SAT",
+    "PVD",
+    "MIA",
+    "MOB",
+    "BIL",
+    "PHL",
+    "BNA",
+    "SFO",
+    "ABQ",
+    "GRR"
+   ],
+   "seed": 900200786
+  },
+  {
+   "stamp": "20261130T1115",
+   "kind": "practice",
+   "places": [
+    "PDX",
+    "BOI",
+    "STL",
+    "DFW",
+    "MOB"
+   ],
+   "seed": 276116415
+  },
+  {
+   "stamp": "20261201T1115",
+   "kind": "real",
+   "places": [
+    "SDF",
+    "BUF",
+    "JFK",
+    "PVD",
+    "ATL",
+    "IAH",
+    "MSP",
+    "MFR",
+    "OKC",
+    "MIA"
+   ],
+   "seed": 686274880
+  },
+  {
+   "stamp": "20261202T1115",
+   "kind": "real",
+   "places": [
+    "MSY",
+    "BIL",
+    "SEA",
+    "PHX",
+    "DCA",
+    "GRR",
+    "MSP",
+    "SAT",
+    "PWM",
+    "SDF"
+   ],
+   "seed": 691679431
+  },
+  {
+   "stamp": "20261203T1115",
+   "kind": "practice",
+   "places": [
+    "BNA",
+    "MFR",
+    "ALB",
+    "PHL",
+    "FSD"
+   ],
+   "seed": 232390453
+  },
+  {
+   "stamp": "20261204T1115",
+   "kind": "real",
+   "places": [
+    "SFO",
+    "MIA",
+    "BIL",
+    "PVD",
+    "MSP",
+    "RDU",
+    "MSY",
+    "MKE",
+    "ICT",
+    "PHL"
+   ],
+   "seed": 674173072
+  },
+  {
+   "stamp": "20261205T1115",
+   "kind": "real",
+   "places": [
+    "AVL",
+    "LAS",
+    "MSP",
+    "MSY",
+    "BOS",
+    "BUF",
+    "SLC",
+    "PHL",
+    "JAX",
+    "PDX"
+   ],
+   "seed": 413609929
+  },
+  {
+   "stamp": "20261206T1115",
+   "kind": "practice",
+   "places": [
+    "ORD",
+    "MOB",
+    "MSP",
+    "MFR",
+    "STL"
+   ],
+   "seed": 819859972
+  },
+  {
+   "stamp": "20261207T1115",
+   "kind": "real",
+   "places": [
+    "JAX",
+    "JFK",
+    "SLC",
+    "OMA",
+    "IAH",
+    "LBB",
+    "ATL",
+    "PVD",
+    "SDF",
+    "DTW"
+   ],
+   "seed": 918966547
+  },
+  {
+   "stamp": "20261208T1115",
+   "kind": "real",
+   "places": [
+    "GRR",
+    "RDU",
+    "IAH",
+    "JFK",
+    "BIS",
+    "SAT",
+    "ALB",
+    "SEA",
+    "BIL",
+    "TPA"
+   ],
+   "seed": 922299408
+  },
+  {
+   "stamp": "20261209T1115",
+   "kind": "practice",
+   "places": [
+    "LBB",
+    "IND",
+    "PHX",
+    "IAH",
+    "HYA"
+   ],
+   "seed": 941584234
+  },
+  {
+   "stamp": "20261210T1115",
+   "kind": "real",
+   "places": [
+    "ICT",
+    "ATL",
+    "JFK",
+    "MSP",
+    "IAH",
+    "MFR",
+    "ALB",
+    "GJT",
+    "JAX",
+    "ORD"
+   ],
+   "seed": 418720639
+  },
+  {
+   "stamp": "20261211T1115",
+   "kind": "real",
+   "places": [
+    "ABQ",
+    "PVD",
+    "MIA",
+    "BUF",
+    "MSY",
+    "DCA",
+    "OKC",
+    "FSD",
+    "SDF",
+    "CLT"
+   ],
+   "seed": 275349648
+  },
+  {
+   "stamp": "20261212T1115",
+   "kind": "practice",
+   "places": [
+    "DFW",
+    "PHL",
+    "ATL",
+    "OMA",
+    "STL"
+   ],
+   "seed": 757158680
+  },
+  {
+   "stamp": "20261213T1115",
+   "kind": "real",
+   "places": [
+    "SDF",
+    "MSY",
+    "GJT",
+    "CHS",
+    "SAN",
+    "BOS",
+    "DLH",
+    "SAT",
+    "DTW",
+    "JAX"
+   ],
+   "seed": 635564253
+  },
+  {
+   "stamp": "20261214T1115",
+   "kind": "real",
+   "places": [
+    "PHL",
+    "PDX",
+    "BOI",
+    "MIA",
+    "MSY",
+    "DFW",
+    "ALB",
+    "DLH",
+    "ABQ",
+    "CVG"
+   ],
+   "seed": 992363697
+  },
+  {
+   "stamp": "20261215T1115",
+   "kind": "practice",
+   "places": [
+    "JFK",
+    "TPA",
+    "ORD",
+    "MFR",
+    "OKC"
+   ],
+   "seed": 479993219
+  },
+  {
+   "stamp": "20261216T1115",
+   "kind": "real",
+   "places": [
+    "SDF",
+    "PVD",
+    "PHX",
+    "TPA",
+    "ATL",
+    "SEA",
+    "MSP",
+    "OKC",
+    "PHL",
+    "GJT"
+   ],
+   "seed": 425171241
+  },
+  {
+   "stamp": "20261217T1115",
+   "kind": "real",
+   "places": [
+    "PWM",
+    "TPA",
+    "MSY",
+    "AVL",
+    "SAT",
+    "SLC",
+    "GEG",
+    "CVG",
+    "JFK",
+    "CLE"
+   ],
+   "seed": 699797215
+  },
+  {
+   "stamp": "20261218T1115",
+   "kind": "practice",
+   "places": [
+    "PDX",
+    "IAH",
+    "BIL",
+    "FSD",
+    "ICT"
+   ],
+   "seed": 62187860
+  },
+  {
+   "stamp": "20261219T1115",
+   "kind": "real",
+   "places": [
+    "SAT",
+    "ATL",
+    "ABQ",
+    "BDL",
+    "MKE",
+    "IND",
+    "MSY",
+    "JAX",
+    "SLC",
+    "SFO"
+   ],
+   "seed": 743741897
+  },
+  {
+   "stamp": "20261220T1115",
+   "kind": "real",
+   "places": [
+    "LAS",
+    "PWM",
+    "CVG",
+    "GSO",
+    "SAT",
+    "IAH",
+    "MIA",
+    "OMA",
+    "PHL",
+    "SEA"
+   ],
+   "seed": 923488041
+  }
+ ],
+ "pages": [
+  {
+   "id": "20260518B",
+   "stamp": "20260518T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260810A",
+   "stamp": "20260810T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260828B",
+   "stamp": "20260828T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260702B",
+   "stamp": "20260702T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261120A",
+   "stamp": "20261120T1115",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260707B",
+   "stamp": "20260707T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260827A",
+   "stamp": "20260827T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261129A",
+   "stamp": "20261129T1115",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261008A",
+   "stamp": "20261008T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260601B",
+   "stamp": "20260601T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261026B",
+   "stamp": "20261026T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260816B",
+   "stamp": "20260816T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261207B",
+   "stamp": "20261207T1115",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260825B",
+   "stamp": "20260825T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261128A",
+   "stamp": "20261128T1115",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261113B",
+   "stamp": "20261113T1115",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260625A",
+   "stamp": "20260625T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260824B",
+   "stamp": "20260824T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260701A",
+   "stamp": "20260701T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260520A",
+   "stamp": "20260520T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260915A",
+   "stamp": "20260915T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260927A",
+   "stamp": "20260927T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261213A",
+   "stamp": "20261213T1115",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260608A",
+   "stamp": "20260608T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260911A",
+   "stamp": "20260911T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261005B",
+   "stamp": "20261005T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260723B",
+   "stamp": "20260723T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260626B",
+   "stamp": "20260626T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261006B",
+   "stamp": "20261006T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260918B",
+   "stamp": "20260918T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260705A",
+   "stamp": "20260705T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260915B",
+   "stamp": "20260915T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260818A",
+   "stamp": "20260818T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261113A",
+   "stamp": "20261113T1115",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260921B",
+   "stamp": "20260921T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260526A",
+   "stamp": "20260526T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261122A",
+   "stamp": "20261122T1115",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261021B",
+   "stamp": "20261021T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261111B",
+   "stamp": "20261111T1115",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261102A",
+   "stamp": "20261102T1115",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260809A",
+   "stamp": "20260809T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260614B",
+   "stamp": "20260614T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260713A",
+   "stamp": "20260713T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261202A",
+   "stamp": "20261202T1115",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260530A",
+   "stamp": "20260530T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260515A",
+   "stamp": "20260515T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260607A",
+   "stamp": "20260607T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260818B",
+   "stamp": "20260818T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260921A",
+   "stamp": "20260921T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261006A",
+   "stamp": "20261006T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260908A",
+   "stamp": "20260908T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260821B",
+   "stamp": "20260821T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260731B",
+   "stamp": "20260731T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261208A",
+   "stamp": "20261208T1115",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260629A",
+   "stamp": "20260629T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261110A",
+   "stamp": "20261110T1115",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260711B",
+   "stamp": "20260711T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261202B",
+   "stamp": "20261202T1115",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260527B",
+   "stamp": "20260527T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261216B",
+   "stamp": "20261216T1115",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261125A",
+   "stamp": "20261125T1115",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260801B",
+   "stamp": "20260801T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260619A",
+   "stamp": "20260619T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261114A",
+   "stamp": "20261114T1115",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261217B",
+   "stamp": "20261217T1115",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261210A",
+   "stamp": "20261210T1115",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261012B",
+   "stamp": "20261012T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260912B",
+   "stamp": "20260912T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261024B",
+   "stamp": "20261024T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261111A",
+   "stamp": "20261111T1115",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261023B",
+   "stamp": "20261023T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261123B",
+   "stamp": "20261123T1115",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260610A",
+   "stamp": "20260610T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260905A",
+   "stamp": "20260905T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260518A",
+   "stamp": "20260518T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260602A",
+   "stamp": "20260602T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260804A",
+   "stamp": "20260804T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260607B",
+   "stamp": "20260607T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260619B",
+   "stamp": "20260619T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260620B",
+   "stamp": "20260620T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260918A",
+   "stamp": "20260918T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260602B",
+   "stamp": "20260602T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261011A",
+   "stamp": "20261011T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260725B",
+   "stamp": "20260725T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260723A",
+   "stamp": "20260723T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260917B",
+   "stamp": "20260917T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261104A",
+   "stamp": "20261104T1115",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261108B",
+   "stamp": "20261108T1115",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260705B",
+   "stamp": "20260705T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261123A",
+   "stamp": "20261123T1115",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261122B",
+   "stamp": "20261122T1115",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260521A",
+   "stamp": "20260521T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260807B",
+   "stamp": "20260807T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260527A",
+   "stamp": "20260527T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260515B",
+   "stamp": "20260515T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261027B",
+   "stamp": "20261027T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261128B",
+   "stamp": "20261128T1115",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260726A",
+   "stamp": "20260726T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260816A",
+   "stamp": "20260816T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260830B",
+   "stamp": "20260830T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260729A",
+   "stamp": "20260729T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261213B",
+   "stamp": "20261213T1115",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260819B",
+   "stamp": "20260819T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260523A",
+   "stamp": "20260523T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260810B",
+   "stamp": "20260810T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260604A",
+   "stamp": "20260604T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260530B",
+   "stamp": "20260530T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261204B",
+   "stamp": "20261204T1115",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261003A",
+   "stamp": "20261003T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261117B",
+   "stamp": "20261117T1115",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260716B",
+   "stamp": "20260716T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260819A",
+   "stamp": "20260819T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260717A",
+   "stamp": "20260717T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260923A",
+   "stamp": "20260923T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261214A",
+   "stamp": "20261214T1115",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260725A",
+   "stamp": "20260725T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260623B",
+   "stamp": "20260623T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261219A",
+   "stamp": "20261219T1115",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260710A",
+   "stamp": "20260710T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261020B",
+   "stamp": "20261020T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260524A",
+   "stamp": "20260524T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260622A",
+   "stamp": "20260622T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261201B",
+   "stamp": "20261201T1115",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260926B",
+   "stamp": "20260926T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260704A",
+   "stamp": "20260704T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260601A",
+   "stamp": "20260601T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260611A",
+   "stamp": "20260611T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260812B",
+   "stamp": "20260812T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260622B",
+   "stamp": "20260622T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261119B",
+   "stamp": "20261119T1115",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260912A",
+   "stamp": "20260912T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260719A",
+   "stamp": "20260719T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260914B",
+   "stamp": "20260914T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260806A",
+   "stamp": "20260806T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260902B",
+   "stamp": "20260902T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260822A",
+   "stamp": "20260822T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260720A",
+   "stamp": "20260720T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260628A",
+   "stamp": "20260628T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261214B",
+   "stamp": "20261214T1115",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260710B",
+   "stamp": "20260710T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260831B",
+   "stamp": "20260831T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260613B",
+   "stamp": "20260613T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260711A",
+   "stamp": "20260711T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260902A",
+   "stamp": "20260902T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260701B",
+   "stamp": "20260701T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260728A",
+   "stamp": "20260728T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260812A",
+   "stamp": "20260812T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260520B",
+   "stamp": "20260520T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260831A",
+   "stamp": "20260831T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261104B",
+   "stamp": "20261104T1115",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261116B",
+   "stamp": "20261116T1115",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260719B",
+   "stamp": "20260719T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260809B",
+   "stamp": "20260809T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260717B",
+   "stamp": "20260717T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261014B",
+   "stamp": "20261014T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261126A",
+   "stamp": "20261126T1115",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260909A",
+   "stamp": "20260909T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260529A",
+   "stamp": "20260529T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261101A",
+   "stamp": "20261101T1115",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260830A",
+   "stamp": "20260830T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260605A",
+   "stamp": "20260605T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260729B",
+   "stamp": "20260729T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260929B",
+   "stamp": "20260929T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261101B",
+   "stamp": "20261101T1115",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261002B",
+   "stamp": "20261002T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260803A",
+   "stamp": "20260803T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261110B",
+   "stamp": "20261110T1115",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260708A",
+   "stamp": "20260708T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261018A",
+   "stamp": "20261018T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260611B",
+   "stamp": "20260611T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260815A",
+   "stamp": "20260815T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260903A",
+   "stamp": "20260903T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260923B",
+   "stamp": "20260923T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260917A",
+   "stamp": "20260917T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260720B",
+   "stamp": "20260720T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261129B",
+   "stamp": "20261129T1115",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260908B",
+   "stamp": "20260908T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261205B",
+   "stamp": "20261205T1115",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260927B",
+   "stamp": "20260927T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261024A",
+   "stamp": "20261024T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260804B",
+   "stamp": "20260804T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260613A",
+   "stamp": "20260613T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261120B",
+   "stamp": "20261120T1115",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261125B",
+   "stamp": "20261125T1115",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260920A",
+   "stamp": "20260920T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260728B",
+   "stamp": "20260728T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260616B",
+   "stamp": "20260616T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260914A",
+   "stamp": "20260914T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260523B",
+   "stamp": "20260523T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261117A",
+   "stamp": "20261117T1115",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260803B",
+   "stamp": "20260803T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261116A",
+   "stamp": "20261116T1115",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260722A",
+   "stamp": "20260722T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260620A",
+   "stamp": "20260620T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261108A",
+   "stamp": "20261108T1115",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261204A",
+   "stamp": "20261204T1115",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261205A",
+   "stamp": "20261205T1115",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261107A",
+   "stamp": "20261107T1115",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260604B",
+   "stamp": "20260604T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260610B",
+   "stamp": "20260610T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261220B",
+   "stamp": "20261220T1115",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261011B",
+   "stamp": "20261011T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260813B",
+   "stamp": "20260813T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260617B",
+   "stamp": "20260617T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260905B",
+   "stamp": "20260905T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261003B",
+   "stamp": "20261003T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260614A",
+   "stamp": "20260614T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261102B",
+   "stamp": "20261102T1115",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260529B",
+   "stamp": "20260529T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261030B",
+   "stamp": "20261030T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260929A",
+   "stamp": "20260929T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261030A",
+   "stamp": "20261030T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260616A",
+   "stamp": "20260616T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260629B",
+   "stamp": "20260629T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260801A",
+   "stamp": "20260801T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261105B",
+   "stamp": "20261105T1115",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260903B",
+   "stamp": "20260903T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261029B",
+   "stamp": "20261029T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261126B",
+   "stamp": "20261126T1115",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261216A",
+   "stamp": "20261216T1115",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261026A",
+   "stamp": "20261026T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260628B",
+   "stamp": "20260628T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261023A",
+   "stamp": "20261023T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260707A",
+   "stamp": "20260707T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261201A",
+   "stamp": "20261201T1115",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261207A",
+   "stamp": "20261207T1115",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261211A",
+   "stamp": "20261211T1115",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260822B",
+   "stamp": "20260822T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261107B",
+   "stamp": "20261107T1115",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260828A",
+   "stamp": "20260828T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260702A",
+   "stamp": "20260702T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261105A",
+   "stamp": "20261105T1115",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261114B",
+   "stamp": "20261114T1115",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260526B",
+   "stamp": "20260526T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261119A",
+   "stamp": "20261119T1115",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261008B",
+   "stamp": "20261008T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260824A",
+   "stamp": "20260824T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260821A",
+   "stamp": "20260821T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260906B",
+   "stamp": "20260906T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261021A",
+   "stamp": "20261021T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260608B",
+   "stamp": "20260608T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261009A",
+   "stamp": "20261009T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260920B",
+   "stamp": "20260920T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261015B",
+   "stamp": "20261015T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261017B",
+   "stamp": "20261017T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261002A",
+   "stamp": "20261002T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260825A",
+   "stamp": "20260825T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261017A",
+   "stamp": "20261017T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261220A",
+   "stamp": "20261220T1115",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260815B",
+   "stamp": "20260815T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260726B",
+   "stamp": "20260726T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260626A",
+   "stamp": "20260626T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261029A",
+   "stamp": "20261029T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260713B",
+   "stamp": "20260713T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260827B",
+   "stamp": "20260827T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260926A",
+   "stamp": "20260926T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260521B",
+   "stamp": "20260521T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261217A",
+   "stamp": "20261217T1115",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261208B",
+   "stamp": "20261208T1115",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261020A",
+   "stamp": "20261020T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260524B",
+   "stamp": "20260524T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260708B",
+   "stamp": "20260708T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261027A",
+   "stamp": "20261027T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261005A",
+   "stamp": "20261005T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260906A",
+   "stamp": "20260906T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260909B",
+   "stamp": "20260909T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261219B",
+   "stamp": "20261219T1115",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260806B",
+   "stamp": "20260806T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260911B",
+   "stamp": "20260911T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261015A",
+   "stamp": "20261015T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260807A",
+   "stamp": "20260807T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260517A",
+   "stamp": "20260517T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260731A",
+   "stamp": "20260731T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261012A",
+   "stamp": "20261012T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261211B",
+   "stamp": "20261211T1115",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260813A",
+   "stamp": "20260813T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261014A",
+   "stamp": "20261014T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261018B",
+   "stamp": "20261018T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260617A",
+   "stamp": "20260617T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261009B",
+   "stamp": "20261009T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20261210B",
+   "stamp": "20261210T1115",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260625B",
+   "stamp": "20260625T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260623A",
+   "stamp": "20260623T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260704B",
+   "stamp": "20260704T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260517B",
+   "stamp": "20260517T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260605B",
+   "stamp": "20260605T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260716A",
+   "stamp": "20260716T1015",
+   "half": 0,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260722B",
+   "stamp": "20260722T1015",
+   "half": 1,
+   "stages": [
+    1
+   ]
+  },
+  {
+   "id": "20260513P",
+   "stamp": "20260513T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20260516P",
+   "stamp": "20260516T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20260519P",
+   "stamp": "20260519T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20260522P",
+   "stamp": "20260522T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20260525P",
+   "stamp": "20260525T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20260528P",
+   "stamp": "20260528T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20260531P",
+   "stamp": "20260531T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20260603P",
+   "stamp": "20260603T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20260606P",
+   "stamp": "20260606T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20260609P",
+   "stamp": "20260609T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20260612P",
+   "stamp": "20260612T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20260615P",
+   "stamp": "20260615T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20260618P",
+   "stamp": "20260618T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20260621P",
+   "stamp": "20260621T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20260624P",
+   "stamp": "20260624T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20260627P",
+   "stamp": "20260627T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20260630P",
+   "stamp": "20260630T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20260703P",
+   "stamp": "20260703T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20260706P",
+   "stamp": "20260706T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20260709P",
+   "stamp": "20260709T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20260712P",
+   "stamp": "20260712T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20260715P",
+   "stamp": "20260715T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20260718P",
+   "stamp": "20260718T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20260721P",
+   "stamp": "20260721T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20260724P",
+   "stamp": "20260724T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20260727P",
+   "stamp": "20260727T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20260730P",
+   "stamp": "20260730T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20260802P",
+   "stamp": "20260802T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20260805P",
+   "stamp": "20260805T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20260808P",
+   "stamp": "20260808T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20260811P",
+   "stamp": "20260811T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20260814P",
+   "stamp": "20260814T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20260817P",
+   "stamp": "20260817T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20260820P",
+   "stamp": "20260820T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20260823P",
+   "stamp": "20260823T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20260826P",
+   "stamp": "20260826T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20260829P",
+   "stamp": "20260829T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20260901P",
+   "stamp": "20260901T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20260904P",
+   "stamp": "20260904T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20260907P",
+   "stamp": "20260907T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20260910P",
+   "stamp": "20260910T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20260913P",
+   "stamp": "20260913T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20260916P",
+   "stamp": "20260916T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20260919P",
+   "stamp": "20260919T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20260922P",
+   "stamp": "20260922T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20260925P",
+   "stamp": "20260925T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20260928P",
+   "stamp": "20260928T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20261001P",
+   "stamp": "20261001T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20261004P",
+   "stamp": "20261004T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20261007P",
+   "stamp": "20261007T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20261010P",
+   "stamp": "20261010T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20261013P",
+   "stamp": "20261013T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20261016P",
+   "stamp": "20261016T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20261019P",
+   "stamp": "20261019T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20261022P",
+   "stamp": "20261022T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20261025P",
+   "stamp": "20261025T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20261028P",
+   "stamp": "20261028T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20261031P",
+   "stamp": "20261031T1015",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20261103P",
+   "stamp": "20261103T1115",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20261106P",
+   "stamp": "20261106T1115",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20261109P",
+   "stamp": "20261109T1115",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20261112P",
+   "stamp": "20261112T1115",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20261115P",
+   "stamp": "20261115T1115",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20261118P",
+   "stamp": "20261118T1115",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20261121P",
+   "stamp": "20261121T1115",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20261124P",
+   "stamp": "20261124T1115",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20261127P",
+   "stamp": "20261127T1115",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20261130P",
+   "stamp": "20261130T1115",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20261203P",
+   "stamp": "20261203T1115",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20261206P",
+   "stamp": "20261206T1115",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20261209P",
+   "stamp": "20261209T1115",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20261212P",
+   "stamp": "20261212T1115",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20261215P",
+   "stamp": "20261215T1115",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  },
+  {
+   "id": "20261218P",
+   "stamp": "20261218T1115",
+   "half": 0,
+   "stages": [
+    0
+   ]
+  }
+ ]
+}

@@ -11,6 +11,7 @@ and Claude agents argue about the weather in physical terms and cite those numbe
 - `knowledge/`: the Chief's charter, desk standards and the desk notebook.
 - `cases/`, `ledger/`, `plans/`, `alerts/`: written by runs; not in this public copy.
 - `ops/`: hooks, policy and the steps each run follows.
+- `study/`: a forecasting study anyone can run on their own computer; start with `study/README.md`.
 - `app/`: the app page source and its card contract.
 
 ## Commands

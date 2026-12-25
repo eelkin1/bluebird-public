@@ -34,6 +34,7 @@ are swapped for examples, so you will meet an "Owner" who travels to "East Sampl
 | `ops/` | Hooks and policies that limit what an agent may do, and the steps each scheduled run follows |
 | `records/` | Daily snow chances at four airports since December 2026, and what happened |
 | `schemas/` | The shape of a forecaster's memo |
+| `study/` | A sealed test of the forecasters that anyone can run on their own computer: start with `study/README.md` |
 
 ## Try the tests
 
