@@ -16,7 +16,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from bb import cards, config, nwsapi, planhours, render, units
+from bb import cards, config, engine, nwsapi, planhours, render, units
 
 HELD = "ops/runs/dashboard/plans.json"
 READS = "ops/runs/dashboard/plan-reads.json"      # the last good read of each plan spot
@@ -82,7 +82,8 @@ def days(periods: list[dict], start: datetime, end: datetime, tz: str) -> list[d
         d = (loc.date() - timedelta(days=1)) if not x["daytime"] and loc.hour < 6 else loc.date()
         text = x.get("detailed") or ""
         gust, amount = _GUST.search(text), _AMOUNT.search(text)
-        part = {"words": x.get("short"), "pop": x.get("pop"), "wind_ms": planhours.wind_ms(x.get("wind")),
+        coded = {"engine": x["engine"]} if x.get("engine") else {}         # which figures are Bluebird's own code's (bb.engine.periods)
+        part = coded | {"words": x.get("short"), "pop": x.get("pop"), "wind_ms": planhours.wind_ms(x.get("wind")),
                 "gust_ms": round(units.to_si(float(gust.group(1)), "mph", "speed"), 2) if gust else None,
                 "amount": amount.group(0) if amount else None, "text": text or None}
         row = out.setdefault(d.isoformat(), {"date": d.isoformat(), "high_k": None, "low_k": None, "day": None, "night": None})
@@ -132,7 +133,7 @@ def fetch(p: dict, now: datetime, session=None) -> list[dict]:
         try:
             pt = nwsapi.points(pl["lat"], pl["lon"], session)
             doc = nwsapi.forecast(pt["forecast_url"], session)
-            spot["days"] = days(doc["periods"], start, w["end"], spot["tz"])
+            spot["days"] = days(engine.periods(doc["periods"], pl["lat"], pl["lon"], now), start, w["end"], spot["tz"])
             last = (w["end"] - timedelta(seconds=1)).astimezone(ZoneInfo(spot["tz"])).date().isoformat()
             if spot["days"] and spot["days"][-1]["date"] < last:
                 spot["through"] = spot["days"][-1]["date"]

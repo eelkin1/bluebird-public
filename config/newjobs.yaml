@@ -1,0 +1,12 @@
+enabled: false
+# Who may still propose a change to a number the trained code doesn't make (both run on Opus). Everyone else reports.
+movers: [local-analyst, mesoscale-analyst]
+# Who names one way the forecast could fail. The first one's is the one the briefing shows, when it can be used.
+failure_seats: [red-team, wildcard]
+# On a quiet morning (config/staffing.yaml quiet_morning) these rest too.
+quiet_rest: [ensemble-analyst]
+sign:
+  before_end_h: 3        # a warning sign must be over this long before the event is, or it warns of nothing
+  max_h: 48              # and be read over at most this long
+  ahead_days: 10
+judge: {briefings: 40, misses: 5, decided: null}

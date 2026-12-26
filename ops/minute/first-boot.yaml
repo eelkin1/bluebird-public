@@ -121,6 +121,10 @@ write_files:
     permissions: "0700"
     encoding: b64
     content: {{NTFYUP}}
+  - path: /usr/local/sbin/frontdoor.sh
+    permissions: "0700"
+    encoding: b64
+    content: {{FRONTDOOR}}
   - path: /opt/minute/bundle.zip
     encoding: b64
     content: {{BUNDLE}}
@@ -160,5 +164,6 @@ write_files:
       systemctl enable ntfy minute caddy
       systemctl enable --now wayback.timer ntfyup.path
       systemctl restart ntfy minute caddy
+      /usr/local/sbin/frontdoor.sh || true
 runcmd:
   - [bash, -c, "/root/setup.sh > /var/log/setup.log 2>&1"]

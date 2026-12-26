@@ -1,0 +1,104 @@
+cutoff: {tz: America/New_York, at: "08:20"}      # nothing published after this is used
+first: 2027-01-12       # mornings before this, or run for a day gone by, are practice and saved apart
+last: 2027-04-05
+line_in: 1.0            # an inch or more
+doubt: [0.10, 0.90]     # the starting chance of a question that is asked, ends included
+branch: claude/snow-trial   # the trial's own; never main
+log_branch: claude/snow-trial-log
+
+runs:                   # the newest run of each that was posted by the cut-off, tried in this order (hours UTC, -6 = 18Z the day before)
+  gefs: [6, 0, -6]
+  ecmwf: [0, -12]
+  geps: [0, -12]
+  blend_back: 6         # the Blend runs every hour: so many hours back
+  wpc: [0, -12]
+least: {gefs: 16, ecmwf: 25, geps: 11}      # members for a vote
+families: 2             # votes for a starting chance; with fewer the morning fails for everyone
+warm: {gefs_c: 3.0, ecmwf_c: 1.0, geps_c: 0.0, rule_m: 100, lapse_c_m: 0.0065}    # the live rules on snow in warm air (bb.warmsnow, bb.valleysnow, Open-Meteo's own)
+ice_water_m: 0.0001     # a member has ice or sleet when at least this much water falls as it in one step
+text_lag_min: 10        # a bulletin stamped in the last minutes before the cut-off is left out: the archive keeps no arrival times
+text_back_h: {afd: 16, wsw: 24, taf: 12, national: 30}    # how far back a bulletin may be from
+reports_h: 12           # airport reports shown: the hours before the cut-off
+soundings:              # hourly model soundings (Iowa State's BUFKIT files), for the airports asked about
+  url: "https://mtarchive.geol.iastate.edu/{r:%Y/%m/%d}/bufkit/{r:%H}/{dir}/{file}_k{code}.buf"
+  models: {hrrr: [hrrr, hrrr], gfs: [gfs, gfs3]}       # name: [folder, file]
+  runs: [6, 0, -6]
+  every_h: 3
+tracks:                 # storm centres in the American and European ensembles' frozen runs (bb.stormtrack), for the pictures
+  area: [56, 20, -135, -54]     # north, south, west, east
+  near_km: 1300         # a storm is drawn for an airport when its centre comes this close ...
+  around_h: 12          # ... during the day asked about or this long either side
+ecmwf_land: {BTV: [44.5, -73.0], CLE: [41.25, -81.75]}     # the nearest European square is over the lake; the live app reads this one
+heights: data/snowtrial/heights.json
+
+canada:                 # bb/canada.py: the Canadian ensemble, kept because no free archive has it
+  url: "https://nomads.ncep.noaa.gov/cgi-bin/filter_cmcens.pl?dir=%2Fcmce.{ymd}%2F{hh}%2Fpgrb2ap5&file=cmc_{mem}.t{hh}z.pgrb2a.0p50.f{f3}&subregion=&leftlon={w}&rightlon={e}&toplat={n}&bottomlat={s}&all_var=on&all_lev=on"
+  cycle: 0              # the run a morning can have by the cut-off
+  perturbed: 20
+  every_h: 6
+  to_h: 168
+  box: {n: 50, s: 24, w: -126, e: -66}
+  top_hpa: 250          # nothing above this pressure is kept
+  town_fields: ["0-1-8@surface0", "0-1-195@surface0", "0-0-4@heightAboveGround2", "0-0-5@heightAboveGround2"]   # water, share as snow, high, low
+  workers: 2            # what config/http.yaml allows this server at once
+  limit_s: 2700
+  least: 0.9            # share of the pieces a day needs to be called whole
+
+# [airport, name, lat, lon, Weather Service office, time zone, ice counted]
+places:
+  - [BOS, "Boston Logan", 42.3606, -71.0097, BOX, America/New_York, true]
+  - [ORH, "Worcester", 42.2673, -71.8757, BOX, America/New_York, false]
+  - [BDL, "Hartford", 41.9381, -72.6825, BOX, America/New_York, true]
+  - [PVD, "Providence", 41.7219, -71.4325, BOX, America/New_York, false]
+  - [PWM, "Portland, Maine", 43.6422, -70.3044, GYX, America/New_York, false]
+  - [BTV, "Burlington, Vermont", 44.4683, -73.1499, BTV, America/New_York, false]
+  - [ALB, "Albany", 42.7472, -73.7991, ALY, America/New_York, true]
+  - [RDU, "Raleigh-Durham", 35.8776, -78.7875, RAH, America/New_York, true]
+  - [GSO, "Greensboro", 36.0969, -79.9432, RAH, America/New_York, true]
+  - [AVL, "Asheville", 35.4362, -82.5418, GSP, America/New_York, false]
+  - [CLT, "Charlotte", 35.2225, -80.9543, GSP, America/New_York, true]
+  - [RIC, "Richmond", 37.5115, -77.3234, AKQ, America/New_York, true]
+  - [CHS, "Charleston", 32.8986, -80.0405, CHS, America/New_York, true]
+  - [ATL, "Atlanta", 33.6301, -84.4418, FFC, America/New_York, true]
+  - [JFK, "New York JFK", 40.6392, -73.7639, OKX, America/New_York, true]
+  - [PHL, "Philadelphia", 39.8733, -75.2268, PHI, America/New_York, true]
+  - [DCA, "Washington National", 38.8472, -77.0345, LWX, America/New_York, true]
+  - [PIT, "Pittsburgh", 40.4915, -80.2329, PBZ, America/New_York, true]
+  - [BUF, "Buffalo", 42.9408, -78.7358, BUF, America/New_York, true]
+  - [CLE, "Cleveland", 41.4057, -81.852, CLE, America/New_York, true]
+  - [DTW, "Detroit", 42.2313, -83.3308, DTX, America/New_York, true]
+  - [GRR, "Grand Rapids", 42.8825, -85.5239, GRR, America/New_York, false]
+  - [ORD, "Chicago O'Hare", 41.9602, -87.9316, LOT, America/Chicago, true]
+  - [MKE, "Milwaukee", 42.955, -87.9044, MKX, America/Chicago, true]
+  - [CVG, "Cincinnati", 39.043, -84.6717, ILN, America/New_York, true]
+  - [SDF, "Louisville", 38.1811, -85.7391, LMK, America/New_York, true]
+  - [IND, "Indianapolis", 39.7252, -86.2816, IND, America/New_York, true]
+  - [BNA, "Nashville", 36.1189, -86.6892, OHX, America/Chicago, true]
+  - [STL, "St. Louis", 38.7525, -90.3736, LSX, America/Chicago, true]
+  - [MSP, "Minneapolis", 44.8831, -93.2289, MPX, America/Chicago, true]
+  - [DLH, "Duluth", 46.8369, -92.1833, DLH, America/Chicago, true]
+  - [FSD, "Sioux Falls", 43.5778, -96.7539, FSD, America/Chicago, false]
+  - [BIS, "Bismarck", 46.7825, -100.7572, BIS, America/Chicago, false]
+  - [OMA, "Omaha", 41.3103, -95.8992, OAX, America/Chicago, true]
+  - [ICT, "Wichita", 37.6475, -97.43, ICT, America/Chicago, true]
+  - [OKC, "Oklahoma City", 35.3889, -97.6006, OUN, America/Chicago, true]
+  - [DFW, "Dallas-Fort Worth", 32.8974, -97.022, FWD, America/Chicago, true]
+  - [SAT, "San Antonio", 29.5443, -98.4839, EWX, America/Chicago, true]
+  - [LBB, "Lubbock", 33.6657, -101.8231, LUB, America/Chicago, true]
+  - [IAH, "Houston", 29.98, -95.36, HGX, America/Chicago, true]
+  - [MOB, "Mobile", 30.6883, -88.2456, MOB, America/Chicago, false]
+  - [JAX, "Jacksonville", 30.495, -81.6936, JAX, America/New_York, true]
+  - [TPA, "Tampa", 27.9619, -82.5403, TBW, America/New_York, true]
+  - [MIA, "Miami", 25.7881, -80.3169, MFL, America/New_York, true]
+  - [DEN, "Denver", 39.8328, -104.6575, BOU, America/Denver, true]
+  - [SLC, "Salt Lake City", 40.7707, -111.965, SLC, America/Denver, true]
+  - [BIL, "Billings", 45.8069, -108.5422, BYZ, America/Denver, true]
+  - [GJT, "Grand Junction", 39.1342, -108.54, GJT, America/Denver, false]
+  - [BOI, "Boise", 43.5667, -116.2406, BOI, America/Denver, false]
+  - [ABQ, "Albuquerque", 35.0419, -106.6156, ABQ, America/Denver, true]
+  - [PHX, "Phoenix", 33.4278, -112.0037, PSR, America/Phoenix, true]
+  - [LAS, "Las Vegas", 36.0719, -115.1634, VEF, America/Los_Angeles, true]
+  - [SEA, "Seattle", 47.4447, -122.3144, SEW, America/Los_Angeles, true]
+  - [PDX, "Portland, Oregon", 45.5958, -122.6093, PQR, America/Los_Angeles, true]
+  - [GEG, "Spokane", 47.6216, -117.528, OTX, America/Los_Angeles, true]
+  - [MFR, "Medford", 42.3811, -122.8722, MFR, America/Los_Angeles, false]

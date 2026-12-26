@@ -137,11 +137,6 @@ hosts:
     rate_per_s: 1
     burst: 2
     max_concurrent: 1
-  synoptic:
-    match: ["api.synopticdata.com"]
-    rate_per_s: 1
-    burst: 1
-    max_concurrent: 1     # Open Access: one request at a time
   econet:
     match: ["api.climate.ncsu.edu", "econet.climate.ncsu.edu"]
     rate_per_s: 0.5

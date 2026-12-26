@@ -147,10 +147,12 @@ def cmd_obs(args, now: datetime | None = None) -> int:
     if args.stations:
         at = _place(args.at, case)
         try:
-            data["synoptic"] = stations.synoptic(at, raw_sink=raw)
-        except (net.Throttled, net.BudgetSpent, OSError) as exc:
-            data["synoptic"] = None
-            gaps.append(f"synoptic: {exc}"[:200])
+            data["nearby"] = stations.nearby(at, now=now)
+            if not data["nearby"]:
+                gaps.append("nearby: no other station close by reported")
+        except (OSError, KeyError, ValueError) as exc:
+            data["nearby"] = None
+            gaps.append(f"nearby: {exc}"[:200])
         try:
             data["econet"] = stations.econet(now, raw_sink=raw)
         except (net.Throttled, net.BudgetSpent, OSError) as exc:
@@ -171,10 +173,10 @@ def cmd_obs(args, now: datetime | None = None) -> int:
         lines.append(f"{args.analysis.upper()} at {args.at} valid {a['valid_utc']}Z ({a['grid_km']} km to grid point): "
                      f"T {units.render(a['t2m_k'], 'temperature')}, Td {units.render(a['td2m_k'], 'temperature')}, "
                      f"wind {units.render(a['wind10m_ms'], 'speed')}")
-    for st in (data.get("synoptic") or [])[:8]:
+    for st in (data.get("nearby") or []):
         last = next((r for r in reversed(st["rows"]) if r.get("t2m_k") is not None), None)
         if last:
-            lines.append(f"Synoptic {st['stid']} ({st['network']}, {st['distance_mi']} mi) {_short(last['valid_utc'])}: "
+            lines.append(f"Nearby station {st['stid']} ({st['name']}; {st['network'] or 'network not given'}; {st['distance_mi']} mi) {_short(last['valid_utc'])}: "
                          f"T {units.render(last['t2m_k'], 'temperature')}")
     ec = data.get("econet")
     if ec and ec["rows"]:
@@ -183,7 +185,7 @@ def cmd_obs(args, now: datetime | None = None) -> int:
                      f"9 m {units.render(last.get('t9m_k'), 'temperature')}")
     if getattr(args, "record_raw", False) and raw:
         data["raw_replies"] = raw
-    source = f"{(data["asos"] or {}).get("source", obs.IEM)} {args.place}; NOAA {args.analysis.upper()} 2.5 km" + ("; Synoptic; NC ECONet (Data provided by the North Carolina State Climate Office)" if args.stations else "")
+    source = f"{(data["asos"] or {}).get("source", obs.IEM)} {args.place}; NOAA {args.analysis.upper()} 2.5 km" + ("; nearby stations from the Weather Service (api.weather.gov)" if data.get("nearby") else "") + ("; NC ECONet (Data provided by the North Carolina State Climate Office)" if data.get("econet") else "")
     rec = output.Record("bb obs", source, _now(), data, runmeta.current(), native_step_h=1.0, gaps=gaps)
     return _finish(args, rec, lines)
 

@@ -59,4 +59,24 @@ Several hundred tests are skipped here because they replay recorded days that ar
   covers this project's own code and text. Weather data and weather service text, in `data/`, `records/` and the tests, stay
   under their sources' terms.
 
+**European model credit.** Copyright © 2026 ECMWF. This service is based on data and products of the European Centre for
+Medium-Range Weather Forecasts (ECMWF). Source: [www.ecmwf.int](https://www.ecmwf.int). This ECMWF data is published under a
+[Creative Commons Attribution 4.0 International (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/) licence. Bluebird has
+modified it: it corrects the data for each town and mixes it with other models. ECMWF does not accept any liability whatsoever
+for any error or omission in the data, their availability, or for any loss or damage arising from their use.
+
+**Open-Meteo credit.** [Weather data by Open-Meteo.com](https://open-meteo.com/), under a
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) licence. Bluebird has modified it.
+
+**Canadian model credit.** Data Source:
+[Environment and Climate Change Canada](https://eccc-msc.github.io/open-data/en/licence/). Bluebird has modified it.
+
+**Files under other licences.** The MIT licence does not cover these:
+- `app/longsky/campus/duke-west.json`, the campus map, is made from OpenStreetMap and Overture Maps data and is available
+  under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/):
+  [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright), Overture Maps Foundation. Its trees come from the
+  canopy height map by Meta and World Resources Institute ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
+- `data/backtest/ecall/q_fit.json` was fitted partly on past WeatherNext 3 forecasts by Google DeepMind
+  ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). It holds fitted numbers only, no forecasts.
+
 This copy is made by a script from the private repository. Changes made here directly are overwritten.

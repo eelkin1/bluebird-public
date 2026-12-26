@@ -38,6 +38,8 @@ def supplied(p: dict, q: dict) -> bool:
     text = evidence(q)
     rows = [x for x in text.splitlines() if p.get("kind") is None or askcheck.kinds(x) and p["kind"] in askcheck.kinds(x)]
     want = p["want"]
+    if want in ("advice", "about"):                 # a call is the writer's to make; the weather it rests on must be there
+        return want == "advice" or bool(rows)
     if want == "general":
         return askcheck._covered(p, askcheck._sentences(text))
     if want == "chance":

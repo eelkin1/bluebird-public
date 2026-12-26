@@ -45,7 +45,7 @@ correction means tonight, from code.
     OKX), with issue time and key messages. Add `--forecast --alerts` for the point forecast and
     hazards, or `--cpc` for the outlooks past the models' reach.
   - `bb obs --place <station key> --hours 12 --at <point key> --stations --case <case>`: station
-    reports, RTMA at the point, Synoptic stations and ECONet DURH at 2 m and 9 m (decoupling).
+    reports, RTMA at the point, nearby Weather Service stations and ECONet DURH at 2 m and 9 m (decoupling).
   - `bb point --place <key> --case <case>`: the latest hourly HRRR, RRFS and REFS paths with
     temperature, dew point, cloud and 10 m wind (night type, wind drop-off, cloud arrival).
   - `bb sounding --point <key> --case <case>`: wedge depth, warm nose and refreeze layer, and

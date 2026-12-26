@@ -37,7 +37,7 @@ def due(now: datetime, root: Path) -> list[dict]:
     by_hand = {r["plan"] for r in config.load("receipts").get("receipts") or []}
     out = []
     for p in plans.read_registry(root).values():
-        if p.get("status") != "active" or p.get("type") not in c["types"] or p["id"] in by_hand:
+        if p.get("status") not in ("active", "ended") or p.get("type") not in c["types"] or p["id"] in by_hand:
             continue
         over = now - _t(p["end"])
         if timedelta(hours=c["settle_h"]) <= over <= timedelta(days=c["look_back_days"]) and not (receipt.read(p["id"], root) or {}).get("complete"):

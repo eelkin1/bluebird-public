@@ -85,20 +85,34 @@ def hours(a0: datetime | None, a1: datetime | None, now: datetime, tz: str) -> s
     return f"until {at(a1)}" if a0 <= now else f"{at(a0)} to {at(a1)}"
 
 
-def sentence(products: list[dict] | None, lead_place: str) -> str:
+def sentence(products: list[dict] | None, lead_place: str, most: int | None = None, hours: bool = True) -> str:
     """'A Flood Watch and a Wind Advisory are out.' A town other than the push's own is named."""
     here = [g["name"] for g in products or [] if g["place"] == lead_place]
-    when = lambda g: f" ({g['hours']})" if g.get("hours") else ""
+    when = lambda g: f" ({g['hours']})" if hours and g.get("hours") else ""
     said = [_a(g["name"]) + when(g) for g in products or [] if g["place"] == lead_place] + \
         [(f"{_a(g['name'])} for {g['place']}" if g["place"] else _a(g["name"])) + when(g)
                                     for g in products or [] if g["place"] != lead_place and g["name"] not in here]
-    most = int(config.load("pushofficial")["most"])
+    most = most or int(config.load("pushofficial")["most"])
     if len(said) > most:
         said = [*said[:most], f"{len(said) - most} more"]
     if not said:
         return ""
     line = f"{', '.join(said[:-1]) + ' and ' if len(said) > 1 else ''}{said[-1]} {'are' if len(said) > 1 else 'is'} out."
     return line[:1].upper() + line[1:]
+
+
+def fitted(products: list[dict] | None, lead_place: str, room: int) -> str:
+    """`sentence` in at most `room` letters, so what to do still fits on the lock screen (JC-AT-11): fewer names first,
+    warnings kept longest, then without the hours. The shortest one when even that is too long: never silent."""
+    line = sentence(products, lead_place)
+    c = config.load("pushofficial")
+    timed = any(g.get("hours") for g in products or [])
+    for hours in (True, False) if timed else (False,):
+        for most in range(int(c["most"]), 0, -1):
+            line = sentence(products, lead_place, most, hours)
+            if len(line) <= room + (int(c["hours_extra"]) if hours else 0):
+                return line
+    return line
 
 
 def _a(name: str) -> str:

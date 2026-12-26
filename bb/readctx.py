@@ -5,23 +5,6 @@ For every filed reading (`bb.readings`), code looks up what other references rea
 never interpolating across a source's native time step (each value is the nearest native time
 within that source's tolerance, and the time actually used is stored beside it):
 
-- `krdu_k`: KRDU, the nearest report within 10 minutes (5-minute HFMETAR, routine or special; the
-  prereg's reference). 5-minute reports carry whole °C, routine/special reports tenths: the type
-  and precision are stored. `krdu_1min_k`: the 1-minute ASOS value at the reading minute (whole
-  °F; IEM posts it a day or more late), stored beside, never the prereg reference.
-- `rtma_k` / `rtma_kville_gps_k`: hourly RTMA at the arbiter point (ZIP 27708) and the tents,
-  nearest analysis hour within 30 minutes. `rtma_ru_k` / `rtma_ru_kville_gps_k`: RTMA rapid update
-  (every 15 minutes), nearest within 8 minutes.
-- `synoptic`: Synoptic stations within 5 km of the tents, each at its report nearest the minute
-  (within 10 minutes).
-- `wn3_krdu_k`: WeatherNext 3 station-head 2 m temperature p50 at KRDU (trained to the station),
-  and `wn3_surface_k` the 0.1° surface 2 m temperature p50 at the same place (config `wn3_place`;
-  WN3 is fetched only at KRDU today, config wn3 fetch.places), both from the newest stored run that covers
-  the reading's nearest whole hour (within 30 minutes). This is the run's forecast at that lead,
-  not a lead-0 analysis (the free summary layer has lead 0 only at 00/06/12/18Z); run and lead
-  are stored. A second reference for the offset (section 19), shown and reported, not fitted.
-- `econet_durh_2m_k` / `_9m_k`: empty until the NC State CLOUDS registration exists.
-
 Records go to data/kville/readings_context/<night>/<run>.jsonl (one line per reading per run;
 `*.jsonl` merges by union). `merged` takes, per reading and field, the newest non-empty value.
 A reading is retried each run until every source answers or it is `final_after_h` old.
@@ -208,7 +191,7 @@ class Sources:
 
     def synoptic(self, start: datetime, end: datetime) -> list[dict]:   # pragma: no cover - network
         from bb import stations
-        return stations.synoptic(config.place(self.cfg["synoptic_place"]), start=start, end=end)
+        return stations.nearby(config.place(self.cfg["synoptic_place"]), start=start, end=end)
 
     def wn3(self, place: str, kind: str) -> list:   # pragma: no cover - network (git branch read)
         from bb import wn3cache

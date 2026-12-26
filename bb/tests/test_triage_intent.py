@@ -42,7 +42,7 @@ def test_continuation_lines_join_and_source_splits(tmp_path):
     p.write_text("Version: 2\n## Q. Quick\n- **Q-1** first part\n  second part. *Source:* the doc\n\nother text\n")
     r = triage.intent_rules(p)["Q-1"]
     assert r["text"] == "first part second part." and r["source"] == "the doc"
-    assert triage.intent_version(p) == "2" and triage.intent_version() == "5"
+    assert triage.intent_version(p) == "2" and triage.intent_version() == "6"
 
 
 def test_pack_matches_config_it_quotes():

@@ -30,7 +30,8 @@ SHORT = "day by day: nothing reaches past"
 
 
 def wants(q: dict) -> set[str]:
-    return {p["want"] for p in askcheck.parts(q.get("question") or "")}
+    got = {p["want"] for p in askcheck.parts(q.get("question") or "")}
+    return got | ({"daily"} if "advice" in got else set())       # "Sunday or Monday?" is decided on each day's chance
 
 
 def day_windows(start: datetime, end: datetime, tz: ZoneInfo, most: int) -> list[tuple[str, datetime, datetime]]:

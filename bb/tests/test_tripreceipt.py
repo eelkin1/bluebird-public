@@ -132,6 +132,10 @@ def test_written_once_complete_and_pushed_once(root, monkeypatch):
 def test_only_trips_that_are_over(root):
     assert tr.due(datetime(2038, 1, 18, 21, tzinfo=UTC), root) == []
     assert [p["id"] for p in tr.due(NOW, root)] == [PLAN["id"]]
+    (root / "plans/registry.jsonl").write_text(json.dumps(PLAN | {"status": "ended"}) + "\n")       # the next morning's run marks it
+    assert [p["id"] for p in tr.due(NOW, root)] == [PLAN["id"]]
+    (root / "plans/registry.jsonl").write_text(json.dumps(PLAN | {"status": "removed"}) + "\n")
+    assert tr.due(NOW, root) == []
     (root / "plans/registry.jsonl").write_text(json.dumps(PLAN | {"type": "flight"}) + "\n")
     assert tr.due(NOW, root) == []
 

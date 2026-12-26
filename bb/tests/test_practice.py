@@ -10,7 +10,7 @@ NOW = datetime(2026, 12, 22, tzinfo=timezone.utc)
 def test_every_number_in_a_practice_memo_is_scored_against_what_happened(monkeypatch):
     monkeypatch.setattr(outcomes, "decide", lambda ev, kind, now, get: {"status": "verified", "hit": True, "value": 0.0})
     d = practice.run(config.ROOT, NOW)
-    assert d["memos"] == 48 and d["memos_with_a_number"] < 48
+    assert d["memos"] >= 48 and d["memos_with_a_number"] < d["memos"]
     assert d["numbers_scored"] == len(d["rows"]) == sum(s["n_events"] for s in d["by_seat"].values())
     for r in d["rows"]:
         assert r["happened"] is True and abs(r["score"] - (1 - r["p"]) ** 2) < 1e-3

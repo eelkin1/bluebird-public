@@ -18,7 +18,7 @@ import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from bb import cards, config, nwsapi, pictures, render, units
+from bb import cards, config, engine, nwsapi, pictures, render, units
 from bb.anyplace import km
 
 PLAIN = None          # tests set a fake: fn(place, now) -> str; None = `plainwx.words`
@@ -47,16 +47,18 @@ def _chance(x: dict) -> str | None:
 
 def _nws(p: dict, now: datetime, session=None) -> dict:
     fc = nwsapi.forecast(nwsapi.points(p["lat"], p["lon"], session)["forecast_url"], session)
+    rows = engine.periods(fc["periods"], p["lat"], p["lon"], now)
     periods = [{"name": x["name"], "start_utc": cards.utc_text(_t(x["start"])), "end_utc": cards.utc_text(_t(x["end"])),
                 "high_k" if x["daytime"] else "low_k": x["temperature_k"], "chance": _chance(x), "short": x["short"],
-                "words": x["detailed"]} for x in fc["periods"] if _t(x["end"]) > now]
+                "words": x["detailed"]} for x in rows if _t(x["end"]) > now]
     if not periods:
         raise nwsapi.NwsError("forecast: every period is over")
     try:
         alerts = [{"event": a["event"], "headline": a["headline"]} for a in nwsapi.alerts(p["lat"], p["lon"], session)]
     except Exception:  # noqa: BLE001 - the forecast still stands; null says the alerts weren't read
         alerts = None
-    return {"source": "National Weather Service", "forecast_utc": cards.utc_text(_t(fc["updated"] or fc["generated"])),
+    whose = "Bluebird's own code and the National Weather Service" if any(x.get("engine") for x in rows) else "National Weather Service"
+    return {"source": whose, "forecast_utc": cards.utc_text(_t(fc["updated"] or fc["generated"])),
             "periods": periods, "alerts": alerts}
 
 

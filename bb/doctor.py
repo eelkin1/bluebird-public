@@ -244,6 +244,22 @@ def check_score_records(root: Path, refs, now: datetime, **_) -> list[Fault]:
     return out
 
 
+def check_failure_signs(root: Path, **_) -> list[Fault]:
+    """The forecasters' new jobs (bb.failsigns): the result is due once enough briefings and misses are in."""
+    from bb import failsigns
+    c = failsigns.cfg()
+    if c.get("enabled") is not True or (c["judge"] or {}).get("decided"):
+        return []
+    j = failsigns.judge(failsigns.pairs(root / "cases", root / "ledger"))
+    if not j["ready"]:
+        return []
+    say = ("The signs were commoner on the missed days, so the job stays." if j["keep"] else
+           "The signs were no commoner on the missed days, so the job is dropped: empty failure_seats in config/newjobs.yaml.")
+    return [Fault("flaw", "the forecasters' warning signs are ready to be judged", f"the sign showed on {j['sign_on_misses']:.0%} of {j['misses']} missed forecasts "
+                  f"and {j['sign_on_the_rest']:.0%} of the other {j['briefings'] - j['misses']}",
+                  f"{say} Follow ops/prereg/failure-signs.md, tell Owner, and set judge.decided in config/newjobs.yaml.", "R9")]
+
+
 def check_inventory(root: Path, refs, wcfg: dict, now: datetime, **_) -> list[Fault]:
     """Level Q5: what should exist outside the repository, against the code and the last look at the account."""
     from bb import inventory
@@ -255,10 +271,47 @@ def check_inventory(root: Path, refs, wcfg: dict, now: datetime, **_) -> list[Fa
             for f in inventory.check(inv, root, on_main=set(refs.files(MAIN)) | said) + inventory.from_records(inv, refs, MAIN, now)]
 
 
-CHECKS = (check_pause, check_config, check_run_steps, check_runs, check_pushes, check_smoke, check_wn3, check_integrity,
-          check_watchdog, check_season_facts, check_inventory, check_score_records)
+REFUSED = re.compile(r"^([\w .-]+?): .*?HTTP (?:Error )?(40[13])\b:?\s*(.*)$")
 
-OWN = (check_config, check_run_steps, check_integrity, check_inventory, check_score_records)
+
+def check_refused(root: Path, refs, now: datetime, **_) -> list[Fault]:
+    """A source that turned away every request the forecasters made on two or more days running."""
+    since = (now - timedelta(days=3)).strftime("%Y%m%dT%H%M%SZ")
+    files = refs.files(MAIN)
+    live = {m[1] for p in files if (m := re.match(r"(cases/[^/]+)/runs/[a-z](\d{8}T\d{6}Z)/", p)) and m[2] >= since}
+    said: dict[str, list[tuple[str, str]]] = {}
+    answered: dict[str, str] = {}
+    for p in files:
+        if "/data/" not in p or not p.endswith(".json") or p.split("/data/")[0] not in live:
+            continue
+        try:
+            rec = json.loads(refs.read(MAIN, p) or "{}")
+        except ValueError:
+            continue
+        at = str(rec.get("retrieved_utc") or "") if isinstance(rec, dict) else ""
+        if not at or re.sub(r"[-:]", "", at) < since:
+            continue
+        for g in rec.get("gaps") or []:
+            if m := REFUSED.match(str(g)):
+                said.setdefault(m[1], []).append((at, f"HTTP {m[2]}: {m[3]}".strip(": ")))
+        for k, v in (rec["data"] if isinstance(rec.get("data"), dict) else {}).items():
+            if v:
+                answered[k] = max(at, answered.get(k, ""))
+    out = []
+    for name, rows in sorted(said.items()):
+        rows = sorted(r for r in rows if r[0] > answered.get(name, ""))
+        if len({at[:10] for at, _ in rows}) >= 2:
+            out.append(Fault("flaw", f"{name} has refused every request for days",
+                             f"{rows[-1][1][:160]}; {len(rows)} requests since {rows[0][0]}",
+                             "A refusal doesn't mend itself: read the reason in the newest one, "
+                             "and if it is the account or the key, give Owner the steps.", "R2", rows[-1][0]))
+    return out
+
+
+CHECKS = (check_pause, check_config, check_run_steps, check_runs, check_pushes, check_smoke, check_wn3, check_integrity,
+          check_watchdog, check_season_facts, check_inventory, check_score_records, check_failure_signs, check_refused)
+
+OWN = (check_config, check_run_steps, check_integrity, check_inventory, check_score_records, check_failure_signs, check_refused)
 
 FIXES = {
     "R1": "Open claude.ai/code/routines: is the routine on, and its last run there? A GitHub disconnect skips runs "

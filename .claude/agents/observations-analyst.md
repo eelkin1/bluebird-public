@@ -40,7 +40,7 @@ holding or busting, and you name the observation that would show it busting.
 
 - **Commands you can run today** (the hook enforces your row):
   - `bb obs --place <station key> --hours 12 --at <point key> --case <case>`: the station's reports
-    and RTMA (or URMA) at the point; add `--stations` for Synoptic stations and ECONet DURH at 2 m
+    and RTMA (or URMA) at the point; add `--stations` for nearby Weather Service stations and ECONet DURH at 2 m
     and 9 m near K-ville.
   - `bb initcheck --point <key> --station krdu --case <case>`: the two newest HRRR and RRFS runs
     against RTMA/URMA and the station; code flags a model only when it is well off from both in the

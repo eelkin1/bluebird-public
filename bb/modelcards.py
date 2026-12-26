@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo
 
 from bb import cards, config, modelcheck, units
 
-LABELS = {"hrrr": "HRRR", "rrfs": "RRFS", "gfs": "GFS", "ecmwf": "ECMWF ensemble", "geps": "Canadian ensemble", "wn2": "WeatherNext 2",
+LABELS = {"hrrr": "HRRR", "rrfs": "RRFS", "gfs": "GFS", "ecmwf": "ECMWF ensemble", "geps": "Canadian ensemble", "wn2": "WeatherNext 2 (Google)",
           "rtma": "RTMA analysis", "urma": "URMA analysis"}
 ORDER = ["hrrr", "rrfs", "gfs", "ecmwf", "geps", "wn2"]
 DAYS = 3
@@ -65,6 +65,15 @@ def ens_text(days: list[dict]) -> tuple[str, list[dict]]:
     return "; ".join(parts), rows
 
 
+def note(model: str, rec: dict, days: list[dict]) -> str:
+    """"""
+    if model == "gfs" and rec.get("via") == "noaa_days":
+        return " (temperatures are for the model's own ground height)"
+    near = any(d.get("p_snow") is not None and d.get("high_k") and d.get("low_k")
+               and d["low_k"]["p50"] < 274.15 and d["high_k"]["p50"] > 272.15 for d in days)
+    return " (its snow is a rough guess this near freezing)" if model == "wn2" and near else ""
+
+
 def _behind(model: str, run: datetime, now: datetime) -> bool:
     """A newer run should be out by now (config/modelcheck.yaml cycles + the source's posting lag)."""
     from bb import modelruns
@@ -100,6 +109,7 @@ def build(places: list[dict], now: datetime, slot: str, root: Path | None = None
                 continue
             members = f", {days[0].get('members')} members" if ens and days and days[0].get("members") else ""
             old = " (an older run: the newest isn't in yet)" if _behind(m, t_run, now) else ""
+            text += note(m, r, days)
             lines.append(f"{LABELS[m]} ({t_run:%H}Z{members}){old}: {text}.")
             rows.append({"model": m, "label": LABELS[m], "run_utc": run, "days": drows})
             runs.append({"model": m, "cycle_utc": run})

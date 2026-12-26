@@ -27,7 +27,7 @@ UTC = timezone.utc
 OUT = "reports/lookback"
 IDEAS = OUT + "/words/ideas.json"
 REF = re.compile(r"\{\{ref:[^}]*\}\}")
-KIND = {"K": "temperature", "m": "length", "m/s": "speed"}
+KIND = {"K": "temperature", "m": "length", "m/s": "speed", "m s-1": "speed"}
 VERDICTS = ("held", "failed", "doesn't apply")
 
 

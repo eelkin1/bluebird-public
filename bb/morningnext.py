@@ -185,6 +185,10 @@ def step_outcomes(st: dict) -> None:
     dn._log(st, "what-ifs", code)                       # level P2 (JC-FR-4): did what the Wildcard raised happen
     if code:
         st["partial"].append(f"what-ifs: {dn._last(out)}")
+    code, out = dn._run("failsigns", ["run"] + args + (["--dry-run"] if st.get("no_commit") else []))
+    dn._log(st, "failure signs", code)                  # did the first sign of a failing forecast show (JC-NJ-4)
+    if code:
+        st["partial"].append(f"failure signs: {dn._last(out)}")
     if not st.get("no_commit"):                         # the live scorecard (JC-182)
         code, out = dn._run("scoring", ["--root", str(root / "ledger"), "--cases", str(root / "cases"),
                                         "--out", str(root / "reports" / "scorecard" / "live.json")])

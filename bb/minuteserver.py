@@ -7,6 +7,8 @@
     python -m bb.minuteserver tidy                    once it answers: take the first-boot file, which holds keys, off Google's side
     python -m bb.minuteserver update --host H         send the current code, signed; the server undoes it if it isn't healthy
     python -m bb.minuteserver ntfy   --host H         move ntfy to the version in config/minuteserver.yaml, in place
+    python -m bb.minuteserver front  --host H         bring Caddy and the restart rule up to date (ops/minute/frontdoor.sh). Takes a
+                                                      disk copy first and restarts the machine: about 10 minutes, in dry weather
     python -m bb.minuteserver report --host H         read what it sent, held and scored
     python -m bb.minuteserver test   --host H         one test push (--night: as urgent as a tornado warning)"""
 
@@ -59,6 +61,7 @@ def first_boot(sign_key: str, update_key: str, user_hash: str, server_hash: str,
             "REQUIREMENTS": base64.b64encode((REPO / "ops" / "minute" / "requirements.txt").read_bytes()).decode(),
             "WAYBACK": base64.b64encode((REPO / "ops" / "minute" / "wayback.py").read_bytes()).decode(),
             "NTFYUP": base64.b64encode((REPO / "ops" / "minute" / "ntfyup.sh").read_bytes()).decode(),
+            "FRONTDOOR": base64.b64encode((REPO / "ops" / "minute" / "frontdoor.sh").read_bytes()).decode(),
             "HOST": host, "TOPIC": c["topic"], "USER": c["user"], "NTFY_VERSION": c["ntfy"]["version"], "NTFY_SHA256": c["ntfy"]["sha256"],
             "UV_VERSION": c["uv"]["version"], "UV_SHA256": c["uv"]["sha256"], "CONTACT": c["contact"]}
     for k, v in fill.items():
@@ -196,6 +199,38 @@ def tidy(host: str, do=google, ok=healthy, nap=time.sleep) -> dict:
     return {"removed": len(m.get("items", [])) - len(keep)}
 
 
+def front(host: str, do=google, ok=healthy, nap=time.sleep, tries: int = 100) -> dict:
+    """Run ops/minute/frontdoor.sh on the server. It goes in as Google's startup script. Delete the disk copy it makes
+    first (global/snapshots/<name>) once the server has been well for a night."""
+    if not ok(host):
+        raise SystemExit("the server isn't healthy, so this is no time to change it")
+    c = cfg()
+    zone, n = f"zones/{c['zone']}", c["label"]
+    snap = f"{n}-{time.strftime('%Y%m%d-%H%M%S', time.gmtime())}"
+    finish(do("POST", f"{zone}/disks/{n}/createSnapshot", {"name": snap, "storageLocations": [c["region"]]}), zone, do, nap)
+
+    def script(text: str | None) -> None:
+        m = do("GET", f"{zone}/instances/{n}")["metadata"]
+        keep = [i for i in m.get("items", []) if i["key"] != "startup-script"]
+        new = [{"key": "startup-script", "value": text}] if text else []
+        finish(do("POST", f"{zone}/instances/{n}/setMetadata", {"fingerprint": m["fingerprint"], "items": keep + new}), zone, do, nap)
+
+    script((REPO / "ops" / "minute" / "frontdoor.sh").read_text())
+    said, since = [], time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    try:
+        finish(do("POST", f"{zone}/instances/{n}/reset"), zone, do, nap)
+        for _ in range(tries):
+            nap(15)
+            out = (do("GET", f"{zone}/instances/{n}/serialPort?port=1") or {}).get("contents", "")
+            said = [line[line.index("FRONT 2"):].strip() for line in out.splitlines() if "FRONT 2" in line]
+            said = [x for x in said if x.split()[1] >= since]          # the port still holds what an earlier run said
+            if said and " start " not in said[-1]:
+                break
+    finally:
+        script(None)                       # or it would run again at every restart
+    return {"disk_copy": snap, "said": said[-2:], "healthy": ok(host)}
+
+
 def call(host: str, path: str, body: bytes | None = None, timeout: float = 90) -> dict:
     stamp = str(int(time.time()))
     key = V.derive(update_password(), "update") if path in V.UPDATES else V.derive(password(), "sign")
@@ -225,7 +260,7 @@ def update(host: str, ask=call, nap=time.sleep, tries: int = 20) -> dict:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m bb.minuteserver", description=__doc__.splitlines()[0])
-    ap.add_argument("cmd", choices=["plan", "prepare", "create", "tidy", "update", "ntfy", "report", "test"])
+    ap.add_argument("cmd", choices=["plan", "prepare", "create", "tidy", "update", "ntfy", "front", "report", "test"])
     ap.add_argument("--night", action="store_true")
     ap.add_argument("--host", default=cfg().get("host") or "")
     a = ap.parse_args(argv)
@@ -240,6 +275,8 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(tidy(a.host)))
     elif a.cmd == "update":
         print(json.dumps(update(a.host)))
+    elif a.cmd == "front":
+        print(json.dumps(front(a.host)))
     elif a.cmd == "test":
         print(json.dumps(call(a.host, "/minute/test", json.dumps({"night": a.night}).encode())))
     elif a.cmd == "ntfy":

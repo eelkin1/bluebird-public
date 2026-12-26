@@ -244,7 +244,10 @@ def event_baseline(ev_json: dict, paths: list[events.MemberPath], nbm_entry: dic
         wp = float(wpc_entry["p"])          # section 12 step 5: WPC's probability, taken directly
     if gap and wp is None and not ice:
         out["gaps"].append(gap)
-    if ps is not None and ev.kind in ("snow_total", "precip_total"):
+    code = (nbm_day_entry or {}).get("engine") if ev.kind == "precip_total" else None      # the trained code (bb.engine), only while it is switched on
+    if code and (code.get("p") is not None or pn is not None):
+        pb, basis = (float(code["p"]), "engine") if code.get("p") is not None else (pn, "nbm")
+    elif ps is not None and ev.kind in ("snow_total", "precip_total"):
         shorts = [x for x in (pn, wp) if x is not None]
         short = sum(shorts) / len(shorts) if shorts else None
         from bb import snowstart

@@ -176,10 +176,10 @@ def bulletin(prod, c) -> dict:
     return {"cycle": c, "posted": t, "text": out}
 
 
-def blend(now):
-    """The Blend's run of 07Z (the newest with percentiles at the cut-off), its newest run posted by the cut-off, and the two later big runs, which only the grading sees."""
+def blend(now, later=True):
+    """The Blend's run of 07Z (the newest with percentiles at the cut-off), its newest run posted by the cut-off, and the two later big runs, which only the grading sees (a live morning, `later=False`, has neither yet)."""
     d0, out = now.replace(hour=0, minute=0), {}
-    for name, h in (("07", 7), ("13", 13), ("19", 19)):
+    for name, h in (("07", 7), ("13", 13), ("19", 19)) if later else (("07", 7),):
         for prod in ("nbs", "nbe", "nbp"):
             out[prod, name] = bulletin(prod, d0 + timedelta(hours=h))
     for prod in ("nbs", "nbe"):
@@ -239,10 +239,10 @@ def newest(pils, now, back) -> dict:
     return out
 
 
-def quarter(now) -> tuple:
+def quarter(now, later=True) -> tuple:
     """The Blend's own chance of a quarter inch in the 12 hours of each heavy-rain question, off its probability grids (runs of 00, 12 and 18Z; the grids come out seven hours after the run, so 00Z is the newest at the cut-off, and the later two only the grading sees)."""
     d0, jobs, late = now.replace(hour=0, minute=0), [], None
-    for run in (0, 12, 18):
+    for run in (0, 12, 18) if later else (0,):
         for d in CFG["leads"]["heavy"]:
             h = 24 * d + 24 - run
             u = f"{NBM}/blend.{d0:%Y%m%d}/{run:02d}/qmd/blend.t{run:02d}z.qmd.f{h:03d}.co.grib2"
@@ -266,7 +266,7 @@ def flat(d, plus=0):
 
 
 def pull(m):
-    stamp, now = m["stamp"], when(m["stamp"])
+    stamp, now, live = m["stamp"], when(m["stamp"]), m["kind"] == "live"          # live: today's own morning (bb.beside), whose later Blend runs don't exist yet
     d0 = now.replace(hour=0, minute=0)
     f = DATA / "raw" / f"{stamp}.pkl"
     f.parent.mkdir(parents=True, exist_ok=True)
@@ -294,8 +294,8 @@ def pull(m):
     c = d0 + timedelta(hours=6)
     step("gfs", lambda: gfs(c, now), True)
     step("hrrr", lambda: hrrr(c, now), True)
-    step("blend", lambda: blend(now))
-    step("quarter", lambda: quarter(now), True)
+    step("blend", lambda: blend(now, not live))
+    step("quarter", lambda: quarter(now, not live), True)
     step("pfm", lambda: texts("PFM", sorted({p[4] for p in PLACES}), now))
     if m["kind"] != "winter":
         step("aifs", lambda: aifs(d0, now), True)
@@ -303,6 +303,8 @@ def pull(m):
             step(f"gfs{k}", lambda h=h: gfs(c - timedelta(hours=h), now, h, ("t", "p")), True, True)
             step(f"hrrr{k}", lambda h=h: hrrr(c - timedelta(hours=h), now, "tp"), True, True)
         step("blend_before", lambda: blend_before(now))
+        if live:
+            return m["places"]                                      # the code reads no discussions
         step("national", lambda: newest(list(NATIONAL), now, 14))
         step("taf", lambda: newest([f"TAF{p[0]}" for p in PLACES], now, 12))
     if m["places"] and m["kind"] != "winter":

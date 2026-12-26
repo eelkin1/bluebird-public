@@ -503,6 +503,8 @@ def proposed_moves(case: str, run: str) -> list[dict]:
     acc = desk.build_accept(bbcase.run_dir(case, run), {}, {}, final=True)
     out = []
     for m in acc["moves"]:
+        if m.get("closed"):              # a number no forecaster may change: nothing for the Chief to decide
+            continue
         out.append({"seat": m["seat"], "code": m["mechanism_code"], "event": m["event"], "form": m["form"],
                     "magnitude": m["magnitude"], "target": m["target"],
                     "default": "accepted" if m["accepted"] else f"not accepted: {m['reason']}",
@@ -654,6 +656,11 @@ WRITE_TRAPS = ("Type no digits in your prose except clock times such as '9 pm': 
                "odds words with their numbers. ")
 
 
+def desk_jobs(case: str, run: str) -> dict | None:
+    from bb import desk
+    return desk._jobs(bbcase.run_dir(case, run))
+
+
 def step_write(st: dict) -> dict:
     """Code writes the skeleton (bb.skeleton, segments 10-11); the model fills only its slots."""
     from bb import skeleton
@@ -663,6 +670,12 @@ def step_write(st: dict) -> dict:
     st["lint_tries"] = 0
     partial = (st.get("partial_gaps") or ["see the sources list"]) if st["partial"] else []
     now = datetime.fromisoformat(st["now"].replace("Z", "+00:00")) if st.get("now") else None
+    if (jobs := desk_jobs(case, run)):
+        try:                             # how it could fail, ready for the draft (bb.failsigns)
+            from bb import failsigns
+            failsigns.collect(bbcase.run_dir(case, run), _question(case), jobs)
+        except Exception as x:  # noqa: BLE001 - the briefing goes out without that line
+            st["notes"].append(f"how it could fail: {type(x).__name__}: {str(x)[:120]}")
     try:
         skeleton.write(case, run, wn3_ref=st.get("wn3_ref"), partial_gaps=partial, words_only=st["words_only"],
                        official_ref=st.get("official_ref"), now=now)

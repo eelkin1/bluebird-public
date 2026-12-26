@@ -381,6 +381,24 @@
       "bb": [],
       "wn3": [],
       "wn3_member_layer": []
+    },
+    "snow-forecaster-words": {
+      "stage": "before_freeze",
+      "tools": [
+        "Read"
+      ],
+      "bb": [],
+      "wn3": [],
+      "wn3_member_layer": []
+    },
+    "snow-forecaster-pictures": {
+      "stage": "before_freeze",
+      "tools": [
+        "Read"
+      ],
+      "bb": [],
+      "wn3": [],
+      "wn3_member_layer": []
     }
   }
 }

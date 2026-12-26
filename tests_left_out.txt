@@ -6,6 +6,8 @@ bb/tests/test_dashboard.py::test_due_follows_his_local_hours
 bb/tests/test_deskroom.py::test_scorecard_is_written_once_a_day_and_every_card_validates
 bb/tests/test_drill.py::test_drill
 bb/tests/test_drill.py::test_smoke_files_the_drills_and_the_b10_guard
+bb/tests/test_engine_gust.py
+bb/tests/test_engine_sameday.py
 bb/tests/test_evalrun.py
 bb/tests/test_kville_config.py
 bb/tests/test_kvpath.py::test_manifest_is_current

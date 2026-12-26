@@ -21,7 +21,7 @@ from statistics import NormalDist
 
 import numpy as np
 
-from bb import config, events, towntemp, usmap
+from bb import config, engine, events, towntemp, usmap
 
 UTC = timezone.utc
 CORE = {"min": (6, 12), "max": (17, 22)}          # UTC hours an event must cover for that night's low or that day's high
@@ -194,7 +194,7 @@ def _untested(ev: events.Event) -> str | None:
     return None
 
 
-def temp_entry(ev: events.Event, paths: list, rows: list[dict], ground_fn=ground) -> tuple[dict | None, str | None]:
+def temp_entry(ev: events.Event, paths: list, rows: list[dict], ground_fn=ground, now: datetime | None = None) -> tuple[dict | None, str | None]:
     why = wanted(ev)
     if why:
         return None, None if why in ("off", "no fit") else f"town temperature curve: {why}"
@@ -223,6 +223,8 @@ def temp_entry(ev: events.Event, paths: list, rows: list[dict], ground_fn=ground
             return None, f"town temperature curve: tested for days 1 to 7 only ({d:%d %b} is outside)"
         X, S, _ = towntemp.design({k: np.array([v], float) for k, v in t.items()}, kind)
         mu, sig = (float(v[0]) for v in towntemp.curve(par, X, S))
+        code, code_why = engine.temp(kind, ev.lat, ev.lon, d, now) if now else (None, None)
+        mu, sig = code or (mu, sig)
         wide = math.sqrt(max(sig ** 2 - KERNEL ** 2, 0.01)) / max(t["msd"], 0.3)
         own = {k: [mu + (x - t["mbar"]) * wide + (y - x) for x, y in v.values()] for k, v in both.items()}
         for k, v in both.items():                   # each member moved to the curve, then by its own window-to-night difference
@@ -231,6 +233,8 @@ def temp_entry(ev: events.Event, paths: list, rows: list[dict], ground_fn=ground
         off = sum(sum(abs(y - x) > DIFFER[0] for x, y in v.values()) / len(v) for v in both.values()) / 2
         chance.append(NormalDist(mu, sig).cdf(line) if off <= DIFFER[1] else _share(own, line))
         days.append({"date": d.isoformat(), "mu_k": round(mu, 2), "sigma_k": round(sig, 2), "blend_k": round(t["n50"], 2), "members_k": round(t["mbar"], 2)})
+        if code or code_why:
+            days[-1]["engine"] = code_why or "used"
         if off > DIFFER[1]:
             days[-1]["window_differs"] = round(off, 2)
             doubts.append("the window holds hours outside the tested ones that change the answer")

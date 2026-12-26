@@ -1,7 +1,8 @@
-"""Local stations near Cameron: Synoptic (public and CWOP stations) and ECONet DURH."""
+"""Local stations: the ones the Weather Service carries near a place, and ECONet DURH."""
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import urllib.error
@@ -9,7 +10,7 @@ import urllib.parse
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from bb import config, net, units
+from bb import anyplace, config, net, nwsapi, output, units
 
 ECONET_ENV = "ECONET_HASH"
 
@@ -22,72 +23,69 @@ def _cfg() -> dict:
     return config.load("models")["stations"]
 
 
-# ----- Synoptic -------------------------------------------------------------------------
-def synoptic_fields(place: dict, cfg: dict | None = None) -> dict:
-    s = (cfg or _cfg())["synoptic"]
-    return {"radius": f"{place['lat']},{place['lon']},{s['radius_mi']}", "recent": str(s["recent_min"]),
-            "vars": ",".join(s["vars"]), "units": "metric", "obtimezone": "UTC", "output": "json",
-            "limit": str(s["max_stations"])}
+# ----- nearby stations, from the Weather Service ------------------------------------------
+BAD_QC = ("B", "Q", "X")      # the Weather Service's own marks for a reading it doubts or rejects
 
 
-VAR_KIND = {"air_temp": ("temperature", "degC"), "dew_point_temperature": ("temperature", "degC"),
-            "wind_speed": ("speed", "m/s"), "wind_gust": ("speed", "m/s")}
+def _state(lat: float, lon: float, session: net.Session) -> str:
+    where = json.loads(session.get(f"{nwsapi.API}/points/{lat:.4f},{lon:.4f}"))["properties"]["relativeLocation"]
+    return where["properties"]["state"]
 
 
-def parse_synoptic(text: str) -> list[dict]:
-    d = json.loads(text)
-    summary = d.get("SUMMARY", {})
-    if int(summary.get("RESPONSE_CODE", 1)) != 1:
-        raise OSError(f"synoptic: {summary.get('RESPONSE_MESSAGE', 'error')}"[:200])
+def near(place: dict, session: net.Session | None = None, cfg: dict | None = None) -> list[dict]:
+    """Every station the Weather Service carries within radius_km of a place, nearest first. Its short per-place list holds
+    only airports; the state's list has the personal, university and road stations too."""
+    s, c = session or net.default(), (cfg or _cfg())["nearby"]
+    lat, lon = place["lat"], place["lon"]
+    url = f"{nwsapi.API}/stations?state={_state(lat, lon, s)}&limit={c['page']}"
     out = []
-    for st in d.get("STATION", []):
-        obs = st.get("OBSERVATIONS", {})
-        times = obs.get("date_time", [])
-        series = {}
-        for key, vals in obs.items():
-            base = key.split("_set_")[0]
-            if base not in VAR_KIND or not isinstance(vals, list):
-                continue
-            kind, unit = VAR_KIND[base]
-            name = {"air_temp": "t2m_k", "dew_point_temperature": "td2m_k",
-                    "wind_speed": "wind_ms", "wind_gust": "gust_ms"}[base]
-            if name in series:   # keep the first sensor set only
-                continue
-            series[name] = [units.to_si(v, unit, kind) for v in vals]
-        rows = []
-        for i, t in enumerate(times):
-            row = {"valid_utc": t.replace("+0000", "Z") if t.endswith("+0000") else t}
-            row.update({k: (None if v[i] is None else round(v[i], 2)) for k, v in series.items() if i < len(v)})
-            rows.append(row)
-        out.append({"stid": st.get("STID"), "name": st.get("NAME"), "network": st.get("MNET_ID"),
-                    "lat": float(st["LATITUDE"]), "lon": float(st["LONGITUDE"]),
-                    "elevation_m": units.to_si(float(st["ELEVATION"]), "ft", "length") if st.get("ELEVATION") else None,
-                    "distance_mi": st.get("DISTANCE"), "rows": rows})
+    for _ in range(int(c["max_pages"])):
+        doc = json.loads(s.get(url))
+        for f in doc.get("features") or []:
+            p, (x, y) = f["properties"], f["geometry"]["coordinates"][:2]
+            d = anyplace.km(lat, lon, y, x)
+            if d <= float(c["radius_km"]):
+                out.append({"stid": p["stationIdentifier"], "name": p.get("name"), "network": p.get("provider") or None, "lat": y, "lon": x,
+                            "elevation_m": (p.get("elevation") or {}).get("value"), "distance_mi": round(d / 1.609344, 2)})
+        url = (doc.get("pagination") or {}).get("next")
+        if not url or not doc.get("features"):
+            break
+    return sorted(out, key=lambda r: r["distance_mi"])
+
+
+def parse_reports(text: str) -> list[dict]:
+    """One station's reports, oldest first, SI; a reading the Weather Service marked doubtful is None."""
+    def val(p, key, unit, kind):
+        q = p.get(key) or {}
+        return None if q.get("value") is None or q.get("qualityControl") in BAD_QC else round(units.to_si(float(q["value"]), unit, kind), 2)
+    rows = []
+    for f in json.loads(text).get("features") or []:
+        p = f["properties"]
+        t = datetime.fromisoformat(p["timestamp"]).astimezone(timezone.utc)
+        rows.append({"valid_utc": t.strftime("%Y-%m-%dT%H:%M:%SZ"), "t2m_k": val(p, "temperature", "degC", "temperature"),
+                     "td2m_k": val(p, "dewpoint", "degC", "temperature"), "wind_ms": val(p, "windSpeed", "km/h", "speed"),
+                     "gust_ms": val(p, "windGust", "km/h", "speed")})
+    return sorted(rows, key=lambda r: r["valid_utc"])
+
+
+def nearby(place: dict, session: net.Session | None = None, start: datetime | None = None, end: datetime | None = None,
+           now: datetime | None = None) -> list[dict]:
+    """The nearest stations that reported a temperature, each with its reports over the last recent_min, or between start and end."""
+    s, c = session or net.default(), _cfg()["nearby"]
+    end = end or now or datetime.now(timezone.utc)
+    start = start or end - timedelta(minutes=int(c["recent_min"]))
+    q = urllib.parse.urlencode({"start": start.strftime("%Y-%m-%dT%H:%M:%SZ"), "end": end.strftime("%Y-%m-%dT%H:%M:%SZ"), "limit": int(c["max_reports"])})
+    out = []
+    for st in near(place, s)[:int(c["max_tries"])]:
+        try:
+            rows = parse_reports(s.get(f"{nwsapi.API}/stations/{st['stid']}/observations?{q}", cache=False).decode("utf-8"))
+        except urllib.error.HTTPError:        # one station's trouble is not the others'
+            continue
+        if any(r["t2m_k"] is not None for r in rows):
+            out.append({**st, "rows": rows})
+        if len(out) >= int(c["max_stations"]):
+            break
     return out
-
-
-def drop_tokens(node):
-    """Remove any key that mentions a token before a reply is kept (belt and braces: Synoptic
-    replies carry none, but the environment adds one to every request)."""
-    if isinstance(node, dict):
-        return {k: drop_tokens(v) for k, v in node.items() if "token" not in str(k).lower()}
-    if isinstance(node, list):
-        return [drop_tokens(v) for v in node]
-    return node
-
-
-def synoptic(place: dict, session: net.Session | None = None, raw_sink: dict | None = None,
-             start: datetime | None = None, end: datetime | None = None) -> list[dict]:
-    """Recent reports (config recent_min), or the reports between start and end (UTC) when given."""
-    s = session or net.default()
-    fields = synoptic_fields(place)
-    if start is not None and end is not None:
-        fields.pop("recent")
-        fields.update(start=start.strftime("%Y%m%d%H%M"), end=end.strftime("%Y%m%d%H%M"))
-    text = s.post_form(_cfg()["synoptic"]["url"], fields).decode("utf-8")
-    if raw_sink is not None:
-        raw_sink["synoptic"] = drop_tokens(json.loads(text))
-    return parse_synoptic(text)
 
 
 # ----- ECONet ---------------------------------------------------------------------------
@@ -197,3 +195,32 @@ def econet(now: datetime | None = None, session: net.Session | None = None, envi
         raw_sink["econet"] = clean[:20000]
     rows = parse_econet(clean, cfg)
     return {"station": e["station"], "lat": e["lat"], "lon": e["lon"], "rows": rows}
+
+
+# ----- one look, on demand ----------------------------------------------------------------
+def check(run: str, now: datetime | None = None, session: net.Session | None = None, root=None) -> dict:
+    """Read the stations near K-ville once and keep how many answered."""
+    now = now or datetime.now(timezone.utc)
+    rec = {"run": run, "checked_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "ok": False}
+    try:
+        sts = nearby(config.place("kville"), session, now=now)
+        rec.update(ok=bool(sts), stations=[st["stid"] for st in sts])
+        rec["say"] = f"{len(sts)} stations near K-ville answered"
+    except OSError as exc:
+        rec["say"] = f"no nearby stations: {exc}"[:300]
+    path = (root or config.ROOT) / "ops" / "runs" / "testfire" / f"stations-{run}.json"
+    output.atomic_write(path, (json.dumps(rec, indent=1) + "\n").encode())
+    return rec
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="python -m bb.stations")
+    ap.add_argument("do", choices=["check"])
+    ap.add_argument("--run", required=True)
+    rec = check(ap.parse_args(argv).run)
+    print(rec["say"])
+    return 0 if rec["ok"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

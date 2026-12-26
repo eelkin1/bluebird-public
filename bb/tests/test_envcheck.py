@@ -125,45 +125,9 @@ def test_check_targets_agree_with_allowlist():
     assert envcheck.static_checks(envcheck.load_checks(), envcheck.load_allowlist()) == []
 
 
-def test_synoptic_target_carries_no_token():
-    syn = envcheck.load_checks()["synoptic"]
-    assert "token" not in urllib.parse.parse_qs(urllib.parse.urlsplit(syn["url"]).query)
-    assert "token" not in {k.lower() for k in syn["form"]}
-
-
-@pytest.mark.parametrize("where", ["query", "form"])
-def test_a_token_in_the_request_is_refused(where):
-    checks = envcheck.load_checks()
-    if where == "query":
-        checks["synoptic"]["url"] += "?token=abc123"
-    else:
-        checks["synoptic"]["form"]["Token"] = "abc123"
-    with pytest.raises(ValueError):
-        envcheck.run_checks(checks, envcheck.load_allowlist(), lambda *a, **k: Fetched(200, b"{}"))
-
-
-def test_synoptic_is_a_form_post_with_the_station():
-    allow = envcheck.load_allowlist()
-    forms = []
-
-    def fetch(url, headers, timeout, form=None):
-        forms.append((urllib.parse.urlsplit(url).hostname, form))
-        return Fetched(200, SYNOPTIC_OK)
-
-    envcheck.run_checks(envcheck.load_checks(), allow, fetch)
-    syn = [f for h, f in forms if h == "api.synopticdata.com"]
-    assert syn == [{"stid": "KRDU", "vars": "air_temp"}]
-    assert all(f is None for h, f in forms if h != "api.synopticdata.com")
-
-
 # ---------- the checks, with a fake network ----------
 
-SYNOPTIC_OK = json.dumps({"SUMMARY": {"RESPONSE_CODE": 1, "RESPONSE_MESSAGE": "OK"},
-                          "STATION": [{"STID": "KRDU"}]}).encode()
-SYNOPTIC_NO_TOKEN = json.dumps({"SUMMARY": {"RESPONSE_CODE": 2, "RESPONSE_MESSAGE": "Missing token"}}).encode()
-
-
-def fake_network(allowlist, synoptic_status=200, synoptic_body=SYNOPTIC_OK):
+def fake_network(allowlist):
     seen = []
 
     def fetch(url, headers, timeout, form=None):
@@ -171,8 +135,6 @@ def fake_network(allowlist, synoptic_status=200, synoptic_body=SYNOPTIC_OK):
         host = urllib.parse.urlsplit(url).hostname
         if not envcheck.host_allowed(host, allowlist):
             raise Refused("Tunnel connection failed: 403 Forbidden")
-        if host == "api.synopticdata.com":
-            return Fetched(synoptic_status, synoptic_body)
         return Fetched(200, b"{}")
 
     return fetch, seen
@@ -195,14 +157,6 @@ def test_default_list_left_on_is_caught():
     assert {"github-raw-default-list", "google-storage", "unlisted-noaa-bucket"} <= failed
 
 
-def test_missing_network_secret_fails_synoptic():
-    allow = envcheck.load_allowlist()
-    fetch, _ = fake_network(allow, synoptic_status=401, synoptic_body=SYNOPTIC_NO_TOKEN)
-    syn = envcheck.run_checks(envcheck.load_checks(), allow, fetch)[-1]
-    assert syn.kind == "synoptic" and not syn.passed
-    assert "Missing token" in syn.detail
-
-
 def test_network_error_is_not_counted_as_refusal():
     def fetch(url, headers, timeout, form=None):
         raise OSError("Temporary failure in name resolution")
@@ -216,12 +170,6 @@ def test_proxy_refusal_is_recognised():
     e = urllib.error.URLError(OSError("Tunnel connection failed: 403 Forbidden (agent proxy: ...)"))
     assert envcheck.is_proxy_refusal(e)
     assert not envcheck.is_proxy_refusal(urllib.error.URLError("timed out"))
-
-
-@pytest.mark.parametrize("body", [b"not json", b"[]", b'{"SUMMARY": {"RESPONSE_CODE": 1}, "STATION": []}'])
-def test_synoptic_bad_bodies_fail(body):
-    ok, _ = envcheck.synoptic_detail(body)
-    assert not ok
 
 
 # ---------- the report ----------
@@ -262,7 +210,7 @@ def test_main_writes_report_and_exit_code(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(envcheck, "SETUP_MARKER", tmp_path / "none.json")
     assert envcheck.main(["--out-dir", str(tmp_path), "--run-id", "envcheck-test"]) == 0
     report = json.loads((tmp_path / "envcheck-test.json").read_text())
-    assert report["passed"] and len(report["results"]) == 14  # 9 + RRFS ops + ECMWF ENS (1.6) + Kalshi, WxChallenge (F6) + land tiles (Long Sky)
+    assert report["passed"] and len(report["results"]) == 13  # 9 + RRFS ops + ECMWF ENS (1.6) + Kalshi, WxChallenge (F6) + land tiles (Long Sky)
     assert "ALL PASSED" in capsys.readouterr().out
 
     monkeypatch.delenv("BLUEBIRD_ROLE")

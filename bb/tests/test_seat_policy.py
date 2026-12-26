@@ -48,6 +48,7 @@ MANUAL_BB = {
     "briefing-designer": "page",
     "scorekeeper": "ledger obs official air",
     "dashboard-editor": "",   # level R1 (JC-R1-3): Read only, its brief holds everything
+    "snow-forecaster-words": "", "snow-forecaster-pictures": "",   # the snow trial: Read only, its own page
 }
 # Section 24 table: launch (summary layer) subcommands, then member-layer ones.
 SECTION24_WN3 = {

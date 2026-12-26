@@ -404,7 +404,7 @@ def event_probability(ev_json, paths, nbm_entry, moves, scen=None, cfg=None, wpc
     elif base["basis"] in ("wpc", "nbm+wpc"):
         pm0 = share(member_values(paths, ev, [], cfg), w, ev) if w else None
         p = p0 if pm0 is None or pm_d is None else expit(logit(p0) + logit(pm_d) - logit(pm0))
-    elif base["basis"] == "history":
+    elif base["basis"] in ("history", "engine"):
         p = p0                                # JC-86: moves act on it through the log-odds steps below
     elif base["basis"].startswith(("snow_members", "precip_members", "gust_families")):
         p = p0
@@ -506,6 +506,9 @@ def assemble_event(ev_json, paths, nbm_entry, moves, scen=None, cfg=None, mcfg=N
     def backstop(d: float) -> tuple[float, float]:
         cap = float(rules["backstop_logodds_uncalibrated"] if out.get("label") == "uncalibrated"
                     and rules.get("backstop_logodds_uncalibrated") is not None else rules["backstop_logodds"])
+        if own := rules.get("backstop_by_kind"):                # a kind of weather's own limit; "by engine": only where the trained code made the number
+            day, kind = nbm_day_entry or (nbm_entry or {}).get("day") or {}, events.classify(ev_json, cfg)
+            cap = float(own.get(f"{kind} by engine" if by_engine(day) else kind, own.get(kind, cap)))
         return (d, 1.0) if abs(d) <= cap else (math.copysign(cap, d), cap / abs(d))
 
     d, k = backstop(full["logodds_change"])
@@ -521,6 +524,41 @@ def assemble_event(ev_json, paths, nbm_entry, moves, scen=None, cfg=None, mcfg=N
                   "p_team": p_team, "logodds_change": d,
                   "p_team_without_novel": expit(logit(p0) + d_reg) if live else p0,
                   "scenarios": full.get("scenarios"), "coherence": coh}
+
+
+def by_engine(day: dict | None) -> bool:
+    """Did the trained code (bb.engine) make this event's number? For rain, its chance is there. For a high or low, it made at least
+    half the window's days (JC-NJ-2)."""
+    days = ((day or {}).get("town") or {}).get("days") or []
+    return ((day or {}).get("engine") or {}).get("p") is not None or 2 * sum(x.get("engine") == "used" for x in days) >= max(1, len(days))
+
+
+CLOSED = "trained code makes this number, and forecasters' changes to numbers like it added nothing when tested"
+
+
+def closed(q: dict, inputs: dict, mcfg: dict | None = None) -> dict[str, str]:
+    """{event: why} for the numbers no forecaster may change: a limit of zero in `backstop_by_kind`. They are refused up front, so that
+    nobody is asked about a change that can't count and the briefing never says one was "held back"."""
+    own = (mcfg or _mcfg())["rules"].get("backstop_by_kind") or {}
+    out = {}
+    for e in q.get("events", []) if own else []:
+        try:
+            kind = events.classify(e)
+        except (events.EventError, KeyError):
+            continue
+        coded = by_engine((inputs.get("nbm_day") or {}).get(e["id"]) or ((inputs.get("nbm") or {}).get(e["id"]) or {}).get("day"))
+        lim = own.get(f"{kind} by engine", own.get(kind)) if coded else own.get(kind)
+        if lim is not None and float(lim) == 0:
+            out[e["id"]] = CLOSED if coded else "no change to this kind of number is taken"
+    return out
+
+
+def closed_in(rdir, q: dict | None = None) -> dict[str, str]:
+    """`closed` for a run on disk; {} when it can't be read (the limit itself still holds in `assemble_event`)."""
+    try:
+        return closed(q or json.loads((rdir.parents[1] / "question.json").read_text()), run_inputs(rdir))
+    except (OSError, ValueError, KeyError):
+        return {}
 
 
 def event_confidence(e: dict, paths, src: list, cfg: dict, asked_utc: str) -> dict:
@@ -560,7 +598,7 @@ def assemble(q: dict, inputs: dict, accept: dict, scenarios: dict | None = None,
         scen = (scenarios or {}).get(e["id"])
         src = [inputs.get(k, {}).get(e["id"]) for k in ("nbm", "wpc", "wn3", "snow", "history")]
         day = inputs.get("nbm_day", {}).get(e["id"])
-        if day and (src[0] or day.get("town") or day.get("ice")):   # the fitted blend's NBM input rides on the event's NBM entry, so every
+        if day and (src[0] or day.get("town") or day.get("ice") or day.get("engine")):   # the fitted blend's NBM input rides on the event's NBM entry, so every
             src[0] = dict(src[0] or {}, day=day)  # recomputation below sees the same p_base (4.4a); a town's curve or ice also rides alone (D2)
         fam = (inputs.get("snow_families") or {}).get(e["id"])   # the same three-family snow start as bb baseline
         row = assemble_event(e, paths, src[0], moves, scen, cfg, mcfg, *src[1:], family_entries=fam)

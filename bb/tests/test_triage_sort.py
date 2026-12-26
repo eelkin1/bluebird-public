@@ -181,3 +181,38 @@ def test_a_finding_citing_a_file_main_no_longer_has_is_stale():
                                           {"where": "missing: the 7 am push"}, {"where": ""}], refs)
     assert [k["where"] for k in keep] == ["cases/a/runs/d1/briefing.md", "missing: the 7 am push", ""]
     assert "not on origin/main" in stale[0]["reasons"][0]
+
+
+def test_a_missing_run_is_dated_by_when_it_was_due():
+    """Fix thread t20261225T125152Z"""
+    def gone(day):
+        due = datetime(2026, 12, day, 1, 24, tzinfo=timezone.utc)
+        return triage.missing_as_flaws([triage.Expect("ladder", f"ld-{day}", due, "p", "origin/main")])[0]
+    old, new = gone(23), gone(25)
+    state = [{"event": "seen", "fingerprint": old.fingerprint, "at_utc": "2026-12-24T12:52:57Z", "label": "fix_alone"},
+             {"event": "fixed", "fingerprint": old.fingerprint, "at_utc": "2026-12-24T13:33:46Z"}]
+    now = datetime(2026, 12, 25, 12, 53, tzinfo=timezone.utc)
+    _, acts = triage.sort([old], state, now, "t2")
+    assert acts["fix_batch"] == [] and len(acts["resolved_stale"]) == 1
+    _, acts = triage.sort([old, new], state, now, "t3")                    # the old one must not hide the new one
+    assert [r["slot"] for r in acts["fix_batch"]] == ["ld-25"]
+
+
+def test_an_answer_that_missed_is_fixed_not_asked_about():
+    tc = triage.triage_settings()
+    assert triage.bin_of(F(run="answers", kind="not_answered"), T0, tc) == "broken"
+    assert triage.bin_of(F(kind="mystery"), T0, tc) == "his"
+
+
+def test_a_failed_push_that_arrived_another_way_is_no_finding():
+    import json
+    docs = {"alerts/brief-elm-d1.json": {"status": "failed"}}
+    class Refs:  # noqa: E306
+        def read(self, ref, p): return json.dumps(docs[p])
+    ready, fail = ("alerts/brief-elm-d1.json", "briefing_ready"), ("alerts/brief-fail-elm-d1.json", "briefing_failed")
+    said = lambda a: triage._said_since(*a, Refs(), "main", list(docs))  # noqa: E731
+    assert not said(ready) and not said(fail)
+    docs["alerts/brief-elm-d1-again1.json"] = {"status": "sent"}
+    assert said(ready) and not said(fail)
+    docs["alerts/brief-elm-d1.json"] = {"status": "sent"}
+    assert said(fail)

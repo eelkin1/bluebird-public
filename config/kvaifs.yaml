@@ -1,0 +1,23 @@
+# Europe's AI model (AIFS) beside the K-ville odds: a test, never live (ops/prereg/kville-aifs.md; bb/kvaifs.py).
+bucket: "https://ecmwf-forecasts.s3.eu-central-1.amazonaws.com"
+folders: ["aifs-single/0p25/oper", "aifs-single/0p25/experimental/oper", "aifs/0p25/oper"]     # first one really posted in time wins
+file: "{t:%Y%m%d}/{t:%H}z/{folder}/{t:%Y%m%d%H}0000-{f}h-oper-fc"
+ens_file: "{t:%Y%m%d}/{t:%H}z/aifs-ens/0p25/enfo/{t:%Y%m%d%H}0000-{f}h-enfo-pf"
+ens_members: 20
+point: krdu
+issued_local: "16:22"
+runs_back_h: 36
+valid_utc: [0, 6]            # the night's native times, at or before shift start
+winters: [2025, 2026]
+spread_k: {night1: 1.5, per_night: 0.3}
+prior_sd: {a: 0.5, b: 0.5, b_lead: 0.1}
+pass: {gain_share: 0.03, level: 0.90, draws: 2000, seed: 20261225}
+season: ["01-08", "02-18"]   # the tenting-season part (slice J)
+data: data/kvaifs
+silent:
+  first: 2026-12-25
+  last: 2027-03-13           # the clocks change on the 14th
+  days_back: 3               # ECMWF's own server keeps about four days
+  base: "https://data.ecmwf.int/forecasts"
+  dir: data/kvaifs/live
+  weights: {night1: [0.387871, 0.485707], nights2_7: [0.536615, 0.556541, 0.011436]}

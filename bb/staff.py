@@ -169,6 +169,8 @@ def staff(q: dict | None, cfg: dict | None = None, *, p_base: list[float] | None
     stage = cfg["stage"]
     wanted: list[tuple[str, str]] = []  # (seat, why)
     trim = cfg["quiet_morning"] if quiet and not night_desk else None
+    jobs = config.load("newjobs")            # with the forecasters' new jobs on, more of them rest on a quiet morning
+    rest = jobs["quiet_rest"] if jobs.get("enabled") is True else []
     rested: list[str] = []
     tier = lead_h = band = None
 
@@ -205,7 +207,7 @@ def staff(q: dict | None, cfg: dict | None = None, *, p_base: list[float] | None
             continue
         seen.add(seat)
         row = cfg["seats"][seat]
-        if trim and seat in trim["drop"]:
+        if trim and seat in [*trim["drop"], *rest]:
             rested.append(seat)
             continue
         if row["stage"] == "after_tenting" and stage != "after_tenting":

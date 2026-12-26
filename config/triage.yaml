@@ -20,6 +20,10 @@ bins:
   late_claim: outside         # the scheduler started late
   tool_unlisted: mechanics
   plan_cancelled: broken
+  engine_unscored: mechanics  # the forecasting engine's scoring didn't run, or scored nothing (bb.triage.engine_flaws)
+  engine_source: mechanics    # one of its sources has looked wrong for days
+  engine_behind_off: mechanics
+  engine_behind: his
   checkup: broken
   quality: broken
 visible_runs: [morning, afternoon, ladder, alert, desk, brief, kville_night]
@@ -74,5 +78,6 @@ reproduce:
   alert: "git show <where>; the run named in the record (run_id) and its state file"
   readings: "uv run --frozen python -m bb.readings context --run <RUN> --now <UTC> on a scratch root"
   answers: "uv run --frozen python -m bb.asktest add --id <request id> drafts the question for evals/asked/questions.json: fix the cause, complete the entry, then `python -m bb.asktest offline`; if the check misread a good answer, fix bb/askcheck.py instead"
+  engine: "git show <where>; the run's steps are ops/run-steps/engine.md, its score `uv run --frozen --with scikit-learn==1.10.0 python -m bb.enginerun score`; ops/runbook.md R12"
   doctor: "uv run --frozen python -m bb.doctor (it reads main; the finding is gone when it no longer prints it)"
   review: "read the reviewer's evidence quote against the card or push it names"

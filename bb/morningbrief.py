@@ -356,6 +356,9 @@ def pick(now: datetime, root: Path | None = None) -> dict | None:
             except Exception:  # noqa: BLE001 - the plan briefing stands without it
                 extra = None
             if extra:
+                from bb.pushwords import _same_ask
+                extra = None if any(_same_ask(extra, e) for e in evs0) else extra
+            if extra:
                 framed = (q0 + " And the weather where you are today.", book0, evs0 + [extra])
             else:       # the home alert keeps its slot (R2 N3); else the plan's own Standing Watch alert
                 try:

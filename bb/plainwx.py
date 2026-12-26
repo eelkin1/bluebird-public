@@ -298,7 +298,7 @@ def records(lat: float, lon: float, today: date, get) -> dict:
 def collect(p: dict, now: datetime, first: date | None = None, last: date | None = None, get=None, light: bool = False) -> dict:
     """Everything for a place {name, lat, lon, tz?}. Raises ValueError only when no source had a single forecast day. `light` leaves out
     everything from Open-Meteo, whose daily allowance the hourly run must not spend on this."""
-    from bb import nowwx, nwsapi, snowfamilies, usmap
+    from bb import engine, nowwx, nwsapi, snowfamilies, usmap
     get = get or ((lambda u, body=None: http(u, body, 1, float(cfg()["light_timeout_s"]))) if light else http)
     c, lat, lon = cfg(), p["lat"], p["lon"]
     us, gaps = usmap.state(lat, lon) is not None, []
@@ -335,7 +335,7 @@ def collect(p: dict, now: datetime, first: date | None = None, last: date | None
             "air quality": lambda: _om(c["air"], lat, lon, zone, 5, ["us_aqi", "uv_index"], get)}
     if pt.get("forecastGridData"):
         jobs["the Weather Service's hours"] = lambda: grid(json.loads(get(pt["forecastGridData"]))["properties"])
-        jobs["the Weather Service's printed forecast"] = lambda: nwsapi.parse_forecast(json.loads(get(pt["forecast"])))["periods"]
+        jobs["the Weather Service's printed forecast"] = lambda: engine.periods(nwsapi.parse_forecast(json.loads(get(pt["forecast"])))["periods"], lat, lon, now)
     if light:
         jobs = {k: f for k, f in jobs.items() if k.startswith(("the Weather", "what it"))}
     if us:

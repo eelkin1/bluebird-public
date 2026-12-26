@@ -246,6 +246,7 @@ def test_the_watcher_flags_an_answer_that_missed():
     rec = {"id": "q-x", "mode": "chat", "action": "ask", "status": "done", "text": RAIN, "answer_md": "Rain is almost certain (100%)."}
     assert [f.kind for f in triage.answer_flaws(rec, "w")] == ["not_answered"]
     assert triage.answer_flaws(rec | {"answer_md": "4 inches of rain or more: 30%."}, "w") == []
+    assert triage.answer_flaws(rec | {"done_utc": "2032-12-05T12:00:00Z"}, "w")[0].at == datetime(2032, 12, 5, 12, tzinfo=UTC)      # dated, so a miss already fixed doesn't "come back"
     assert triage.answer_flaws(rec | {"text": "watch Elmsworth"}, "w") == []
     assert [f.kind for f in triage.replay_flaws({"results": [{"ok": False, "question": RAIN, "why": "x"}, {"ok": True}]}, "w")] == ["replay_miss"]
 
@@ -262,3 +263,48 @@ def test_which_days_is_a_day_by_day_question():
               "A freeze is a coin flip on Fri 14 Mar, at 50%. The other nights are 10% or less."):
         assert askcheck.check(ask, a)["ok"], a
     assert not askcheck.check(ask, "I couldn't get a percent chance for each day, but Friday looks like a freeze.")["ok"]
+
+
+
+HIKE = "Should I go hiking near Oakport on Sunday or Monday? Rain, wind and flood risk matter."
+
+
+def test_what_to_do_is_answered_by_a_call():
+    want = [{"want": "advice"}] + [{"want": "about", "kind": k} for k in ("rain", "wind", "flood")]
+    assert askcheck.parts(HIKE) == want
+    good = "Go Sunday. Rain holds off until 8 pm and the wind is light. Rivers may still flood a trail."
+    assert askcheck.check(HIKE, good)["ok"]
+    # whether it is a plain call is the reviewer's to read (intent pack Q-4), in either direction: a word list can't tell
+    assert askcheck.check(HIKE, "Monday looks like the one for the hike. Rain and wind ease by then, and no river floods.")["ok"]
+    assert not askcheck.check(HIKE, "")["ok"]
+    assert askcheck.check(HIKE, "Go Sunday. Rain holds off.")["missing"] == [want[2], want[3]]
+    assert askcheck.check(HIKE, "Go Sunday. Rain holds off.", details="The wind is light. No river floods.")["ok"]
+    # the call comes first; which number comes first after it is the writer's choice, and a second place for the same line needs no repeat
+    assert askcheck.check("Is it safe to go hiking, with the flood warning?", "No. An inch of rain or more at Elmsworth on Sunday: 90%. On Monday, at Oakport: unlikely (35%). "
+                          "Two rivers will flood.")["ok"]
+    assert askcheck.unlabelled("Bring boots. On Monday, at Oakport: unlikely (35%).")
+    safe = askcheck.parts("With a flood warning out, is it safe to go hiking?")
+    assert safe == [{"want": "advice"}, {"want": "about", "kind": "flood"}]
+
+
+def test_a_question_of_what_to_do_can_ask_for_odds_too():
+    got = askcheck.parts("Should we leave Friday? What are the chances of 4+ inches of rain?")
+    assert got == [{"want": "advice"}, {"want": "chance", "kind": "rain", "line": "4 inches"}]
+    assert {"want": "chance", "kind": "snow"} in askcheck.parts("Should I leave Friday, and what are the odds of snow?")
+    assert not any(p["want"] == "advice" for q in ("Will it be a good beach day?", "Do I need a coat on Saturday?", "Should it snow Friday?") for p in askcheck.parts(q))
+    assert "daily" in askextra.wants({"question": HIKE})              # each day's chance is still fetched to decide on
+
+
+def test_high_winds_are_not_a_temperature():
+    assert askcheck.parts("when do the high winds come in Elmsworth?") == [{"want": "timing", "kind": "wind"}]
+    assert askcheck.kinds("What is the high tomorrow?") == ["temp"]
+
+
+def test_the_watcher_reads_the_whole_briefing_and_skips_an_answer_it_cannot_see():
+    from bb import triage
+    rec = {"id": "q-x", "mode": "full", "action": "ask", "status": "done", "text": HIKE, "answer_md": "The full briefing is ready. Go Sunday, rain bef"}
+    assert triage.answer_flaws(rec, "w")
+    page = "# Should I go hiking, rain or wind or flood?\n\n**Go Sunday.** Rain holds off.\n\n## Details\n\n- Light wind.\n- No river floods.\n"
+    assert triage.answer_flaws(rec, "w", page) == []
+    assert triage.answer_flaws(rec, "w", page.replace("- Light wind.\n", ""))        # the title repeats the question; that is no answer
+    assert triage.answer_flaws(rec | {"mode": "instant", "answer_md": None}, "w") == []

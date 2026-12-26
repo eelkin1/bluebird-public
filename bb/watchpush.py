@@ -344,7 +344,7 @@ def decide(rec: dict, prev: dict | None, hist: list[dict], now: datetime, root: 
     trips = plan_morning(rec, hist + _sent(warned, now), now, root, heads, appstate)
     rode = {e["case"] for t in trips if t["ok"] for e in t.get("cases") or []}
     busy = {p for p in own if planpush.desk_working(p, now, root)
-            and not any(h.get("plan_id") == p for h in planpush.today_pushes(hist, now))}
+            and p not in planpush.covered(hist, now, root)}
     want = _heads([c for c in heads if c["id"] not in rode and (c["place"] not in busy or c.get("official"))], rec, today) + want
     return warned + trips + _check(want, rec, counted(hist, mode) + _sent(warned + trips, now), now, root, cfg, mode, appstate)
 
@@ -502,8 +502,39 @@ def plan_morning(rec: dict, hist: list[dict], now: datetime, root: Path, heads: 
 
 def hourly(rec: dict | None, hist: list[dict], now: datetime, root: Path, appstate: dict | None = None) -> list[dict]:
     """What an hourly run may push, most urgent first"""
+    again = unheard(hist, now, root, appstate)
     if rec is None:
-        return []
+        return again
+    hist = hist + _sent(again, now)
+    return again + _hourly(rec, hist, now, root, appstate)
+
+
+def unheard(hist: list[dict], now: datetime, root: Path, appstate: dict | None = None) -> list[dict]:
+    """"""
+    hours = timedelta(hours=float(config.load("sweep")["resend_h"]))
+    out = []
+    for h in hist:
+        at = h.get("sending_utc")
+        if h.get("kind") != "briefing_ready" or h.get("status") not in ("failed", "not_sent") or h.get("again_of") or not at or not h.get("line") \
+                or not timedelta(0) <= now - _parse_utc(at) <= hours:
+            continue
+        # told since: a later try, or a newer briefing on the same case
+        if any(x.get("kind") == "briefing_ready" and x.get("case") == h.get("case") and x.get("status") in planpush.SENT
+               and (x.get("again_of") == h["alert_id"] or str(x.get("sending_utc")) > at) for x in hist):
+            continue
+        n = 1 + sum(x.get("again_of") == h["alert_id"] for x in hist)
+        ok, why = pushtable.check("briefing_ready", hist, now, root, acfg(), key=h.get("request"), appstate=appstate)
+        keep = {k: v for k, v in h.items() if k not in ("status", "why", "sending_utc", "sent_utc", "failed_utc", "not_sent_utc", "run_id")}
+        out.append(keep | {"alert_id": f"{h['alert_id']}-again{n}", "again_of": h["alert_id"], "ok": ok, "why": why, "mode": "on",
+                           "local_date": now.astimezone(TZ).date().isoformat()})
+    return out
+
+
+def _parse_utc(s: str) -> datetime:
+    return datetime.fromisoformat(s.replace("Z", "+00:00"))
+
+
+def _hourly(rec: dict, hist: list[dict], now: datetime, root: Path, appstate: dict | None) -> list[dict]:
     out = refresh_warnings(rec, hist, now, root, appstate) if rec.get("kind") == "now_refresh" else []
     cfg = acfg()
     today = now.astimezone(TZ).date()
@@ -520,7 +551,7 @@ def hourly(rec: dict | None, hist: list[dict], now: datetime, root: Path, appsta
         out += trips
         rode = {e["case"] for t in trips if t["ok"] for e in t.get("cases") or []}
         # the plan's push has gone out, or was refused: its other Heads-ups go alone
-        told = {h.get("plan_id") for h in planpush.today_pushes(after, now)} | {t["plan_id"] for t in trips}
+        told = {h.get("plan_id") for h in planpush.today_pushes(after, now)} | planpush.covered(after, now, root) | {t["plan_id"] for t in trips}
         own = {p["id"] for p in planpush.active_plans(rec, now)} & told
         mode = mode_of("sw_heads_up", cfg, now)
         left = [_head(c, rec, today) for c in heads if c["place"] in own and c["id"] not in rode

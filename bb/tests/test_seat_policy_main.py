@@ -671,6 +671,48 @@ def test_storm_seats_spawn_only_with_their_own_fresh_storm_brief(tmp_path, monke
     assert sp.decide(main("Agent", subagent_type="wildcard", prompt=path("wildcard"))) is not None
 
 
+@pytest.fixture()
+def snow(tmp_path, monkeypatch):
+    monkeypatch.setattr(sp, "ROOT", tmp_path)
+    for m in ("20270105", "20270106"):
+        for k in ("words", "pictures"):
+            d = tmp_path / "out" / "snow" / m / k
+            d.mkdir(parents=True)
+            (d / "page.md").write_text("# page")
+    (tmp_path / "out" / "snow" / "open.json").write_text('{"morning": "20270106"}')
+    return tmp_path
+
+
+def test_snow_forecasters_start_only_on_their_own_open_page(snow):
+    import os
+    import time
+    ask = lambda kind, prompt, **kw: sp.decide(main("Agent", subagent_type=f"snow-forecaster-{kind}", prompt=prompt, **kw))   # noqa: E731
+    ok = "out/snow/20270106/words/page.md"
+    assert ask("words", ok) is None and ask("pictures", ok.replace("words", "pictures")) is None
+    for bad in (ok + " The code looks too low.", ok.replace("words", "pictures"), ok.replace("0106", "0105"), "Forecast the snow", "out/snow/../../CLAUDE.md"):
+        assert "must be exactly" in ask("words", bad), bad
+    assert "leave model" in ask("words", ok, model="sonnet")
+    assert ask("words", ok, model="fable") is not None
+    old = time.time() - 4 * 3600
+    os.utime(snow / "out" / "snow" / "open.json", (old, old))
+    assert ask("words", ok) is not None
+
+
+def test_snow_forecasters_read_only_their_own_folder(snow):
+    def read(kind, path):
+        return sp.decide({"tool_name": "Read", "agent_type": f"snow-forecaster-{kind}", "cwd": str(snow), "tool_input": {"file_path": path}})
+    here = "out/snow/20270106/"
+    assert read("words", here + "words/page.md") is None and read("words", str(snow / here / "words" / "discussions-1.md")) is None
+    assert read("pictures", here + "pictures/BOS.png") is None
+    (snow / here / "words" / "link").symlink_to(snow / here / "pictures")
+    for kind, bad in (("words", here + "pictures/page.md"), ("pictures", here + "words/page.md"), ("words", "out/snow/20270105/words/page.md"),
+                      ("words", here + "words/../pictures/page.md"), ("words", here + "words/link/page.md"), ("words", "out/snow/open.json"), ("words", "/etc/hosts"), ("words", "")):
+        assert "sealed" in read(kind, bad), bad
+    for tool, inp in (("Bash", {"command": "bb point"}), ("Grep", {"pattern": "x", "path": here + "words"}), ("Write", {"file_path": here + "words/a"}), ("WebFetch", {"url": "https://x.org"})):
+        assert sp.decide({"tool_name": tool, "agent_type": "snow-forecaster-words", "cwd": str(snow), "tool_input": inp}) is not None
+    assert sp.decide({"tool_name": "SubagentHandback", "agent_type": "snow-forecaster-words", "cwd": str(snow), "tool_input": {"text": "{}"}}) is None
+
+
 def test_quick_debate_spawns_only_from_the_running_debates_brief(tmp_path, monkeypatch):
     import os
     import time

@@ -69,6 +69,8 @@ function render(navigated) {
   const pv = name === "dashboard" ? previewNote() : null;
   if (pv) node.prepend(pv);
   if (state.error) node.prepend(h("div.card.tone.tone-amber", { role: "alert", style: { marginBottom: "14px" } }, state.error));
+  const foot = state.ready && creditSpot(node);
+  if (foot) foot.append(creditLine());
   const y = window.scrollY;
   // A new screen is drawn fresh (with its entrance); a refresh of the same screen changes only what changed (1.3).
   if (navigated || !v.firstChild) v.replaceChildren(node); else morphChildren(v, [node]);
@@ -108,6 +110,9 @@ function renderChrome() {
   input.placeholder = (window.matchMedia("(min-width: 900px)").matches ? "Type anything: ask, plan, undo…" : (ph[state.route.tab] || "Type anything…"));
   if (typeof renderRail === "function") renderRail();
 }
+
+/** Where a screen's foot is: the weather sources' credit goes there (Long Sky has its own answer, 90-frame.js). */
+function creditSpot(node) { return node; }
 
 VIEWS.missing = () => h("div", masthead(), h("p.empty", "Nothing here. ", h("a", { href: "#dashboard" }, "Back to the Dashboard")));
 

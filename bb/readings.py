@@ -9,7 +9,7 @@ record under data/kville/readings/, once per tap_id:
   (within tolerance of 21:30 or 23:30) or spontaneous; spontaneous readings stay out of the fit
   unless a sensitivity check shows no difference (section 19);
 - empty context fields (KRDU 5-minute, RTMA/RTMA-RU at the K-ville point, ECONet DURH 2 m and
-  9 m, Synoptic stations near Cameron), filled by code afterwards from archives.
+  9 m, other stations near Cameron), filled by code afterwards from archives.
 
     python -m bb.readings ingest --run RUN --listing-dir out/taps/taps [--root data/kville/readings]
     python -m bb.readings night --night YYYY-MM-DD [--out out/readings.json]   # for bb ledger readings

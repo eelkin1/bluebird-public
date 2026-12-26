@@ -84,8 +84,10 @@ sky:
     h5py: {url: "https://files.pythonhosted.org/packages/bd/98/ef2b6fe2903e377cbe870c3b2800d62552f1e3dbe81ce49e1923c53d1c5c/h5py-3.16.0-cp313-cp313-manylinux_2_28_x86_64.whl",
            sha256: 9300ad32dea9dfc5171f94d5f6948e159ed93e4701280b0f508773b3f582f402}
 # Open-Meteo asked from this server's address when a cloud run is refused (bb/minute/meteo.py). Its free allowance is 10,000 a day,
-# counted by size: a pull costs about 20 to 50 and the checks around it next to nothing, so `calls_day` is some 3,000 of it at
-# most. Google's free traffic is 1 GB a month.
+# counted by size: places x days / 14 x variables x members / 10 (openmeteo.substack.com, "Weather data for multiple locations").
+# `weight_day` is this server's share of it, added up that way; `members` is how many futures each ensemble has. Google's free
+# traffic is 1 GB a month.
 # `most_held_mb`: above this it says no, so the alerts keep their memory (the program is stopped at 750). `enabled: false`, then
 # `bb.minuteserver update`, takes it away; config/minuteserver.yaml's `open_meteo` stops the runs asking, with no update at all.
-meteo: {enabled: true, calls_day: 250, mb_day: 8, most_mb: 3, timeout_s: 15, wait_s: 5, waiting: 3, at_once: 1, most_held_mb: 480}
+meteo: {enabled: true, calls_day: 250, weight_day: 3000, mb_day: 8, most_mb: 3, timeout_s: 15, wait_s: 5, waiting: 3, at_once: 1, most_held_mb: 480,
+        members: {ecmwf_ifs025: 51, gem_global_ensemble: 21, ncep_gefs025: 31, google_weathernext2_ensemble: 64}}

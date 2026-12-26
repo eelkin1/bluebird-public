@@ -18,10 +18,5 @@
     {"name": "unlisted-noaa-bucket", "url": "https://noaa-goes16.s3.amazonaws.com/?list-type=2&max-keys=1"},
     {"name": "google-storage", "url": "https://storage.googleapis.com/"},
     {"name": "github-raw-default-list", "url": "https://raw.githubusercontent.com/"}
-  ],
-  "synoptic": {
-    "name": "synoptic-latest",
-    "url": "https://api.synopticdata.com/v2/stations/latest",
-    "form": {"stid": "KRDU", "vars": "air_temp"}
-  }
+  ]
 }

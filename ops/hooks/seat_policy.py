@@ -179,6 +179,8 @@ def check_seat(seat: str, data: dict, policy: dict) -> None:
         raise Deny("in a quick debate a seat reads the case files only: no commands and no downloads")
     if seat == DESIGNER:
         check_design(tool, tool_input, data.get("cwd"))
+    if seat in SNOW_SEATS:
+        check_snow_read(seat, tool_input, data.get("cwd"))
     if tool in ("Read", "Grep", "Glob"):
         check_raw_history_read(tool, tool_input, data.get("cwd"))
         check_read_gate(seat, tool, tool_input, data.get("cwd"))
@@ -187,6 +189,43 @@ def check_seat(seat: str, data: dict, policy: dict) -> None:
     elif tool == "WebFetch":
         check_webfetch(seat, tool_input)
         log_fetch(seat, tool_input["url"])
+
+
+# The snow trial's two sealed forecasters (ops/prereg/snow-forecasters.md): each reads only its own folder of the morning code has open.
+SNOW_SEATS = {"snow-forecaster-words": "words", "snow-forecaster-pictures": "pictures"}
+SNOW_MAX_AGE_S = 3 * 3600
+
+
+def snow_folder(seat: str) -> Path | None:
+    """`out/snow/<morning>/<words|pictures>/` for the morning bb.snowtrial opened in the last three hours, or None."""
+    import time
+
+    p = ROOT / "out" / "snow" / "open.json"
+    try:
+        if not 0 <= time.time() - p.stat().st_mtime <= SNOW_MAX_AGE_S:
+            return None
+        morning = json.loads(p.read_text())["morning"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if not isinstance(morning, str) or not re.fullmatch(r"\d{8}", morning):
+        return None
+    return Path(os.path.realpath(ROOT)) / "out" / "snow" / morning / SNOW_SEATS[seat]
+
+
+def check_snow_read(seat: str, tool_input: dict, cwd: object) -> None:
+    folder = snow_folder(seat)
+    if folder is None or not repo_path(tool_input.get("file_path"), cwd).is_relative_to(folder):
+        raise Deny("this forecaster is sealed: it reads only the page named in its prompt and the files beside it")
+
+
+def check_snow_spawn(seat: str, tool_input: dict) -> None:
+    folder = snow_folder(seat)
+    want = None if folder is None else f"out/snow/{folder.parent.name}/{folder.name}/page.md"
+    if want is None or tool_input["prompt"].strip() != want or not (folder / "page.md").is_file():
+        raise Deny(f"{seat}'s prompt must be exactly out/snow/<morning>/{SNOW_SEATS[seat]}/page.md, the page bb.snowtrial wrote "
+                   "for the morning it has open")
+    if tool_input.get("model") or tool_input.get("effort"):
+        raise Deny("the snow trial's forecasters run on the model in their own file; leave model and effort out")
 
 
 def check_design(tool: str, tool_input: dict, cwd: object) -> None:
@@ -617,6 +656,9 @@ def check_spawn(tool_input: dict, policy: dict) -> None:
     if len(prompt) > limit:
         raise Deny(f"a seat spawn passes only its brief path ({len(prompt)} > {limit} characters); "
                    "everything the seat needs is in the brief bb brief wrote")
+    if seat in SNOW_SEATS:
+        check_snow_spawn(seat, tool_input)
+        return
     if seat == "scorekeeper":
         if miss_brief(prompt) is None:
             raise Deny("the Scorekeeper's prompt must be exactly reports/misses/briefs/<run>.md, a brief "

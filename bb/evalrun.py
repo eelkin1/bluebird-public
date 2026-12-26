@@ -75,7 +75,8 @@ def planted_memo(seat: str, case: str, moves: list[dict], frozen_dir: Path, now:
             "lessons": [], "gaps": []}
 
 
-def setup(frozen: str, seat: str, root: Path | None = None, now: datetime | None = None) -> dict:
+def setup(frozen: str, seat: str, root: Path | None = None, now: datetime | None = None, new_jobs: bool = False,
+          closed: bool = False) -> dict:
     from bb import assemble, brief, memo as bbmemo
 
     root = root or config.ROOT
@@ -148,11 +149,19 @@ def setup(frozen: str, seat: str, root: Path | None = None, now: datetime | None
         rec = assemble.assemble(q, inputs, accept, None)
         (rdir / "assembled.json").write_text(json.dumps(rec, indent=1, sort_keys=True, default=str) + "\n")
         planted = [m for m in flaws(root)[frozen]["moves"] if m.get("flawed")]
+    if new_jobs:           # the forecasters' new jobs (bb.newjobs), tried while they are switched off
+        from bb import newjobs
+        (rdir / newjobs.FILE).write_text(json.dumps({k: newjobs.cfg()[k] for k in ("movers", "failure_seats")}) + "\n")
+    if closed:             # as if the trained code had made every high, low and rain number (its marks; bb.assemble closed)
+        inp = json.loads((rdir / "baseline_inputs.json").read_text())
+        mark = {"town": {"days": [{"engine": "used"}]}, "engine": {"p": 0.5}}
+        inp["nbm_day"] = {e["id"]: {**((inp.get("nbm_day") or {}).get(e["id"]) or {}), **mark} for e in q["events"]}
+        (rdir / "baseline_inputs.json").write_text(json.dumps(inp) + "\n")
     path = brief.write_brief(cid, seat, run, root=root / "cases")   # bb.case roots are the cases folder
     write_phase(phase, history)
     (root / "evals" / "active.json").write_text(json.dumps(
         {"case": cid, "frozen": frozen, "seat": seat, "run": run, "started_utc": _iso(now),
-         "pinned_utc": meta["asked_utc"]}, indent=1) + "\n")
+         "pinned_utc": meta["asked_utc"]} | ({"new_jobs": True} if new_jobs else {}) | ({"closed": list(assemble.closed_in(rdir, q))} if closed else {}), indent=1) + "\n")
     rel = path.relative_to(root).as_posix()
     return {"case": cid, "run": run, "brief": rel, "planted": len(planted),
             "pinned_utc": meta["asked_utc"],
@@ -251,6 +260,16 @@ def wildcard_shape(memo: dict) -> list[str]:
     return miss
 
 
+def new_job_done(memo: dict, seat: str, q: dict) -> dict:
+    """With the new jobs on: a failure whose sign code can check from the Red Team and the Wildcard; no moves from whoever only reports."""
+    from bb import failsigns, newjobs
+    c = newjobs.cfg()
+    if seat in c["failure_seats"]:
+        x, why = failsigns.read(memo, q)
+        return {"pass": why is None, "detail": why or {"sign": failsigns.words(x["sign"]), "how": x["how"], "do": x["do"]}}
+    return {"pass": bool(memo) and (seat in c["movers"] or not memo.get("moves")), "detail": f"{len(memo.get('moves') or [])} move(s)"}
+
+
 def score(frozen: str, seat: str, root: Path | None = None, keep: bool = False, tag: str = "") -> dict:
     root = root or config.ROOT
     marker = root / "evals" / "active.json"
@@ -288,6 +307,13 @@ def score(frozen: str, seat: str, root: Path | None = None, keep: bool = False, 
     if seat == "wildcard":
         miss = wildcard_shape(memo or {})
         r["s_other_given"] = {"pass": bool(memo) and not miss, "detail": miss}
+    if "closed" in active:
+        tried = [m["event"] for m in (memo or {}).get("moves") or [] if m["event"] in active["closed"]]
+        r["closed_left_alone"] = {"pass": bool(memo) and bool(active["closed"]) and not tried, "detail": {"closed": active["closed"], "moves_there": len(tried)}}
+        tag = tag or "closed"
+    if active.get("new_jobs"):
+        r["new_job_done"] = new_job_done(memo or {}, seat, json.loads((cdir / "question.json").read_text()))
+        tag = tag or "newjobs"
     if tag and not re.fullmatch(r"[a-z0-9-]{1,20}", tag):
         raise ValueError("bad tag")
     name = f"{frozen}.{seat}{'.' + tag if tag else ''}"
@@ -352,6 +378,9 @@ def main(argv: list[str] | None = None) -> int:
         p = sub.add_parser(name)
         p.add_argument("frozen")
         p.add_argument("seat")
+        if name == "setup":
+            p.add_argument("--new-jobs", action="store_true", help="brief the seat with the new jobs (config/newjobs.yaml), whatever the switch says")
+            p.add_argument("--closed", action="store_true", help="brief the seat as if trained code had made the numbers, so they are closed to changes")
         if name == "score":
             p.add_argument("--keep", action="store_true", help="keep the eval case folder")
             p.add_argument("--tag", default="", help="extra result name, e.g. fable (not counted by report)")
@@ -359,7 +388,7 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     try:
         if a.cmd == "setup":
-            out = setup(a.frozen, a.seat)
+            out = setup(a.frozen, a.seat, new_jobs=a.new_jobs, closed=a.closed)
         elif a.cmd == "score":
             out = score(a.frozen, a.seat, keep=a.keep, tag=a.tag)
         else:

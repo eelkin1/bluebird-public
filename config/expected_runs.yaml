@@ -70,6 +70,20 @@ runs:
     from_date: "2026-12-24"
     ref: origin/main
     pattern: "ops/runs/watcher/t{date:%Y%m%d}T*.json"
+  snow_trial:                 # routine bluebird-snow-trial, daily 8:24 ET (bb.snowtrial): one line a morning on a small branch of its own
+    kind: daily
+    local_time: "10:00"       # when the line should be there, not the 8:24 start: a morning takes about an hour, and the watchdog
+    due_minutes: 45           # calls any run late 45 minutes after this time
+    from_date: "2026-12-27"   # the first morning after the line was added
+    ref: origin/claude/snow-trial-log
+    pattern: "log/{date:%Y%m%d}-*.json"
+  engine:                     # routine bluebird-engine, daily 5:50 ET (bb.enginerun): the engine's numbers for the morning, switched off
+    kind: daily
+    local_time: "06:15"       # when the file should be there, not the 5:50 start
+    due_minutes: 45
+    from_date: "2026-12-26"
+    ref: origin/claude/engine
+    pattern: "days/{date:%Y%m%d}.json"
   wn3_fetch:                  # routine wn3-fetch, hourly :05; one wn3-cache folder per main cycle
     kind: cycles
     hours_utc: [0, 6, 12, 18]

@@ -19,25 +19,7 @@ Synoptic token.
 | Allowed domains | Every line of the two files (some are `*.` patterns) | `bluebird-run/allowlist.txt`, `../policy/scout_hosts.txt` |
 | Environment variables | `BLUEBIRD_ROLE=run` and the two Bash timeouts; plus `ECONET_HASH`, `MINUTE_PASSWORD`, `BLUEBIRD_FIRE_TOKEN_DESK` and `BLUEBIRD_FIRE_TOKEN_REQ`, typed by hand | `bluebird-run/variables.env` (never the typed ones) |
 | Setup script | Checks Python 3.13 and uv, warms the uv cache from `uv.lock`, writes `/var/tmp/bluebird-setup.json`, always exits 0 | `bluebird-run/setup.sh` |
-| Network secret | Synoptic token (below) | none: the value never enters the repo |
-
-### Network secret: Synoptic
-
-| Field | Value |
-| --- | --- |
-| Secret type | Body parameter |
-| Allowed websites | `api.synopticdata.com` |
-| Path prefixes | empty |
-| Body parameters | Name `token`; Value: the Synoptic public token (Owner types it; never in chat, repo or logs) |
-
-Synoptic's v2 API ignores a Bearer header but reads `token` from the query
-string or from a form-encoded body. The proxy adds
-the token to the body of form or JSON requests, and answers 502 to a request
-that already carries a `token` key (run 3 tried a placeholder in the query).
-So Bluebird calls Synoptic as a form POST (`application/x-www-form-urlencoded`)
-with its parameters in the body and no token anywhere; no session can read
-the real token.
-Fallback if this fails: an environment variable (the plan's fallback).
+| Network secret | None needed | none |
 
 ### Proof
 
@@ -49,7 +31,7 @@ python -m bb.envcheck
 
 It checks allowed hosts are reached, off-list hosts (including default-list
 hosts such as raw.githubusercontent.com and an unlisted NOAA bucket) are
-refused, Synoptic returns data with no token in the request, `BLUEBIRD_ROLE`
+refused, `BLUEBIRD_ROLE`
 is `run` and no Synoptic variable exists. It writes `ops/runs/<run_id>.json`.
 Targets live in `bluebird-run/checks.json`; tests keep them consistent with
 the allowlist.

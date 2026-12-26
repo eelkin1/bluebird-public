@@ -40,6 +40,5 @@ openStatus = () => {
   }
   // the rest of the menu lives here too: one door instead of two
   const said = model.digest().items;
-  ground.append(h("div.menu-list.ls-menu", said.length ? menuRow("Recent messages", "Everything Bluebird sent you in the last two days", () => openDigest(said)) : null, menuRow("Settings", "Where you are, notifications, alert levels", () => openSettings()), menuRow("What Bluebird knows", "Your plans, places and preferences", null, "#knows")),
-    h("p.small.ls-credit", "The land comes from Terrain Tiles on AWS. City buildings and towns: © OpenStreetMap contributors, Overture Maps Foundation and Natural Earth. Trees on K-ville's island and page: canopy height map by Meta and World Resources Institute (CC BY 4.0)."));
+  ground.append(h("div.menu-list.ls-menu", said.length ? menuRow("Recent messages", "Everything Bluebird sent you in the last two days", () => openDigest(said)) : null, menuRow("Settings", "Where you are, notifications, alert levels", () => openSettings()), menuRow("What Bluebird knows", "Your plans, places and preferences", null, "#knows")));
 };

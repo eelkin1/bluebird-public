@@ -4,6 +4,7 @@ desk_version: 3
 rules:
   backstop_logodds: 0.4          # total change from p_base, all moves together, novel ones included
   backstop_logodds_uncalibrated: 1.2
+  backstop_by_kind: {"temp_min by engine": 0, "temp_max by engine": 0, "precip_total by engine": 0}
   novel_prefix: "NEW_"
   novel_cap_logodds: 0.2         # a NEW_* move, about 5 points at 50%
   reweight_lr_per_mechanism: 2.0 # scenario reweighting: likelihood ratio per mechanism

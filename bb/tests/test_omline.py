@@ -15,7 +15,7 @@ from bb.minute import meteo
 from bb.minute import service as V
 
 URL = "https://ensemble-api.open-meteo.com/v1/ensemble?latitude=40.0&longitude=-83.0&models=gem_global"
-C = {"calls_day": 2, "mb_day": 1, "most_mb": 1, "timeout_s": 5, "at_once": 1, "wait_s": 1, "waiting": 3, "most_held_mb": 480}
+C = {"weight_day": 3000, "members": {"x": 1}, "calls_day": 2, "mb_day": 1, "most_mb": 1, "timeout_s": 5, "at_once": 1, "wait_s": 1, "waiting": 3, "most_held_mb": 480}
 
 
 def refuse():
@@ -114,7 +114,7 @@ def test_a_crowd_is_turned_away_at_once():
 def test_the_days_share_runs_out_and_comes_back():
     day = ["2026-12-23"]
     m = meteo.Meteo(C, get=lambda u, most, t: b"{}", held=lambda: 100, today=lambda: day[0])
-    assert served(m) == served(m) == "{}" and m.used() == {"day": "2026-12-23", "calls": 2, "sent_mb": 1.2}
+    assert served(m) == served(m) == "{}" and m.used() == {"day": "2026-12-23", "calls": 2, "sent_mb": 1.2, "weight": 2}
     with pytest.raises(OSError, match="used up"):
         served(m)
     day[0] = "2026-12-24"
@@ -216,3 +216,22 @@ def test_three_slow_failures_rest_it_but_quick_ones_never_do(line, monkeypatch, 
         with pytest.raises(net.Throttled):
             omline.through(refuse, URL)
     assert len(line.sent) == asked
+
+
+def test_the_days_share_is_counted_by_size_as_open_meteo_does():
+    """"""
+    c = V.load(V.Path(V.__file__).resolve().parents[2])[0]["meteo"]
+    from bb import snowfamilies as sf
+    assert {f["model"] for f in (sf.FAMILIES | sf.BESIDE | {"g": sf.GEFS_OM}).values()} <= set(c["members"])
+    w, e = lambda u: meteo.weight(u, c["members"]), "https://ensemble-api.open-meteo.com/v1/ensemble?latitude=1&longitude=2"
+    assert w("https://ensemble-api.open-meteo.com/data/ecmwf_ifs025_ensemble/static/meta.json") == 1
+    assert w(e + "&models=ecmwf_ifs025&hourly=snowfall%2Cprecipitation%2Ctemperature_2m&forecast_days=7&past_days=0") == pytest.approx(15.3)
+    assert w(e + "&models=gem_global_ensemble&hourly=snowfall&forecast_days=16&past_days=12") == pytest.approx(4.2)
+    assert w(e.replace("latitude=1", "latitude=1,2,3") + "&models=new_one&hourly=snowfall&forecast_days=7") == pytest.approx(19.2)
+    assert w("https://api.open-meteo.com/v1/forecast?latitude=1&longitude=2&hourly=a,b&daily=c&forecast_days=7") == 1
+    big = e + "&models=ecmwf_ifs025&hourly=a,b,c&forecast_days=7"
+    m = meteo.Meteo(c | {"weight_day": 40, "mb_day": 99}, get=lambda u, most, t: b"{}", held=lambda: 1)
+    served(m, big), served(m, big)
+    with pytest.raises(OSError, match="used up"):
+        served(m, big)
+    assert m.used()["weight"] == 31 and served(m, "https://api.open-meteo.com/data/x/static/meta.json") == "{}"

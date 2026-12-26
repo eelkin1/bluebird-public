@@ -196,12 +196,14 @@ ens:
       forecast_days_max: 16
 # Local stations near Cameron (level 2.1, `bb obs --stations`).
 stations:
-  synoptic:
-    url: https://api.synopticdata.com/v2/stations/timeseries
-    radius_mi: 3.1           # 5 km around the K-ville point
+  nearby:                    # api.weather.gov, every kind of station it carries
+    radius_km: 15
     recent_min: 180
-    max_stations: 25
-    vars: [air_temp, dew_point_temperature, wind_speed, wind_gust]
+    max_stations: 6          # the nearest that report a temperature
+    max_tries: 12            # river gauges and the like report none
+    max_reports: 40          # a station
+    page: 500
+    max_pages: 12            # North Carolina is 4
   econet:
     url: https://api.climate.ncsu.edu/data.php
     station: DURH            # North Durham Water Reclamation Facility, active since 2008

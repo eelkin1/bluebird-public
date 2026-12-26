@@ -124,6 +124,8 @@ def briefs(case: str, run: str) -> dict:
             asked = True
     if asked:
         _write_json(qpath, q)
+    from bb import newjobs                # the forecasters' new jobs: fixed for this run here, when they are on
+    newjobs.start(rdir, q, bool(staff.get("night_desk")))
     out, skipped = [], []
     for s in seats:
         seat = s["seat"]
@@ -184,6 +186,23 @@ def _key(arg: str) -> tuple[tuple[str, str], str]:
     return (seat.strip(), code.strip()), reason.strip()
 
 
+def _jobs(rdir: Path) -> dict | None:
+    """The run's new jobs (bb.newjobs), or None: the desk as it always was."""
+    try:
+        return json.loads((rdir / "jobs.json").read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def _not_theirs(seat: str, event: str, shut: dict[str, str], jobs: dict | None) -> str | None:
+    """Why this forecaster's change to this number isn't taken, whatever it says; None when it may be."""
+    if event in shut:
+        return shut[event]
+    if jobs and seat not in jobs["movers"]:
+        return "this forecaster reports and doesn't change numbers"
+    return None
+
+
 def build_accept(rdir: Path, rejects: dict, novel_ok: dict, final: bool) -> dict:
     """accept.json for bb assemble. Registered moves are accepted unless the Chief rejects them
     with a reason. A novel (NEW_*) move needs the Red Team not to have rebutted it, or the Chief's
@@ -191,6 +210,7 @@ def build_accept(rdir: Path, rejects: dict, novel_ok: dict, final: bool) -> dict
     has_scen = (rdir / "scenarios.json").is_file()
     vmap = verdicts(rdir) if final else {}
     moves, notes = [], []
+    shut, jobs = bbasm.closed_in(rdir), _jobs(rdir)
     memos = latest_memos(rdir)
     wild = _memo(rdir / "challenge" / f"{WILD}.json") if final else None
     if wild:
@@ -206,7 +226,9 @@ def build_accept(rdir: Path, rejects: dict, novel_ok: dict, final: bool) -> dict
             novel = mv["mechanism_code"].startswith("NEW_")
             if novel:
                 entry |= {"check": mv["target"], "rebutted": rebutted}
-            if k in rejects:
+            if why := _not_theirs(seat, mv["event"], shut, jobs):      # nobody's to accept, so the Chief isn't asked
+                entry |= {"accepted": False, "reason": why, "closed": True}
+            elif k in rejects:
                 entry |= {"accepted": False, "reason": rejects[k]}
             elif mv["form"] == "scenario_reweight" and not has_scen and mv["target"] not in bbasm.BUILTIN_SCENARIOS:
                 entry |= {"accepted": False, "reason": "it reweights a scenario code doesn't have (on snow, rain, ice or wind, target S-under or S-over)"}
@@ -227,7 +249,7 @@ def build_accept(rdir: Path, rejects: dict, novel_ok: dict, final: bool) -> dict
     for k in set(rejects) | set(novel_ok):
         if not any((m["seat"], m["mechanism_code"]) == k for m in moves):
             notes.append(f"no proposed move {k[0]}:{k[1]}")
-    return {"moves": moves, "notes": notes}
+    return {"moves": moves, "notes": notes} | ({"closed": shut} if shut else {})
 
 
 def provisional(case: str, run: str) -> dict:

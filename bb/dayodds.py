@@ -136,11 +136,11 @@ def blend(ev: events.Event, wins: list[dict], now: datetime, getter=None) -> tup
     return rows, before, got[0]["cycle_utc"], got[0]["gaps"]
 
 
-def curve(ev: events.Event, members: dict[str, dict], rows: dict, highs: dict, run: datetime, ground=None) -> tuple[dict, str | None]:
+def curve(ev: events.Event, members: dict[str, dict], rows: dict, highs: dict, run: datetime, ground=None, now: datetime | None = None) -> tuple[dict, str | None]:
     """{date: (middle K, spread K)} from the tested town temperature curve, for the days it was tested on."""
     import numpy as np
 
-    from bb import townlive, towntemp
+    from bb import engine, townlive, towntemp
     kind = ev.kind[5:]
     if not townlive.cfg().get("enabled") or kind not in townlive._fit() or townlive.kville(ev.lat, ev.lon):
         return {}, None
@@ -163,7 +163,8 @@ def curve(ev: events.Event, members: dict[str, dict], rows: dict, highs: dict, r
         if 0.4 <= t["lead"] <= 7.6:
             X, S, _ = towntemp.design({k: np.array([v], float) for k, v in t.items()}, kind)
             mu, sig = towntemp.curve(par, X, S)
-            out[d] = (float(mu[0]), float(sig[0]))
+            code = engine.temp(kind, ev.lat, ev.lon, d, now)[0] if now else None
+            out[d] = code or (float(mu[0]), float(sig[0]))
     return out, None
 
 
@@ -275,7 +276,7 @@ def build(ev: events.Event, tz: str, now: datetime, get=None, getter=None, groun
     tested = {}
     if rows and first and cycle and members.get("ecmwf"):
         try:
-            tested, why = curve(ev, {"gefs": first, "ecmwf": members["ecmwf"]}, rows, highs, datetime.fromisoformat(cycle.replace("Z", "+00:00")), ground)
+            tested, why = curve(ev, {"gefs": first, "ecmwf": members["ecmwf"]}, rows, highs, datetime.fromisoformat(cycle.replace("Z", "+00:00")), ground, now)
         except Exception as x:  # noqa: BLE001
             why = f"town temperature curve: {type(x).__name__}: {x}"[:140]
         gaps += [why] if why else []

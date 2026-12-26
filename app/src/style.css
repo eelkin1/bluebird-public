@@ -1177,3 +1177,7 @@ button.watch-row.tap { width: 100%; text-align: left; color: inherit; font: inhe
 @media (min-width: 900px) { .plan-page { max-width: 820px; } }
 .card.fold.alert-card { padding: 0; }
 .card > .model-day { margin-top: 0; padding-top: 0; }
+/* the weather sources' credit, at the foot of every screen (57-status.js) */
+.credit-line { margin-top: 24px; font-size: 13px; line-height: 1.4; color: var(--muted); }
+.credit-line button { display: inline; padding: 6px 0; border: 0; background: none; text-align: left; font: inherit; color: inherit; } .credit-line button:hover { text-decoration: underline; text-underline-offset: 3px; }
+.credit-full h3 { font-weight: 700; font-size: 17px; margin: 10px 0 0; } .credit-line a { display: inline-block; padding: 6px 0; color: inherit; text-decoration: underline; text-underline-offset: 3px; } .credit-full a { color: var(--blue-t); overflow-wrap: anywhere; }

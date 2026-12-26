@@ -4,7 +4,7 @@
 - nothing for strangers.
 
 The alerts come first: every look is made at a lower priority than the radar's own loop, whoever asked for it, and a failure
-here never touches them. `sky.on: false` in config/minute.yaml switches all of it off. The one
+here never touches them. `sky.enabled: false` in config/minute.yaml switches all of it off. The one
 library this needs that the server lacks (h5py, which reads the satellite's files) is fetched once, checked against its
 published fingerprint, and kept beside the program.
 """

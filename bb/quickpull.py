@@ -35,7 +35,7 @@ if __package__ in (None, ""):
 from bb import baseline as bbbase  # noqa: E402
 from bb import case as bbcase  # noqa: E402
 from bb import history as bbhist  # noqa: E402
-from bb import answers, askextra, cards, config, events, nbmthunder, net, nwsapi, output, runmeta, snapshot, snowfamilies, townwind  # noqa: E402
+from bb import answers, askextra, cards, config, engine, events, nbmthunder, net, nwsapi, output, runmeta, snapshot, snowfamilies, townwind  # noqa: E402
 
 COMMAND = "bb pull --quick"
 WPC_KIND = {"snow_total": "snow", "ice_total": "ice"}
@@ -244,7 +244,19 @@ def quick(case_id: str, now: datetime | None = None, session: net.Session | None
             if t:
                 row |= {"p": t["p"], "basis": "town_wind", "label": "an open spot near the town, as an airport's gauge is; tested on 454 towns",
                         "source": {"product": "nearby inland airports' Blend chances and the Weather Service's gust forecast"}}
-        if ev.kind in BLEND_KINDS and not ans and (row["p"] is None or budget_left()):
+        coded = None
+        if not ans and budget_left():                 # the forecasting engine, where the full briefing would start from it too (config/engine.yaml; off: asks nothing)
+            try:
+                coded = engine.quick(ev, now)
+            except Exception as x:  # noqa: BLE001 - the numbers above stand
+                row["gaps"].append(f"trained code: {type(x).__name__}"[:140])
+        if coded and coded["p"] is not None:
+            row |= {"p": coded["p"], "basis": "engine", "label": "Bluebird's own code, the number the full briefing starts from",
+                    "source": {"product": "Bluebird's forecasting engine", "made_utc": coded["made"]}}
+        elif coded:
+            row["gaps"].append(f"trained code: {coded['why']}")
+        plain = coded and (coded["p"] is not None or ev.kind == "precip_total" and row["p"] is not None)      # its number, or the plain Blend in its place, as in the briefing
+        if ev.kind in BLEND_KINDS and not ans and not plain and (row["p"] is None or budget_left()):
             try:
                 b, why = ensemble_blend(ev, now, families_fn,
                                         keep_going=lambda: clock() - t0 < float(cfg["budget_s"]))

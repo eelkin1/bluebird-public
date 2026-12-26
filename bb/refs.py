@@ -89,6 +89,14 @@ def resolve(ref: str, case_id: str, run_id: str | None, root: Path | None = None
         if path != ["line"]:
             raise RefError(f"{ref}: use q-<event>.line")
         return _event_line(case_id, ident, ref, root), "event", "bb question"
+    if prefix == "fail":
+        try:
+            line = json.loads((bbcase.run_dir(case_id, run_id, root) / "failures.json").read_text())["failures"][int(ident)]["line"]
+        except (OSError, ValueError, KeyError, IndexError, TypeError, bbcase.CaseError):
+            line = None
+        if path != ["sign"] or not line:
+            raise RefError(f"{ref}: no such sign in this run")
+        return line, "event", "bb failsigns"
     if prefix in ("base", "asm", "jdg"):
         if run_id is None:
             raise RefError(f"{ref}: needs a run")

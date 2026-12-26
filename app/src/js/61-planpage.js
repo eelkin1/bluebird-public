@@ -79,6 +79,14 @@ function judgeCard(j, plan, known) {
   if (known) c.append(h("p.small", (j.by === "editor" ? "Bluebird's judgement, written " : "Worked out from the forecast ") + when(j.written_utc, model.where().tz)));
   return c;
 }
+function codedDays(days) {
+  const has = (x, k) => arr(obj(x).engine).includes(k), all = arr(days);
+  const on = all.filter((d) => arr(obj(d.day).engine).length || arr(obj(d.night).engine).length);
+  if (!on.length) return "";
+  const what = [on.some((d) => has(d.day, "temperature_k")) ? "highs" : "", on.some((d) => has(d.night, "temperature_k")) ? "lows" : "", on.some((d) => has(d.day, "pop")) ? "daytime rain chances" : ""].filter(Boolean);
+  const a = dateLabel(on[0].date), b = dateLabel(on[on.length - 1].date);
+  return "Bluebird's own code made the " + what.join(", ").replace(/, ([^,]*)$/, " and $1") + (a === b ? " on " + a : " from " + a + " to " + b) + ". The rest: ";
+}
 function dayList(s) {
   const box = h("div.card.day-list", { "data-place": plainPlaces(s.name) });
   for (const d of s.days) {
@@ -89,7 +97,7 @@ function dayList(s) {
       h("div.dr-w.small.tabnum", h("div", dayWet(d)), h("div", isNum(g) ? (g === gust ? "gusts " : "wind ") + round(msToMph(g)) + " mph" : ""))),
       h("div.dr-more", ...[["Day", d.day], ["Night", d.night]].filter(([, x]) => x && str(x.text)).map(([k, x]) => h("p", h("b", k + ". "), x.text)))));
   }
-  box.append(h("p.small", "The low is for the night after that day. Tap a day for the full wording. National Weather Service" + (s.forecast_utc ? ", issued " + when(s.forecast_utc, model.where().tz) : "") + "."));
+  box.append(h("p.small", "The low is for the night after that day. Tap a day for the full wording. " + codedDays(s.days) + "National Weather Service" + (s.forecast_utc ? ", issued " + when(s.forecast_utc, model.where().tz) : "") + "."));
   return box;
 }
 function wantParts(plan, daily) {

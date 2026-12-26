@@ -162,7 +162,7 @@ function townForecast(plan) {
     ...[...days].map(([k, d]) => h("p.plan-hours", h("b", dateLabel(k) + ": "), [d.words, d.bits.join(", "), d.p ? d.p + "% chance of rain or snow" : ""].filter(Boolean).join(", ") + ".")),
     ...arr(p.alerts).map((a) => h("p.plan-hours", h("b", "In effect: "), str(a.event) + ".")),
     [...days.values()].some((d) => d.p) && plan.answer && str(plan.answer.shown) && isNum(plan.answer.line_m)
-      ? h("p.small", `These are ${p.source === "National Weather Service" ? "the Weather Service's" : "the models'"} chances of any rain or snow. Bluebird's ${plan.answer.shown} is for ${inchesOf(plan.answer.line_m)} in or more of snow over the stay.`) : null,
+      ? h("p.small", `These are ${p.source === "National Weather Service" ? "the Weather Service's" : /National Weather Service$/.test(p.source) ? "Bluebird's code's and the Weather Service's" : "the models'"} chances of any rain or snow. Bluebird's ${plan.answer.shown} is for ${inchesOf(plan.answer.line_m)} in or more of snow over the stay.`) : null,
     h("p.small", str(p.source) + ", updated " + shortWhen(p.forecast_utc, ET) + " ET"));
 }
 function answerAsk(a, yes) {

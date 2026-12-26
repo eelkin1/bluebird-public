@@ -4,6 +4,10 @@ Run inside a standalone cloud session in the bluebird-run environment:
 
     python -m bb.envcheck
 
+It proves two things and writes the evidence to ops/runs/<run_id>.json:
+  1. allowed weather hosts are reached,
+  2. off-list hosts (including default-list hosts) are refused by the proxy.
+
 Standard library only, so it runs before `uv sync`. It never stores a response
 body, a header or a token; URLs are redacted before they are written.
 """
@@ -29,7 +33,6 @@ ROOT = Path(__file__).resolve().parents[1]
 ENV_DIR = ROOT / "ops" / "env" / "bluebird-run"
 SETUP_MARKER = Path("/var/tmp/bluebird-setup.json")
 REDACT_KEYS = {"token", "key", "apikey", "api_key", "sig", "signature", "hash"}
-# The Synoptic token lives only in a network secret, never in a variable (the platform sets its own).
 SECRET_NAME_RE = re.compile(r"SYNOPTIC", re.IGNORECASE)
 
 
@@ -42,7 +45,7 @@ class Fetched:
 @dataclass
 class Result:
     name: str
-    kind: str  # reach | refuse | synoptic
+    kind: str  # reach | refuse
     url: str  # redacted
     outcome: str  # reached | refused | error
     status: int | None
@@ -127,22 +130,6 @@ def _probe(url: str, headers: dict, timeout: float, fetch: Fetcher):
         return None, "error", None, f"{type(e).__name__}: {e}"[:200]
 
 
-def synoptic_detail(body: bytes) -> tuple[bool, str]:
-    """Pass only when Synoptic says RESPONSE_CODE 1 and returns at least one station."""
-    try:
-        doc = json.loads(body)
-    except ValueError:
-        return False, "response was not JSON"
-    if not isinstance(doc, dict):
-        return False, "response was not a JSON object"
-    summary = doc.get("SUMMARY") or {}
-    code = summary.get("RESPONSE_CODE")
-    stations = doc.get("STATION") or []
-    msg = str(summary.get("RESPONSE_MESSAGE", ""))[:120]
-    ok = code == 1 and len(stations) > 0
-    return ok, f"RESPONSE_CODE={code}; stations={len(stations)}; message={msg!r}"
-
-
 def run_checks(checks: dict, allowlist: list[str], fetch: Fetcher = http_fetch) -> list[Result]:
     headers = {"User-Agent": checks["user_agent"], "Accept": "application/json, */*"}
     timeout = float(checks.get("timeout_s", 20))
@@ -154,19 +141,6 @@ def run_checks(checks: dict, allowlist: list[str], fetch: Fetcher = http_fetch) 
             passed = outcome == ("reached" if kind == "reach" else "refused")
             results.append(Result(t["name"], kind, redact(t["url"]), outcome, status, detail, passed))
 
-    syn = checks["synoptic"]
-    form = dict(syn.get("form", {}))
-    query = urllib.parse.parse_qs(urllib.parse.urlsplit(syn["url"]).query)
-    if any(k.lower() == "token" for k in list(form) + list(query)):
-        raise ValueError("the Synoptic request must carry no token; the network secret adds it to the body")
-    got, outcome, status, detail = _probe(syn["url"], headers, timeout,
-                                          lambda u, h, t: fetch(u, h, t, form=form))
-    passed = False
-    if got is not None:
-        passed, detail = synoptic_detail(got.body)
-        detail = f"HTTP {got.status}; {detail}"
-        passed = passed and got.status == 200
-    results.append(Result(syn["name"], "synoptic", redact(syn["url"]), outcome, status, detail, passed))
     return results
 
 
@@ -193,7 +167,7 @@ def environment_facts(environ: dict | None = None, marker: Path = SETUP_MARKER) 
 def static_checks(checks: dict, allowlist: list[str]) -> list[str]:
     """Problems with the check targets themselves (also enforced by the tests)."""
     problems = []
-    for t in checks["reach"] + [checks["synoptic"]]:
+    for t in checks["reach"]:
         host = urllib.parse.urlsplit(t["url"]).hostname or ""
         if not host_allowed(host, allowlist):
             problems.append(f"reach target {t['name']} ({host}) is not on the allowlist")

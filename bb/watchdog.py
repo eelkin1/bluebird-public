@@ -873,6 +873,11 @@ def step_daytruth(st: dict, now: datetime) -> None:
                     got += stormscore.update(_root(), t)
                 except Exception as e:  # noqa: BLE001
                     st["stormscore"] = f"failed: {type(e).__name__}: {str(e)[:120]}"
+                try:                            # Europe's AI model silently beside K-ville's logged numbers (a test; nothing reads it)
+                    from bb import kvaifs
+                    got += kvaifs.daily(_root(), now, run)
+                except Exception as e:  # noqa: BLE001
+                    st["kvaifs"] = f"failed: {type(e).__name__}: {str(e)[:120]}"
                 return got
         paths = fn(now, st["run"])
     except Exception as e:  # noqa: BLE001 - the scores never break the watchdog

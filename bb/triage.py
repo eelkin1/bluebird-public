@@ -268,16 +268,21 @@ def _asked_since(path: str, since: datetime) -> bool:
         return True
 
 
-def answer_flaws(rec: dict, where: str) -> list[Flaw]:
+def answer_flaws(rec: dict, where: str, briefing: str | None = None) -> list[Flaw]:
     """"""
     from bb import askcheck
     if rec.get("mode") not in ("chat", "quick", "full", "debate", "instant") or rec.get("action") != "ask" or rec.get("status") != "done" \
             or not askcheck.kinds(rec.get("text") or "") and not re.search(r"\bweather\b", rec.get("text") or "", re.I):
         return []
     said = next((h["text"] for h in reversed((rec.get("chat_in") or {}).get("history") or []) if h.get("who") == "owner"), "")
-    answer = str(rec.get("answer_md") or "").split("## Details")[0]
-    c = askcheck.check(rec["text"], answer, said)
-    return [] if c["ok"] else [Flaw("answers", "not_answered", "flaw", where, f"\"{rec['text'][:80]}\": {askcheck.why(c)}"[:240], rec.get("id"))]
+    answer, _, details = str(briefing or rec.get("answer_md") or "").partition("## Details")
+    if not answer.strip():
+        return []
+    if briefing:
+        answer = re.sub(r"\A\s*#[^\n]*\n", "", answer)
+    c = askcheck.check(rec["text"], answer, said, details=details)
+    return [] if c["ok"] else [Flaw("answers", "not_answered", "flaw", where, f"\"{rec['text'][:80]}\": {askcheck.why(c)}"[:240], rec.get("id"),
+                                     at=cards.parse_utc(rec["done_utc"], "done_utc") if rec.get("done_utc") else None)]
 
 
 def frozen_flaws(st: dict, where: str) -> list[Flaw]:
@@ -390,7 +395,9 @@ def flaws(now: datetime, refs, cfg: dict | None = None) -> list[Flaw]:
         elif p.startswith("requests/") and p.endswith(".json"):
             rec = _json(refs, main, p) if _asked_since(p, since) else None
             if isinstance(rec, dict) and since <= cards.parse_utc(rec.get("done_utc") or "2000-01-01T00:00:00Z", "done_utc") <= now:
-                out += answer_flaws(rec, where)
+                own = [f for f in files if rec.get("mode") == "full" and rec.get("case")
+                       and re.match(rf"^cases/{re.escape(str(rec['case']))}/runs/d\w+/briefing\.md$", f)]
+                out += answer_flaws(rec, where, refs.read(main, max(own)) if own else None)
         elif p.startswith("ops/runs/dispatch/") and p.endswith(".json") and recent(p):
             st = _json(refs, main, p)
             if isinstance(st, dict):
@@ -415,11 +422,13 @@ def flaws(now: datetime, refs, cfg: dict | None = None) -> list[Flaw]:
             t = cards.parse_utc(a["sending_utc"], "sending_utc")
             if not since <= t <= now:
                 continue
+            if a.get("status") == "failed" and _said_since(p, a.get("kind"), refs, main, files):
+                continue
             if a.get("status") == "failed":
-                out.append(Flaw("alert", "push_failed", "failure", where, f"{a.get('kind')} push failed", a.get("slot")))
+                out.append(Flaw("alert", "push_failed", "failure", where, f"{a.get('kind')} push failed", a.get("slot"), at=t))
             elif a.get("status") == "sending" and (now - t).total_seconds() / 60 >= fc["push_unconfirmed_minutes"]:
                 out.append(Flaw("alert", "push_unconfirmed", "flaw", where,
-                                f"{a.get('kind')} push never confirmed sent", a.get("slot")))
+                                f"{a.get('kind')} push never confirmed sent", a.get("slot"), at=t))
     # ladder per-refresh records, by night
     nights: dict[str, list] = {}
     for p in files:
@@ -434,6 +443,7 @@ def flaws(now: datetime, refs, cfg: dict | None = None) -> list[Flaw]:
     out += context_flaws(now, refs, main, files, since, fc)
     out += hook_flaws(now, refs, main, files, since)
     out += plans_flaws(now, refs, main, files, since)
+    out += engine_flaws(now, refs, cfg)
     return out
 
 
@@ -559,9 +569,51 @@ def triage_settings() -> dict:
     return config.load("triage")
 
 
+def _said_since(path: str, kind: str | None, refs, ref: str, files: list[str]) -> bool:
+    """"""
+    mine = [f for f in files if f.startswith(path.removesuffix(".json") + "-again")]
+    if kind == "briefing_failed":
+        mine.append(path.replace("brief-fail-", "brief-", 1))
+    return any((_json(refs, ref, f) or {}).get("status") == "sent" for f in mine if f in files)
+
+
+def engine_flaws(now: datetime, refs, cfg: dict) -> list[Flaw]:
+    """The forecasting engine's own scoring (config/engine.yaml `watch`"""
+    from bb import engine
+    rc, ec = cfg["runs"].get("engine"), config.load("engine")
+    if not rc:
+        return []
+    c, ref, files = ec["watch"], rc["ref"], refs.files(rc["ref"])
+    days, done = sorted(p for p in files if p.startswith("days/")), sorted(p for p in files if p.startswith("settled/"))
+    if not days or days[-1][5:13] < str(c["from_day"]).replace("-", ""):
+        return []
+    out, day = [], days[-1][5:13]
+    where = f"{ref}:{done[-1] if done else 'settled/'}"
+    made = (_json(refs, ref, days[-1]) or {}).get("made")
+    ripe = made and now - cards.parse_utc(made, "made") > timedelta(minutes=int(rc["due_minutes"]))       # the scoring follows the numbers within minutes
+    owes = day if ripe else days[-2][5:13] if len(days) > 1 else None
+    if owes and owes >= str(c["from_day"]).replace("-", "") and not any(p[8:16] >= owes for p in done):
+        out.append(Flaw("engine", "engine_unscored", "flaw", where, f"the engine's scoring step left no record on {owes}"))
+    r = _json(refs, ref, done[-1]) if done else None
+    if isinstance(r, dict):
+        if r.get("owed"):
+            out.append(Flaw("engine", "engine_unscored", "flaw", where, f"{len(r['owed'])} mornings of the engine are still unscored, the oldest {r['owed'][0]}"))
+        if r.get("empty"):
+            out.append(Flaw("engine", "engine_unscored", "flaw", where, f"the newest settled mornings scored nothing for: {', '.join(r['empty'])}"))
+        for k, v in (r.get("than_blend") or {}).items():
+            if v["mornings"] >= int(c["mornings"]) and v["pct"] is not None and v["pct"] <= 0:
+                live = ec["switches"].get(engine.SWITCH[k]) is True
+                out.append(Flaw("engine", "engine_behind" if live else "engine_behind_off", "flaw", where, f"the engine is behind the Blend over the last {v['mornings']} settled mornings for {k} ({v['pct']}%)"
+                                + ("; its switch is on, and turning it off is Owner's choice (ops/runbook.md R12)" if live else "; its switch is off")))
+    last = [set((_json(refs, ref, p) or {}).get("wrong") or []) for p in days[-int(c["wrong"]):]]
+    for s in sorted(set.intersection(*last)) if len(last) == int(c["wrong"]) else []:
+        out.append(Flaw("engine", "engine_source", "flaw", f"{ref}:{days[-1]}", f"the engine has called {s} wrong for {len(last)} mornings running: its file may have changed units"))
+    return out
+
+
 def missing_as_flaws(rows: list[Expect]) -> list[Flaw]:
     return [Flaw(e.run, "missing", "failure", f"{e.ref}:{e.pattern}",
-                 f"no record from the {e.run} run due {cards.utc_text(e.due_utc)}", e.slot)
+                 f"no record from the {e.run} run due {cards.utc_text(e.due_utc)}", e.slot, at=e.due_utc)
             for e in rows if e.status == "missing"]
 
 
@@ -706,7 +758,7 @@ def bin_of(f: Flaw, now: datetime, tc: dict) -> str:
         if str(ex.get("rule") or "").startswith("K-"):
             b = "his"
     else:
-        b = bins.get(f.kind, "his")
+        b = bins.get(f.kind) or ("broken" if (tc.get("labels") or {}).get(f.kind) == "fix_alone" else "his")
         if b == "mechanics" and f.run in (tc.get("visible_runs") or []):
             b = "broken"
     fz = tc["freeze"]
@@ -782,7 +834,10 @@ def sort(found: list[Flaw], state_lines: list[dict], now: datetime, run: str, tc
                        "resolved_stale": []}
     day = now.strftime("%Y-%m-%d")
     seen_now = set()
-    for f in sorted(found, key=lambda x: (SEVERITY.index(x.severity) if x.severity in SEVERITY else 1, x.run, x.kind)):
+    when = lambda x: x.at or _run_time(x.where)  # noqa: E731
+    # of the same flaw in two records the newest speaks: an old one already dealt with must not hide a new one
+    for f in sorted(found, key=lambda x: (SEVERITY.index(x.severity) if x.severity in SEVERITY else 1, x.run, x.kind,
+                                          -when(x).timestamp() if when(x) else 0)):
         fp = f.fingerprint
         if fp in seen_now:            # the same flaw twice in one sweep (two slots): one finding, counted
             continue
@@ -795,7 +850,7 @@ def sort(found: list[Flaw], state_lines: list[dict], now: datetime, run: str, tc
                "extra": getattr(f, "extra", None)}
         lines.append({"event": "seen", "fingerprint": fp, "at_utc": cards.utc_text(now), "run": run, "label": lab,
                       "finding": rec})
-        rt = f.at or _run_time(f.where)   # slot files have no run id: the claim time dates them
+        rt = when(f)                      # slot files have no run id: the claim time dates them
         if h["status"] == "muted":
             acts["muted"].append(rec)
         elif (h["status"] == "resolved" and rt is not None and h.get("status_at")
@@ -1114,7 +1169,7 @@ def _card_text(c: dict) -> str:
 
 def bundle(day: date, refs, cfg: dict | None = None) -> dict:
     """"""
-    from bb import dispatchnext as dn, laddernext as ln
+    from bb import askcheck, dispatchnext as dn, laddernext as ln
     cfg = cfg or settings()
     ref = cfg["runs"]["afternoon"]["ref"]
     a, b = day_window(day, cfg)
@@ -1125,7 +1180,7 @@ def bundle(day: date, refs, cfg: dict | None = None) -> dict:
         return t is not None and a <= t < b
 
     out: dict = {"day": day.isoformat(), "window_utc": [cards.utc_text(a), cards.utc_text(b)], "pushes": [], "cards": [],
-                 "quick_takes": [], "briefings": [], "closings": [], "smoke": [], "numbers": [], "not_covered": []}
+                 "quick_takes": [], "advice": [], "briefings": [], "closings": [], "smoke": [], "numbers": [], "not_covered": []}
     for p in files:
         if p.startswith("alerts/") and p.endswith(".json"):
             r = _json(refs, ref, p)
@@ -1147,6 +1202,11 @@ def bundle(day: date, refs, cfg: dict | None = None) -> dict:
             q = _json(refs, ref, f"cases/{case}/question.json") or {}
             out["quick_takes"].append({"where": p, "case": case, "question": q.get("question"),
                                        "asked_utc": q.get("asked_utc"), "text": refs.read(ref, p)})
+        elif p.startswith("requests/") and p.endswith(".json") and _asked_since(p, a):
+            r = _json(refs, ref, p)
+            if isinstance(r, dict) and r.get("action") == "ask" and r.get("status") == "done" and r.get("mode") in ("chat", "instant", "quick") and r.get("done_utc") \
+                    and a <= cards.parse_utc(r["done_utc"], "done_utc") < b and any(q["want"] == "advice" for q in askcheck.parts(r.get("text") or "")):
+                out["advice"].append({"where": p, "time_utc": r["done_utc"], "question": r.get("text"), "text": r.get("answer_md")})
         elif p.startswith("ops/runs/dispatch/") and p.endswith(".json") and inwin(p):
             st = _json(refs, ref, p)
             if isinstance(st, dict) and st.get("step") == "done":
@@ -1192,7 +1252,7 @@ def bundle(day: date, refs, cfg: dict | None = None) -> dict:
     if not any(p.startswith("ops/runs/cards/") for p in files):
         out["not_covered"].append("cards: no card archive yet (ops/runs/cards/ starts with level 4.2)")
     out["not_covered"].append("the morning run's cards (claude/heartbeat branch) and the app page itself")
-    for k in ("pushes", "cards", "quick_takes", "briefings", "closings", "smoke"):
+    for k in ("pushes", "cards", "quick_takes", "advice", "briefings", "closings", "smoke"):
         out[k].sort(key=lambda x: x.get("time_utc") or x.get("where"))
     return out
 
@@ -1208,6 +1268,11 @@ def bundle_md(bd: dict) -> str:
         L += [f"### {x['case']} (asked {x['asked_utc']})", f"Question: {x['question']}", "", (x["text"] or "").strip(),
               f"({x['where']})", ""]
     if not bd.get("quick_takes"):
+        L.append("- none")
+    L += ["", "## Questions about what to do, answered in chat (rule Q-4)", ""]
+    for x in bd.get("advice") or []:
+        L += [f"### {x['time_utc']}", f"Question: {x['question']}", "", (x["text"] or "").strip(), f"({x['where']})", ""]
+    if not bd.get("advice"):
         L.append("- none")
     L += ["", "## Briefings", ""]
     for x in bd["briefings"] or []:

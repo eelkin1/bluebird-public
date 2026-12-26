@@ -13,7 +13,7 @@ from bb import config, grib, net
 NOAA = "https://noaa-nbm-grib2-pds.s3.amazonaws.com/blend.20261129/12/qmd/x.grib2"
 HRRR = "https://noaa-hrrr-bdp-pds.s3.amazonaws.com/x"
 IEM = "https://mesonet.agron.iastate.edu/json/x.php?a=1"
-SYN = "https://api.synopticdata.com/v2/stations/timeseries"
+FORM = "https://api.weather.gov/x"
 OM = "https://api.open-meteo.com/v1/forecast?latitude=36"
 
 
@@ -143,14 +143,14 @@ def test_open_meteo_weight_cap_per_run():
     assert s.usage()["open-meteo"]["weight"] == 300
 
 
-def test_synoptic_post_form_never_carries_a_token():
+def test_post_form_never_carries_a_token():
     op = Opener(b"{}")
     s, _ = session(op)
-    s.post_form(SYN, {"stid": "KRDU", "recent": "60"})
+    s.post_form(FORM, {"stid": "KRDU", "recent": "60"})
     method, url, _, body = op.calls[0]
     assert method == "POST" and b"stid=KRDU" in body and b"token" not in body
     with pytest.raises(ValueError, match="token"):
-        s.post_form(SYN, {"Token": "x"})
+        s.post_form(FORM, {"Token": "x"})
 
 
 def test_per_run_cache(tmp_path):

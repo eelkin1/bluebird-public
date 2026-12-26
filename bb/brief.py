@@ -43,7 +43,8 @@ def _local(utc: str, tz: str) -> str:
     return t.strftime("%a %d %b %H:%M %Z")
 
 
-def event_lines(q: dict) -> str:
+def event_lines(q: dict, mute: set | frozenset = frozenset()) -> str:
+    """The framed events. `mute`: the ones this forecaster can't propose a change to, so the note on how isn't there."""
     out = []
     for ev in q["events"]:
         w = ev["window"]
@@ -54,7 +55,7 @@ def event_lines(q: dict) -> str:
                    f"(tools: `--place {ev['id']}`). "
                    f"Window: {_local(w['start_utc'], w['tz'])} to {_local(w['end_utc'], w['tz'])} "
                    f"({w['start_utc']} to {w['end_utc']}). Verified by: {ev['verifying_source']}."
-                   + _scenario_note(ev))
+                   + ("" if ev["id"] in mute else _scenario_note(ev)))
     return "\n".join(out)
 
 
@@ -94,9 +95,10 @@ def render(q: dict, seat: str, run_id: str, root: Path | None = None) -> str:
         context = pack.forecaster_card()
     except Exception as exc:  # the brief must never fail on the context
         context = f"(not available: {type(exc).__name__})"
+    job, mute = _job(q, seat, run_id, root)
     text = Template(TEMPLATE.read_text()).substitute(
-        seat=seat, case=q["case"], run=run_id, events=event_lines(q),
-        question=q["seat_questions"][seat], context=context)
+        seat=seat, case=q["case"], run=run_id, events=event_lines(q, mute),
+        question=q["seat_questions"][seat], context=context) + job
     try:
         from bb import ground
         g = ground.path(q["case"], run_id, root)
@@ -118,6 +120,18 @@ def render(q: dict, seat: str, run_id: str, root: Path | None = None) -> str:
     except Exception:  # noqa: BLE001 - a brief never fails on its side question
         pass
     return text
+
+
+def _job(q: dict, seat: str, run_id: str, root: Path | None) -> tuple[str, set]:
+    """This forecaster's job on this case, when the new jobs are on (bb.newjobs), and the events it can't change."""
+    try:
+        from bb import assemble, desk, newjobs
+        rdir = bbcase.run_dir(q["case"], run_id, root)
+        shut, jobs = assemble.closed_in(rdir, q), desk._jobs(rdir)
+        mute = {e["id"] for e in q["events"] if desk._not_theirs(seat, e["id"], shut, jobs)}
+        return newjobs.section(q, seat, jobs, shut), mute
+    except Exception:  # noqa: BLE001 - a brief never fails on this
+        return "", set()
 
 
 def write_brief(case_id: str, seat: str, run_id: str, root: Path | None = None, now=None) -> Path:

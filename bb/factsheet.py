@@ -99,6 +99,7 @@ def build(case_id: str, run_id: str, wn3_ref: str | None = None, partial_gaps: l
     for e, ej in zip(evs, q["events"]):
         s.say(f"{e}: {(ej.get('wording') or 'no wording').rstrip('.')}. Window: {_window(ej, now)}."
               + ("" if e in numbered else " No number came through for this one: answer it in words."))
+    _quick_words(s, case_id)
 
     probs = {e: asm[e].get("p_team") for e in numbered}
     s.h("The answer (the team's number is the headline)")
@@ -139,6 +140,7 @@ def build(case_id: str, run_id: str, wn3_ref: str | None = None, partial_gaps: l
     if not (numbered and sk._call_line(q, probs, now)):
         s.say(f"Next model runs: \"{sk._check_back(q, now)}\"")
 
+    shut = (sk._load(rdir / "accept.json") or {}).get("closed") or {}       # the numbers no forecaster may change (bb.assemble closed)
     s.h("Model reference (not the headline)")
     if not numbered:
         s.say("None.")
@@ -150,6 +152,9 @@ def build(case_id: str, run_id: str, wn3_ref: str | None = None, partial_gaps: l
         if a.get("backstop_hit"):
             s.num(f"asm-{e}.p_before_backstop", "pctword",
                   f"{e} with the accepted moves in full, before code's limit on moving from the baseline")
+        if e in shut:
+            s.say(f"{e}'s number is made by code trained on past forecasts. The forecasters explain it and change nothing in it, so don't write that "
+                  "they moved it, or that a change was turned down.")
         for line in sk._basis_lines(e, b):
             s.ready(f" ({e})", line)
 
@@ -215,6 +220,8 @@ def build(case_id: str, run_id: str, wn3_ref: str | None = None, partial_gaps: l
     any_move = False
     for e in evs:
         for n, m in enumerate((asm.get(e) or {}).get("moves") or []):
+            if m.get("closed"):          # not a change anybody could have made
+                continue
             any_move = True
             verdict = "accepted" if m.get("accepted") else f"not accepted ({m.get('reason') or 'no reason logged'})"
             s.say(f"{sk.seat_title(m['seat'])} on {e}: {_about(m.get('mechanism_code'))}; {verdict}; "
@@ -225,9 +232,12 @@ def build(case_id: str, run_id: str, wn3_ref: str | None = None, partial_gaps: l
                 s.num(f"asm-{e}.moves.{n}.shift_s", "hours", "its timing shift")
             if m.get("p_alone") is not None:
                 s.num(f"asm-{e}.moves.{n}.p_alone", "pctword", "the number with this move alone")
-    if not any_move:
+    if not any_move and numbered and all(e in shut for e in numbered):
+        s.say("Nobody changes these numbers. The forecasters' reasons for them are in their memos.")
+    elif not any_move:
         s.say("No seat proposed a move: the team found no physical reason to depart from the baseline.")
 
+    _failures(s, rdir)
     wild = _wild(rdir)
     if wild:
         s.h("Outside the main story (the Wildcard)")
@@ -266,6 +276,33 @@ def build(case_id: str, run_id: str, wn3_ref: str | None = None, partial_gaps: l
     else:
         s.say("None reported by code.")
     return "\n".join(s.lines).strip() + "\n"
+
+
+def _failures(s: "_Sheet", rdir) -> None:
+    """How the forecast could fail, with signs code can check (bb.failsigns; only with the forecasters' new jobs on)."""
+    import re
+    rows = (sk._load(rdir / "failures.json") or {}).get("failures") or []
+    if not rows:
+        return
+    s.h("How this could go wrong")
+    s.say("The first one is the one code's line in the draft is about.")
+    plain = lambda t: re.sub(r"\b(?>\d+(?:[.,:]\d+)*)(?!\s*[ap]m\b)", "[n]", t or "").rstrip(".")  # noqa: E731
+    for i, r in enumerate(rows):
+        s.say(f"{sk.seat_title(r['seat'])}, on {r['event']}: {plain(r['how'])}." + (f" What to do then: {plain(r['do'])}." if r.get("do") else ""))
+        if r.get("line"):
+            s.num(f"fail-{i}.sign", "line", "its first sign")
+
+
+def _quick_words(s: "_Sheet", case_id: str) -> None:
+    """"""
+    import re
+    hits = sorted((bbcase.case_path(case_id) / "runs").glob("i*/quick_take.md"), key=lambda p: p.parent.name)
+    text = re.sub(r"\s+", " ", hits[-1].read_text()).strip() if hits else ""
+    if not text:
+        return
+    text = re.sub(r"\d+(?:[.,:]\d+)*", "[n]", text if len(text) <= 900 else text[:900].rsplit(" ", 1)[0] + " ...")
+    s.say(f"He has already read this quick take: \"{text}\" If the team's advice is different (another day, another time, yes for no), "
+          "say near the top that it changed from the quick take, and why, in a few words. If it is the same, there is nothing to say about it.")
 
 
 def _told(s: "_Sheet", case_id: str, now: datetime, tz: str) -> None:

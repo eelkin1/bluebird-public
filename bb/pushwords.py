@@ -151,7 +151,8 @@ def call(events: list[tuple[dict, float | None]], now: datetime, plan_type: str 
         before = None
     if a["act"] and left[top][1] < 0.5:
         do = f"That's past the level you set, so {do[:1].lower() + do[1:]}"
-    line = fit([prefix, head, pushofficial.sentence(official, name), do], [*also, moved(p, before, now, tz), begins] + [f"Also {o}." for o in others.values()])
+    room = int(cfg()["max_chars"]) - sum(len(x) + 1 for x in (prefix, head, do) if x)
+    line = fit([prefix, head, pushofficial.fitted(official, name, room), do], [*also, moved(p, before, now, tz), begins] + [f"Also {o}." for o in others.values()])
     told = {first, top} | {i for i, o in others.items() if f"Also {o}." in line}
     said_at = sorted(told | {i for i, j in twins.items() if j in told})
     return {"line": line, "lead": first, "p": p, "do": a["do"], "act": a["act"], "said": said_at}

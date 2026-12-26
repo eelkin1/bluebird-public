@@ -1,9 +1,5 @@
 """    "stop always thinking about snow first. Answer what i ask ... Make sure this stuff is answering whats being asked,
-    not only thinking about snow, and labelling its numbers."
-
-A part: {"want": chance|amount|timing|daily|change|general, "kind": rain|snow|..., "line": "3 inches"?}. Kinds and
-wordings are in config/askcheck.yaml.
-"""
+    not only thinking about snow, and labelling its numbers." """
 
 from __future__ import annotations
 
@@ -30,6 +26,12 @@ SAME = re.compile(r"\b(unchanged|hasn['’]t (changed|moved)|haven['’]t (chang
 MOVED = re.compile(r"\b(up|down|rose|risen|fell|fallen|dropped|climbed|moved|was|were|from)\b", re.I)
 EARLIER = re.compile(r"\b(this morning|earlier|yesterday|last night|before|since|at \d{1,2}(:\d{2})?\s?(am|pm))\b", re.I)
 CANT = re.compile(r"\b(no|not a|without a|can['’]t give|can['’]t put|don['’]t have a?n?|couldn['’]t)\b[^.]{0,60}\b(number|chance|odds|total|percentage|figure|compare)\b", re.I)
+_GO = r"(?:drive|leave|go|travel|fly|head|set (?:out|off)|depart|come|wait|cancel|postpone|stay)"
+ASKS_ADVICE = re.compile(rf"\bshould (?:i|we|they|he|she|(?:my|our|the) \w+)\b[^.?!]{{0,40}}\b{_GO}\b|\b(?:is|will) it (?:be )?(?:safe|ok|okay|wise|smart)\b"
+                         rf"|\b(?:safe|safest|best) (?:time |day )?(?:for \w+ )?to {_GO}\b", re.I)
+ASKS_ODDS = re.compile(r"\b(odds|chances?|likelihood|probability|percent\w*|how (?:much|likely|many))\b", re.I)
+SAME_AGAIN = re.compile(r"^\W*(?:on|at|in|by|for) [^:%]{2,60}: ", re.I)                    # "On Monday, at Oakport: unlikely (35%)" after the same line's Sunday
+HIGH_WIND = re.compile(r"\bhigh(?:est)?(?= (?:winds?|gusts?|surf|seas|waves?|water)\b)", re.I)        # "high winds" is no temperature
 WHAT_ELSE = re.compile(r"\b(members?|runs?|storms?|warning|watch|advisory|power|roads?|delays?|surge|tide|humidity)\b", re.I)
 
 
@@ -38,7 +40,8 @@ def _c() -> dict:
 
 
 def kinds(text: str) -> list[str]:
-    return [k for k, pat in _c()["kinds"].items() if re.search(pat, str(text or ""), re.I)]
+    text = HIGH_WIND.sub("strong", str(text or ""))
+    return [k for k, pat in _c()["kinds"].items() if re.search(pat, text, re.I)]
 
 
 def _value(n: str) -> float:
@@ -54,7 +57,7 @@ def _sentences(text: str) -> list[str]:
 
 def parts(question: str, said: str = "") -> list[dict]:
     """What the question asks for."""
-    c, out = _c(), []
+    c = _c()
     text = " ".join(str(question or "").split())
     named = [k for k in kinds(text) if k != "sky"]
     if not named and re.search(c["not_a_forecast"], text, re.I):     # "Why do the models disagree?" asks for reasons, not a number
@@ -62,6 +65,17 @@ def parts(question: str, said: str = "") -> list[dict]:
     if said and not named and not re.search(c["wants"]["change"], text, re.I):
         before = parts(said)
         return before + ([] if any(p["want"] == "general" for p in before) else [{"want": "general"}])
+    advice = [s for s in _sentences(text) if ASKS_ADVICE.search(s)]
+    if advice:
+        # a sentence that asks what to do asks for no odds unless it says so; the rest of the question is read as ever
+        rest = " ".join(s for s in _sentences(text) if s not in advice or ASKS_ODDS.search(s))
+        more = _asked(rest, kinds(rest)) if any(re.search(pat, rest, re.I | re.M) for pat in c["wants"].values()) else []
+        return [{"want": "advice"}] + more + [{"want": "about", "kind": k} for k in named if k not in {p.get("kind") for p in more}]
+    return _asked(text, named)
+
+
+def _asked(text: str, named: list[str]) -> list[dict]:
+    c, out, named = _c(), [], [k for k in named if k != "sky"]
     for want in ("chance", "amount", "timing", "daily", "change"):
         if not re.search(c["wants"][want], text, re.I | re.M):
             continue
@@ -86,7 +100,7 @@ def parts(question: str, said: str = "") -> list[dict]:
 
 
 def _has(kind: str, text: str) -> bool:
-    return bool(re.search(_c()["kinds"][kind], text, re.I))
+    return kind in kinds(text)
 
 
 def _says_line(line: str, sentence: str) -> bool:
@@ -105,6 +119,10 @@ def _about(k: str, sents: list[str], i: int) -> bool:
 def _covered(p: dict, sents: list[str], alone: bool = False) -> bool:
     want, k = p["want"], p.get("kind")
     mine = [s for i, s in enumerate(sents) if k and (_about(k, sents, i) or alone and want in ("amount", "timing") and not kinds(s) and re.search(r"\d", s))]
+    if want == "advice":
+        return True
+    if want == "about":
+        return any(_has(k, s) for s in sents)
     if want == "general":
         text = " ".join(sents)
         return all(any(_has(k, text) for k in ([need] if isinstance(need, str) else need)) for need in _c()["general_needs"])
@@ -130,7 +148,8 @@ def _covered(p: dict, sents: list[str], alone: bool = False) -> bool:
 
 SAY = {"chance": "the chance of {k} as a percentage", "amount": "how much {k}, as an amount or a range",
        "timing": "when the {k} starts or stops", "daily": "the chance of {k} for each day, day by day",
-       "change": "what the chance of {k} was before and what it is now", "general": "the general weather: temperatures, rain or snow, and wind"}
+       "change": "what the chance of {k} was before and what it is now", "general": "the general weather: temperatures, rain or snow, and wind",
+       "advice": "what to do, as a plain call", "about": "what the {k} will do"}
 NAME = {"temp": "a freeze, cold or heat", "thunder": "thunderstorms", "flood": "flooding", "sky": "cloud or sun"}
 
 
@@ -146,7 +165,7 @@ def unlabelled(answer: str) -> list[str]:
     out, last = [], -9                        # `last`: the newest sentence that names its weather, or leans on one that does
     for i, x in enumerate(s):
         # "That's 35%", "the European says 45%", "an inch or more: 20%" lean on the sentence before
-        leans = i - last == 1 and (re.search(r"^\W*(that|it|those|this)\b|\bit(['’]s| is| was)\b|\b(european|american|canadian|weathernext)\b", x, re.I) or LINE.search(x) or OTHER_DAYS.search(x))
+        leans = i - last == 1 and (re.search(r"^\W*(that|it|those|this)\b|\bit(['’]s| is| was)\b|\b(european|american|canadian|weathernext)\b", x, re.I) or SAME_AGAIN.search(x) or LINE.search(x) or OTHER_DAYS.search(x))
         if PCT.search(x) and not kinds(x) and not WHAT_ELSE.search(x) and not leans:
             out.append(x[:160])
         elif kinds(x) or leans and PCT.search(x):
@@ -154,16 +173,17 @@ def unlabelled(answer: str) -> list[str]:
     return out
 
 
-def check(question: str, answer: str, said: str = "", want: list[dict] | None = None) -> dict:
+def check(question: str, answer: str, said: str = "", want: list[dict] | None = None, details: str = "") -> dict:
     """{ok, parts, missing [part], cant [part], unlabelled [sentence], lead}."""
     asked = want if want is not None else parts(question, said)
     sents = _sentences(answer)
     alone = len({p.get("kind") for p in asked}) == 1
-    gone = [p for p in asked if not _covered(p, sents, alone)]
-    cant = [p for p in gone if any(CANT.search(s) for s in sents)]
+    whole = sents + _sentences(details)
+    gone = [p for p in asked if not _covered(p, whole, alone)]
+    cant = [p for p in gone if any(CANT.search(s) for s in whole)]
     named = {p["kind"] for p in asked if p.get("kind")}
     first = next((s for s in sents if PCT.search(s) and kinds(s)), None)
-    general = any(p["want"] == "general" for p in asked) and not any(p.get("line") for p in asked)
+    general = any(p["want"] in ("general", "advice") for p in asked) and not any(p.get("line") for p in asked)
     lead = first[:160] if named and first and not general and not (named & set(kinds(first))) else None
     un = unlabelled(answer)
     return {"ok": not gone and not un and not lead, "parts": asked, "missing": [p for p in gone if p not in cant], "cant": cant,

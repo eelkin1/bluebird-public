@@ -74,3 +74,12 @@ def test_bundle_has_quick_takes_and_what_was_due():
 def test_days_before_the_start_date_list_no_due_runs():
     bd = triage.bundle(date(2026, 12, 8), Refs({MAIN: {}}))
     assert bd["due"] == [] and any("not listed before" in x for x in bd["not_covered"])
+
+
+def test_bundle_has_chat_answers_about_what_to_do():
+    ask = {"action": "ask", "status": "done", "mode": "chat", "done_utc": "2026-12-22T15:01:00Z"}
+    f = files() | {"requests/2026-12/q-aaaaaa-2612221500.json": json.dumps(ask | {"text": "Should I go running Sunday or Monday?", "answer_md": "Rain is likely on both days."}),
+                   "requests/2026-12/q-bbbbbb-2612221500.json": json.dumps(ask | {"text": "Will it rain Sunday?", "answer_md": "Yes, 70%."})}
+    bd = triage.bundle(date(2026, 12, 22), Refs({MAIN: f}))
+    assert [a["question"] for a in bd["advice"]] == ["Should I go running Sunday or Monday?"]          # only those that asked what to do
+    assert "rule Q-4" in triage.bundle_md(bd) and "Rain is likely on both days." in triage.bundle_md(bd)

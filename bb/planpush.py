@@ -135,6 +135,21 @@ def told_today(card: dict, rec: dict, hist: list[dict], now: datetime, p: float 
     return False
 
 
+def covered(hist: list[dict], now: datetime, root: Path) -> set[str]:
+    """The plans a push today already spoke for"""
+    out = set()
+    for h in today_pushes(hist, now):
+        pid = h.get("plan_id")
+        if not pid and h.get("kind") == "briefing_ready" and h.get("case"):
+            try:
+                pid = json.loads((root / "cases" / str(h["case"]) / "question.json").read_text()).get("plan_id")
+            except (OSError, ValueError):
+                pid = None
+        if pid and h.get("p") is not None:
+            out.add(pid)
+    return out
+
+
 def plan_told(hist: list[dict], plan_id: str) -> list[dict]:
     """Pushes that gave this plan's own number, oldest first."""
     return sorted((h for h in hist if h.get("plan_id") == plan_id and h.get("status") in SENT and h.get("p") is not None
@@ -283,6 +298,16 @@ def general_events(place: dict, rec: dict) -> list[tuple[dict, float | None]]:
     return sorted(best.values(), key=lambda x: -x[1])
 
 
+def _unnamed(riders: list[dict], out: list[dict] | None) -> list[dict]:
+    """The riders still to be said"""
+    names = {g["name"] for g in out or []}
+    return [r for r in riders if r.get("p_max") is not None or r.get("official") not in names]
+
+
+def _rode(card: dict, rec: dict, now: datetime, line: str) -> bool:
+    return _also(card, rec, now) in line or (card.get("p_max") is None and bool(card.get("official")) and card["official"] in line)
+
+
 def trip_events(place: dict, rec: dict) -> list[tuple[dict, float | None]]:
     """A snow trip's own questions with the models' numbers: 1 in and 4 in of snow over the stay."""
     rows = [r for r in rec.get("trip_days") or [] if r["place"] == place["id"]]
@@ -304,11 +329,11 @@ def plan_line(place: dict, rec: dict, hist: list[dict], now: datetime, riders: l
     if not snowy:
         return _general_line(place, rec, hist, now, riders)
     evs = trip_events(place, rec)
-    row = stay(rec, place["id"])
+    row, out = stay(rec, place["id"]), pushofficial.standing(evs, now)
     c = pushwords.call(evs, now, place.get("plan_type") or "trip", starts_utc=starts(row),
                        before=before(hist, place["id"], evs[0][0], now),
-                       fallen=inch(row, now), official=pushofficial.standing(evs, now),
-                       also=[_also(r, rec, now) for r in riders if r["group"] not in ("snow", "snow_major")])
+                       fallen=inch(row, now), official=out,
+                       also=[_also(r, rec, now) for r in _unnamed(riders, out) if r["group"] not in ("snow", "snow_major")])
     if c is None:
         return None
     days = [r for r in rec["trip_days"] if r["place"] == place["id"] and r.get("date") != "stay"
@@ -321,7 +346,7 @@ def plan_line(place: dict, rec: dict, hist: list[dict], now: datetime, riders: l
     if major and "4 inches or more" not in line:
         line = pushwords.fit([line], [_also(major, rec, now)])
     # the plan's own number covers its 1 in snow case; any other Heads-up only rides when its words fitted
-    rode = [r for r in riders if r["group"] == "snow" or _also(r, rec, now) in line
+    rode = [r for r in riders if r["group"] == "snow" or _rode(r, rec, now, line)
             or (r["group"] == "snow_major" and "4 inches or more" in line)]
     return {"line": line, "p": evs[0][1], "lead_event": event_note(*evs[0]), "likely_utc": starts(row),
             "inch_utc": (inch(row, now) or {}).get("likely_utc"), "events": [event_note(*evs[i]) for i in c["said"] if i < len(evs)] + [event_note(card_event(r, rec), r.get("p_max")) for r in rode],
@@ -332,13 +357,14 @@ def _general_line(place: dict, rec: dict, hist: list[dict], now: datetime, rider
     evs = general_events(place, rec)
     said = {(e["variable"], e["threshold"]["value"]) for e, _ in evs}
     also = [r for r in riders if r.get("p_max") is None or (card_event(r, rec).get("variable"), group_line(r["group"])) not in said]
+    out = pushofficial.standing(evs, now) if evs else None
     c = pushwords.call(evs, now, place.get("plan_type") or "trip", before=before(hist, place["id"], evs[0][0], now) if evs else None,
-                       official=pushofficial.standing(evs, now), also=[_also(r, rec, now) for r in also]) if evs else None
+                       official=out, also=[_also(r, rec, now) for r in _unnamed(also, out)]) if evs else None
     if c is None:
         return None
     lead, notes = evs[c["lead"]], [event_note(*evs[i]) for i in c["said"]]
     told = {(n["variable"], n["value"]) for n in notes}
-    rode = [r for r in riders if _also(r, rec, now) in c["line"] or (GROUP_VAR.get(r["group"], ("",))[0], group_line(r["group"])) in told]
+    rode = [r for r in riders if _rode(r, rec, now, c["line"]) or (GROUP_VAR.get(r["group"], ("",))[0], group_line(r["group"])) in told]
     return {"line": c["line"], "p": lead[1], "lead_event": event_note(*lead), "likely_utc": None, "inch_utc": None,
             "events": notes + [event_note(card_event(r, rec), r.get("p_max")) for r in rode if r in also], "rode": [r["id"] for r in rode]}
 
@@ -349,7 +375,7 @@ def morning(rec: dict, hist: list[dict], now: datetime, root: Path, heads: list[
     out = []
     from bb import plans, wants
     reg = plans.read_registry(root)
-    done = {h.get("plan_id") for h in today_pushes(hist, now) if h.get("p") is not None}
+    done = covered(hist, now, root)
     for p in active_plans(rec, now):
         if p["id"] in done or desk_working(p["id"], now, root):
             continue
@@ -497,5 +523,5 @@ def changed_line(place: dict, rec: dict, last: dict, c: dict, now: datetime) -> 
         timing = f"Likely starting {pushwords.clock(c['start_utc'])}."
     if "timing" in c["why"]:
         timing = f"Likely there by {pushwords.clock(c['inch_utc'])}, was {pushwords.clock(last['inch_utc'])}."
-        return pushwords.fit([head, timing, pushofficial.sentence(out, name), a["do"]], [])
-    return pushwords.fit([head, pushofficial.sentence(out, name), a["do"]], [_inch(evs) if at and evs[0][1] is not None else None, timing])
+        return pushwords.fit([head, timing, pushofficial.fitted(out, name, int(pushwords.cfg()["max_chars"]) - len(head) - len(a["do"]) - 2), a["do"]], [])
+    return pushwords.fit([head, pushofficial.fitted(out, name, int(pushwords.cfg()["max_chars"]) - len(head) - len(a["do"]) - 2), a["do"]], [_inch(evs) if at and evs[0][1] is not None else None, timing])

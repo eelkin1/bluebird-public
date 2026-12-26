@@ -309,6 +309,8 @@ def _place_at(key: str | None) -> tuple[float, float] | None:
     if m:
         return int(m.group(1)) / 100, -int(m.group(2)) / 100
     p = config.load("places")["places"].get(key)
+    if not p:                    # the daily skill questions' airports are scored too, and only their own list has them all
+        p = next((q for q in config.load("skillq")["fixed"]["places"] if f"k{q['asos'].lower()}" == key), None)
     return (p["lat"], p["lon"]) if p else None
 
 

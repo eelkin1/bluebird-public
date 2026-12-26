@@ -91,7 +91,7 @@ def fmt(value, f: str, kind: str) -> str:
     if f == "quote":
         return f"\u201c{value['what']}\u201d ({value['source_host']}, unofficial: {value['url']})"
     if (f == "line") != (kind == "event"):
-        raise refs.RefError("the line format is only for q-<event>.line, and q-<event>.line only takes line")
+        raise refs.RefError("the line format is only for q-<event>.line and fail-<N>.sign, and they only take line")
     if f == "line":
         return value
     if (f in PROB_FORMATS or f == "share") and not 0 <= value <= 1:

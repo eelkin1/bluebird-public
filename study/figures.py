@@ -208,7 +208,7 @@ def numbers(raw, R, st, now) -> dict:
             if fh[-1] <= 72 and len(six) >= 2:
                 x["gfs"] = float(sum(G["p", h][i] for h in six)) / 25.4 if kind in WATER else float(f((max if kind == "high" else min)(G["t", h][i] for h in six)))
             if kind == "heavy":
-                x |= {f"blend_{n}": float(raw["quarter"][run, d][i]) / 100 for n, run in (("new", 0), ("13", 12), ("19", 18))} | {"blend_any": out["rain", d]["blend_new"], "blend_water": out["rain", d]["blend_water"]}
+                x |= {f"blend_{n}": float(raw["quarter"][run, d][i]) / 100 for n, run in (("new", 0), ("13", 12), ("19", 18)) if (run, d) in raw["quarter"]} | {"blend_any": out["rain", d]["blend_new"], "blend_water": out["rain", d]["blend_water"]}
             elif kind == "rain":
                 x["nws"] = pf["pop", v] / 100 if ("pop", v) in pf else None
                 for run in ("new", *RUNS):

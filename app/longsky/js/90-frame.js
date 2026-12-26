@@ -23,6 +23,9 @@ function lsUnder() {
     n.inert = qs.some((q) => x > q.left && x < q.right && y > q.top && y < q.bottom);
   }
 }
+/** The credit stands at the end of the words, above the room kept for the Ask bar; on the Mac's Today, along the bottom edge.
+ *  The storm map carries its own (84-storm.js); the live sky is satellite, radar and an American model, with nothing European in it. */
+creditSpot = (node) => node.matches(".pg-storm, .pg-sky") ? null : node.matches(".ls-today.wide") ? node : [...node.querySelectorAll(".ls-sheet, .ls-plans")].pop() || node;
 previewNote = () => null;                                    // the test copy says so at the foot of Today and on Status
 viewTitle = function (r) { return r.sub === "sky" ? "Live sky" : r.sub === "storm" ? "Storms" : !r.sub && r.tab === "dashboard" ? "Today" : lsLiveTitle(r); };
 for (const n of document.querySelectorAll("#rail .brand .logo")) n.replaceChildren(lsBird("bluebird"));

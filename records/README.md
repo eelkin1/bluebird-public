@@ -19,3 +19,12 @@ model is missing.
 Sources: NOAA's GEFS (public domain), ECMWF open data (CC BY 4.0) and Environment and Climate Change Canada's GEPS through
 [Open-Meteo.com](https://open-meteo.com) (CC BY 4.0), each turned into a snow chance by `bb`. Results are NOAA's daily snowfall
 measurements; Hyannis uses a nearby volunteer station because the airport doesn't measure snow.
+
+This service is based on data and products of the European Centre for Medium-Range Weather Forecasts (ECMWF). Copyright © 2026
+ECMWF. Source: [www.ecmwf.int](https://www.ecmwf.int). This ECMWF data is published under a
+[Creative Commons Attribution 4.0 International (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/) licence. Bluebird has
+modified it. ECMWF does not accept any liability whatsoever for any error or omission in the data, their availability, or for
+any loss or damage arising from their use.
+
+Data Source: [Environment and Climate Change Canada](https://eccc-msc.github.io/open-data/en/licence/). Bluebird has modified it.
+[Weather data by Open-Meteo.com](https://open-meteo.com/) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).

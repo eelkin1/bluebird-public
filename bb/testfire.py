@@ -90,7 +90,7 @@ def results(test: str | None = None, ref: str = "origin/main", fetch: bool = Tru
                         capture_output=True, text=True)
     out = []
     for name in sorted(ls.stdout.split(), reverse=True):
-        if not name.endswith(".json") or name.startswith(("facts-", "usage-")):
+        if not name.endswith(".json") or name.startswith(("facts-", "usage-", "stations-")):
             continue
         doc = json.loads(subprocess.run(["git", "show", f"{ref}:ops/runs/testfire/{name}"], cwd=REPO,
                                         capture_output=True, text=True).stdout or "{}")

@@ -37,7 +37,7 @@ if __package__ in (None, ""):
 
 from bb import baseline as bbbase  # noqa: E402
 from bb import case as bbcase  # noqa: E402
-from bb import cards, config, ens, events, grib, icelive, nbmthunder, nbmwin, net, omline, output, point, quickpull, runmeta, snowens, snowfamilies, townlive, wpc, yrlive  # noqa: E402
+from bb import cards, config, engine, ens, events, grib, icelive, nbmthunder, nbmwin, net, omline, output, point, quickpull, runmeta, snowens, snowfamilies, townlive, wpc, yrlive  # noqa: E402
 from bb import history as bbhist  # noqa: E402
 from bb.output import atomic_write  # noqa: E402
 
@@ -316,11 +316,14 @@ def pull(case_id: str, run: str, now: datetime | None = None, getter=grib.http_g
             try:
                 recs = [m for m in members if m["point"] == key]
                 more = townlive.more_members(ev, recs, now, getter) if members_fn is None else []
-                town, why = townlive.temp_entry(ev, [x for m in recs + more for x in events.from_ens(m)], town_rows[key])
+                town, why = townlive.temp_entry(ev, [x for m in recs + more for x in events.from_ens(m)], town_rows[key], now=now)
             except Exception as x:  # noqa: BLE001 - the number then stays as it was
                 town, why = None, f"town temperature curve: {type(x).__name__}: {x}"[:140]
             gaps += [f"{eid} {why}"] if why else []
             day = (day or {}) | {"town": town} if town else day
+        if ev.kind == "precip_total" and (code := engine.rain(ev, now)):
+            day = (day or {}) | {"engine": code}
+            gaps += [f"{eid} trained code: {code['why']}; the plain Blend stands in"] if code.get("why") else []
         if ev.kind == "ice_total":                                     # level D2 part 3 (bb.icelive)
             try:
                 ice, why = icelive.entry(ev, now) if deadline is None or time.monotonic() < deadline - ICE_S else (None, "freezing rain from the ensembles: skipped, out of time")

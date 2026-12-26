@@ -414,6 +414,18 @@ def _who_thinks(seats: list[str]) -> str:
     return "The forecasters think"
 
 
+def _failure(rdir: Path) -> dict | None:
+    """The one way it could fail that the briefing names (bb.failsigns; only with the forecasters' new jobs on)."""
+    x = ((_load(rdir / "failures.json") or {}).get("failures") or [None])[0]
+    if not x:
+        return None
+    plain = lambda s: re.sub(r"\b(?>\d+(?:[.,:]\d+)*)(?!\s*[ap]m\b)", "[n]", re.sub(r"[<>{}|]", "", s or "")).strip().rstrip(".")  # noqa: E731
+    ask = f"in one or two plain sentences, how the forecast could fail ({seat_title(x['seat'])}: {plain(x['how'])})"
+    if x.get("do"):
+        ask += f", and what he should do if it starts to ({plain(x['do'])})"
+    return {"slot": ask + ("; code names the first sign after it" if x.get("line") else "; name the first thing he would notice, in words"), "sign": bool(x.get("line"))}
+
+
 def build(case_id: str, run_id: str, wn3_ref: str | None = None, partial_gaps: list[str] | tuple = (),
           words_only: bool = False, official_ref: str | None = None,
           now: datetime | None = None) -> tuple[str, list[str]]:
@@ -462,14 +474,17 @@ def build(case_id: str, run_id: str, wn3_ref: str | None = None, partial_gaps: l
                     f"{'too high' if float(w['p']) < float(asm[e]['p_base']) else 'too low'}:") + " "
                   + slot("why, in the forecasters' plain words" + ("" if e == head else f", naming the {e} question"))
                   + " " + c(f"Without {them}, {ref(f'q-{e}.line', 'line')} is {ref(f'asm-{e}.without.p', 'pctword')}."), ""]
+    fail = _failure(rdir)
+    if fail:
+        after += [c("**How this could go wrong:**") + " " + slot(fail["slot"]) + (" " + c(f"The first sign would be {ref('fail-0.sign', 'line')}.") if fail["sign"] else ""), ""]
     first_unnumbered = bool(head) and evs[0] != head
     top = ("above the fold, for his phone: the answer to his question as he asked it, "
            + (f"first answering {evs[0]} plainly in words, then the nearest number, "
               f"{ref(f'asm-{head}.p_team', 'pctword')} for {head}, as the headline, naming {ref(f'q-{head}.line', 'line')}; " if first_unnumbered else
               f"with the team number {ref(f'asm-{head}.p_team', 'pctword')} as the headline, naming {ref(f'q-{head}.line', 'line')}; " if head else
               "plainly, in words; ")
-           + "why in two to four plain sentences; what would change it and when (his time zone too); "
-             "what to do only if a plan of his depends on it")
+           + "why in two to four plain sentences; " + ("" if fail else "what would change it and when (his time zone too); ")
+           + "what to do only if a plan of his depends on it")
     if partial_gaps:
         top += "; one plain sentence on missing data only if it matters to the answer (" + \
                "; ".join(partial_gaps)[:200] + ")"

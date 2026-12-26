@@ -47,7 +47,7 @@ def _ask(r: dict) -> str:
         return f"Any {w}" if line <= least else f"{_amount(r, line)} or more of {w}"
     if r["units"] == "K":
         return f"{_amount(r, line)} or {'warmer' if up else 'colder'}" if "=" in r["op"] else f"{'Above' if up else 'Below'} {_amount(r, line)}"
-    return f"{_amount(r, line)} or {'more' if up else 'less'}"
+    return ("Gusts of " if w == "wind" else "") + f"{_amount(r, line)} or {'more' if up else 'less'}"
 
 
 def _happened(storm: dict) -> str:
@@ -62,7 +62,7 @@ def _happened(storm: dict) -> str:
     return {"low": f"It got down to {_amount(r, v)}.", "high": f"It got up to {_amount(r, v)}.", "wind": f"Gusts reached {_amount(r, v)}."}.get(w, "")
 
 
-def asked(storm: dict) -> list[dict]:
+def asked(root: Path, storm: dict) -> list[dict]:
     """The storm's questions as small tables: a row for everyone, a column for each day it was asked, the day's last answer in each.
     The same line over the same days is one question, however often it was asked; ones no forecaster answered are left out."""
     seats, by = lookback.cfg()["seats"], defaultdict(list)
@@ -81,10 +81,8 @@ def asked(storm: dict) -> list[dict]:
         ds = sorted(days)[-6:]
         rows = [{"who": w, "name": "Bluebird's final number" if w == "desk_team" else lookback._name(w), "forecaster": w in seats, "pct": [said[w].get(d) for d in ds]}
                 for w in [*seats, *BESIDE] if any(d in said.get(w, {}) for d in ds)]
-        ask = _ask(rs[-1])
+        ask = _ask(rs[-1]) or lookback._cut(lookback._wording(root, rs[-1]), 90)       # an amount this can't put in words still shows
         ask = ask[:1].upper() + ask[1:]
-        if not ask:
-            continue
         if lines.count(k[:2]) > 1:                   # the same amount asked about two spans of days: say which
             a, b = _local(min(lookback._t(r["start_utc"]) for r in rs)), _local(lookback._t(rs[-1]["end_utc"]) - timedelta(hours=1))
             ask += f", {a:%a} {_date(a)}" + ("" if a.date() == b.date() else f" to {b:%a} {_date(b)}")
@@ -102,7 +100,7 @@ def event(root: Path, storm: dict) -> dict:
         first = last
     obvious = all(abs(r["p"] - r["happened"]) <= lookback.cfg()["review"]["plain"] for r in storm["rows"] if r["who"] in lookback.cfg()["seats"])
     return {"id": storm["id"], "title": f"{TITLE.get(storm['weather'], storm['weather'].title())}, {_place(storm['place'])}",
-            "when": _date(first) if first.date() == last.date() else f"{_date(first)} to {_date(last)}", "result": _happened(storm), "questions": asked(storm),
+            "when": _date(first) if first.date() == last.date() else f"{_date(first)} to {_date(last)}", "result": _happened(storm), "questions": asked(root, storm),
             "why": plain.get("why") or v.get("why") or ("Every forecaster was sure of this one, and right." if obvious else "The reasons are written the morning after it ends."),
             "said": [{"who": w, "name": lookback._name(w), "line": each[w]} for w in lookback.cfg()["seats"] if each.get(w)]}
 
