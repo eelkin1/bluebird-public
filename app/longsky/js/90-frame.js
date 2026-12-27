@@ -1,19 +1,20 @@
-/* ------------------------------------------------------------------ the frame: five tabs, the Ask bar, page titles */
+/* ------------------------------------------------------------------ the frame: the tabs, the Ask bar, page titles */
 const lsLiveChrome = renderChrome, lsLiveTitle = viewTitle;
 kvTabShown = () => { const a = document.querySelector('#tabs a[data-tab="kville"]'); if (a) a.hidden = true; };      // K-ville lives with the plans now, in season too; its own page stays at #kville
 document.querySelector('#tabs a[data-tab="dashboard"]').after(h("a", { href: "#storm", "data-tab": "storm" }, h("span.ic", { "data-icon": "storms" }), h("span.lb", "Storms"), h("span.bar")));
 renderChrome = function () {
   lsLiveChrome();
-  const r = state.route, words = { dashboard: "Today", plans: "Plans", briefings: "Briefings", scorecard: "Scorecard" };
+  const r = state.route, own = ["storm", "public"], words = { dashboard: "Today", plans: "Plans", briefings: "Briefings", scorecard: "Scorecard" };
   for (const a of document.querySelectorAll("#tabs a")) {
     const t = a.dataset.tab; a.querySelector(".lb").textContent = words[t] || a.querySelector(".lb").textContent;
-    if (r.sub === "storm") { if (t === "storm") a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); } else if (t === "storm") a.removeAttribute("aria-current");
+    if (own.includes(r.sub)) { if (t === r.sub) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); } else if (own.includes(t)) a.removeAttribute("aria-current");
     if (t === "plans" && (r.tab === "kville" || r.sub === "plan")) a.setAttribute("aria-current", "page");
   }
   $("ask-input").placeholder = "Ask, plan, or change anything";
   const s = lsStatusButton(); s.id = "ls-top-status"; const old = $("ls-top-status"); if (old) morph(old, s); else $("top").append(s);
   lsLayout();
   lsUnder();
+  lsPublicShow();
 };
 /** Mac: what an open panel or the chat covers can't be reached with the keyboard either. */
 function lsUnder() {
@@ -25,9 +26,9 @@ function lsUnder() {
 }
 /** The credit stands at the end of the words, above the room kept for the Ask bar; on the Mac's Today, along the bottom edge.
  *  The storm map carries its own (84-storm.js); the live sky is satellite, radar and an American model, with nothing European in it. */
-creditSpot = (node) => node.matches(".pg-storm, .pg-sky") ? null : node.matches(".ls-today.wide") ? node : [...node.querySelectorAll(".ls-sheet, .ls-plans")].pop() || node;
+creditSpot = (node) => node.matches(".pg-storm, .pg-sky, .pg-public") ? null : node.matches(".ls-today.wide") ? node : [...node.querySelectorAll(".ls-sheet, .ls-plans")].pop() || node;
 previewNote = () => null;                                    // the test copy says so at the foot of Today and on Status
-viewTitle = function (r) { return r.sub === "sky" ? "Live sky" : r.sub === "storm" ? "Storms" : !r.sub && r.tab === "dashboard" ? "Today" : lsLiveTitle(r); };
+viewTitle = function (r) { return r.sub === "sky" ? "Live sky" : r.sub === "storm" ? "Storms" : r.sub === "public" ? "Public Dashboard" : !r.sub && r.tab === "dashboard" ? "Today" : lsLiveTitle(r); };
 for (const n of document.querySelectorAll("#rail .brand .logo")) n.replaceChildren(lsBird("bluebird"));
 for (const n of document.querySelectorAll("#tabs [data-icon]")) n.replaceChildren(icon(n.dataset.icon, 24));
 { const go = $("ask-send").querySelector("svg"); if (go) go.replaceWith(icon("send", 20)); }

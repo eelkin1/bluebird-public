@@ -1,4 +1,4 @@
-# The past-mornings pull of WeatherNext 3 for the engine's second version (bb/wn3history.py, ops/prereg/engine-wn3.md). One job, run once.
+# The past-mornings pull of WeatherNext 3 for the engine's second version (bb/wn3history.py, ops/prereg/engine-wn3.md). One job, run once; `daily` is a second one, every morning.
 branch: claude/wn3-history
 clean_from: 2026-07-01
 temperature: station_head_temperature_2m
@@ -16,3 +16,6 @@ rain:
     total_precipitation_1hr: [mean, p90]
 also: [0, 3]
 workers: 12
+# Every morning from from_day on, for the second version that runs silently beside the engine (bb/enginewn3.py; ops/prereg/engine-wn3-live.md), saved
+# under new/. The engine's run reads it at about 6:05 am in New York, so a run not whole by `until` is left for the next day, for teaching only.
+daily: {from_day: 2026-12-25, days: [0, 1, 2, 3, 4], until: "05:55", tz: America/New_York}

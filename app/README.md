@@ -16,6 +16,8 @@
 - The Storm Table (`#storm`, `#storm-<spot>`): `app/longsky/js/84-storm.js` (page) and `83-storm3d.js` (drawing), from the card
   `now/storm/<spot>` and its parts in `scenes`. It is the Storms tab: one storm at a time, chosen by the buttons at the top (`more` on the card). The hourly run makes it last, after everything else (`bb/stormrun.py`; switch, time limits
   and all settings in `config/stormtable.yaml`; records in `ops/runs/storm/`). "The team's take" on that page is the card `now/stormteam/<spot>` (`bb/stormteam.py`). "How each model has moved" is the card `now/stormtrend/<spot>` (`bb/stormtrend.py`, `config/stormmodels.yaml`), drawn by `app/longsky/js/85-stormtrend.js`. The storm glides between the models' six-hour steps; every printed number is from a real step. The map comes from `data/world/`, for any place on Earth.
+- Public Dashboard (`#public`): `app/longsky/js/87-public.js`, a tab only the owner's own copy has. `own_tab` in `config/longsky.yaml` names a folder with `tab.js`, `tab.css` and `tab.html`, which
+  `bb/pagebuild.py` builds in; it draws inside a shadow root, so the chat doesn't read it. No folder, no tab.
 - A full briefing's own page: `app/longsky/js/61-briefpage.js` shows what the Briefing Designer made (`bb/designer.py`, `.claude/agents/briefing-designer.md`,
   settings in `config/briefpage.yaml`), in a frame, with the written briefing under it. Tests: `app/longsky/tests/briefpage.test.js`.
 - Land: the hourly run bakes the ground under each new place once (`bb/land.py`, `land.per_run` in `config/longsky.yaml`) into `scenes`

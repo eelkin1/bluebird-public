@@ -56,7 +56,7 @@ body[data-ls="sky"] #view { padding: 0; max-width: none; display: block; }
 .ls-day p { margin-top: 8px; font-size: 17px; line-height: 1.45; font-weight: 500; } .ls-day p.hilo { font-size: 15px; }
 .ls-big { display: block; margin-top: 18px; } .ls-big b { display: block; font: 300 58px/1 var(--sans); letter-spacing: -2px; } .ls-big.lead b { font-size: 104px; line-height: .95; letter-spacing: -5px; margin-left: -5px; } .ls-big span { font-weight: 600; font-size: 17px; line-height: 1.35; display: block; }
 .ls-ribbon { position: absolute; left: 0; color: #2b1f00; display: block; height: 40px; }
-.ls-ribbon span, .ls-ribbon.flat { display: inline-flex; align-items: center; gap: 8px; margin-left: 44px; height: 40px; border-radius: 20px; padding: 0 15px 0 11px; font: 700 15px var(--sans); white-space: nowrap; background: var(--sun); }
+.ls-ribbon span, .ls-ribbon.flat { display: inline-flex; align-items: center; gap: 8px; margin-left: 44px; height: 40px; border-radius: 20px; padding: 0 15px 0 11px; font: 700 15px/1.15 var(--sans); max-width: calc(100vw - 56px); background: var(--sun); }
 .ls-ribbon.flat { position: static; margin: 16px 0 0; }
 .ls-ribbon i { position: absolute; width: 7px; border-radius: 4px; background: var(--sun); }
 .ls-ribbon.blue { color: #0b2a55; } .ls-ribbon.blue span, .ls-ribbon.blue i, .ls-ribbon.blue.flat { background: var(--ice); }
@@ -98,7 +98,7 @@ body[data-ls="sky"] #view { padding: 0; max-width: none; display: block; }
   .wide .ls-linehit { display: none; }
   .wide .ls-day::before { inset: -20px -46px -30px -46px; background: radial-gradient(closest-side, rgba(13,29,66,.5), rgba(13,29,66,0)); } .wide .ls-day h2 { font-size: 24px; line-height: 1.1; } .wide .ls-day p { font-size: 15px; line-height: 1.42; margin-top: 3px; } .wide .ls-day p:not(.hilo) { display: -webkit-box; -webkit-line-clamp: var(--day-lines, 6); -webkit-box-orient: vertical; overflow: hidden; } .wide .ls-day p.hilo { font-size: 14px; }
   .wide .ls-big { display: flex; align-items: center; gap: 10px; margin: 0; } .wide .ls-big b, .wide .ls-big.lead b { font-size: 46px; line-height: 1.05; letter-spacing: -2px; margin: 0; flex: none; } .wide .ls-big span { font-size: 15px; line-height: 1.25; }
-  .wide .ls-ribbon { height: 34px; } .wide .ls-ribbon span { margin: 0; width: 100%; height: 34px; overflow: hidden; } .wide .ls-ribbon bdi { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .wide .ls-ribbon i { display: none; }
+  .wide .ls-ribbon { height: 34px; } .wide .ls-ribbon span { margin: 0; width: 100%; max-width: none; height: 34px; overflow: hidden; } .wide .ls-ribbon bdi { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .wide .ls-ribbon i { display: none; }
   .wide .ls-plans { display: none; }
 }
 /* new messages on the Mac: beside the headline; in a small window a pill in the top row. The week keeps its height. */
@@ -327,7 +327,7 @@ body:has(.pg-storm) { background: #1a2026; overflow: hidden; }
 @media (min-width: 900px) {
   .chat-open .ls-page { padding-right: 438px; } .chat-open .ls-page .ls-sheet { columns: 1; border-radius: 28px 28px 0 0; padding: 16px 32px 60px; } .chat-open .ls-page { grid-template-columns: minmax(330px, 42%) 1fr; }
   .chat-open .ls-newswrap { visibility: hidden; } @media (min-width: 1360px) { .chat-open .ls-newswrap { visibility: visible; right: 470px; width: calc(100vw - 1066px); max-width: 400px; } }
-  .chat-open .ls-plansview { padding-right: 474px; } .chat-open .ls-plansview .ls-isles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .chat-open .ls-cols { columns: 1; }
+  .chat-open .ls-plansview { padding-right: 474px; } .chat-open .pg-public { padding-right: 446px; } .chat-open .ls-plansview .ls-isles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .chat-open .ls-cols { columns: 1; }
 }
 .ls-strip[hidden] { display: none; }
 
@@ -353,3 +353,13 @@ body:has(.pg-storm) { background: #1a2026; overflow: hidden; }
 }
 @media (max-width: 899px) and (max-height: 740px) { .st-sheet .credit-line { margin: 0 0 -7px; padding: 2px 0 0; font-size: 10.5px; line-height: 1.2; letter-spacing: -.1px; } }
 @media (min-width: 900px) and (max-width: 980px) { .ls-today.wide > .credit-line { font-size: 11px; } }
+/* Public Dashboard (#public, 87-public.js): its own part draws itself, so this only makes room for the bars */
+body:has(.pg-public) { background: var(--deep); }
+.pg-public { min-height: 100vh; background: linear-gradient(180deg, #1b3d82, var(--deep) 900px); padding: calc(14px + env(safe-area-inset-top)) 0 calc(170px + env(safe-area-inset-bottom)); } .pg-public .ls-top { padding: 0 20px; } #public-page { min-height: 60vh; }
+/* the sixth tab: two lines on a phone and in a narrow window, and the bar's other parts give it room */
+@media (max-width: 899px) { body:has(#tabs a[data-tab="public"]) #tabs a { font-size: 12.5px; letter-spacing: -.1px; } #tabs a[data-tab="public"] .lb { text-align: center; font-size: 11px; line-height: 1.12; } }
+@media (max-width: 359px) { body:has(#tabs a[data-tab="public"]) #tabs a { font-size: 11px; } #tabs a[data-tab="public"] .lb { font-size: 10px; letter-spacing: -.3px; } }
+@media (min-width: 900px) and (max-width: 1620px) { body:has(#tabs a[data-tab="public"]) { #rail { gap: 14px; } #rail .brand .word { display: none; } #tabs a { padding: 0 7px; } .ask { width: 21vw; } } }
+@media (min-width: 900px) and (max-width: 1330px) { body:has(#tabs a[data-tab="public"]) #tabs a .ic { display: none; } }
+@media (min-width: 900px) and (max-width: 1180px) { body:has(#tabs a[data-tab="public"]) { #tabs { gap: 2px; } #tabs a { font-size: 14.5px; padding: 0 5px; } .ask { width: 20vw; } } #tabs a[data-tab="public"] .lb { width: 76px; white-space: normal; font-size: 14px; line-height: 1.15; } }
+@media (min-width: 900px) { .pg-public { padding: 82px 0 40px; } body:has(.pg-public) #view { padding: 0; max-width: none; } }

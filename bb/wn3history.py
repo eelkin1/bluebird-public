@@ -1,14 +1,16 @@
 """WeatherNext 3's past forecasts at the town test's 2,666 towns and 60 airports, for ops/prereg/engine-wn3.md. A one-off job for the example-models
-environment, from Google's free summary files; nothing the desk runs reads it.
+environment, from Google's free summary files; nothing the desk says reads it.
 
     python -m bb.wn3history --minutes 9        the next mornings, saved to the branch in config/wn3history.yaml; run it again until it says DONE
+    python -m bb.wn3history --daily --minutes 9    this morning's run, and any since `daily.from_day` that is missing, for the silent second version (bb/enginewn3.py)
 
 Each morning reads the 00Z run alone, which Google aims to post 7 h 45 min later, before the 6:15 am ET cut-off. Google stores each hour as one map of
 the world, so a morning costs hundreds of maps however few places are wanted. Mornings from `clean_from` on go first, every other one of them, so a pull
 cut short still spans the seasons. A saved morning is never changed and never read twice.
 
 <stamp>.npz holds, for each place in `places()` order: `<high|low>_<p10|p50|p90>_<days>` (hours x places, hundredths of a degree C) and
-`<field>_<number>_<days>` (mm over the twelve hours; see `fold`). also/<stamp>.npz holds the same for the config's `also` days. meta.json holds what Google's files say about themselves.
+`<field>_<number>_<days>` (mm over the twelve hours; see `fold`). also/<stamp>.npz holds the same for the config's `also` days. meta/ holds what Google's files say about themselves.
+new/<yyyymmdd>.npz is a live morning, all of `daily.days`; new/<yyyymmdd>.json says when it was read.
 """
 
 from __future__ import annotations
@@ -21,7 +23,8 @@ import os
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import numpy as np
 
@@ -138,20 +141,66 @@ def about(group: zarr3.Group, cfg: dict) -> dict:
     return {"file": group.meta.get("attributes") or {}, "fields": {n: {"attributes": a.attrs, "dims": a.dims, "chunk": a.unit} for n in names for a in [group.array(n)]}}
 
 
+def google(size: list[int]):
+    """Opens a run's file; `size` adds up what is read."""
+    get = wn3.make_getter(net.Session(run_id=None, use_cache=False))
+
+    def counted(url, rng=None):
+        b = get(url, rng)
+        size[0] += len(b)
+        return b
+    return lambda url: zarr3.Group(url, counted)
+
+
+def zipped(out: dict) -> bytes:
+    b = io.BytesIO()
+    np.savez_compressed(b, **out)
+    return b.getvalue()
+
+
+def daily(minutes: float, store=None, opener=None, clock=lambda: datetime.now(UTC), sleep=time.sleep, say=print) -> str:
+    """This morning first, then any earlier one that is missing. A run still being posted is asked for again until `daily.until`, New York time."""
+    cfg, base, t0 = _cfg(), config.load("wn3"), clock()
+    if base["purged"]:
+        return "STOPPED: WeatherNext is switched off (config/wn3.yaml)"
+    c, size = cfg["daily"], [0]
+    store, opener, pts, today = store or enginestore.Store(branch=cfg["branch"]), opener or google(size), places(), t0.date()
+    h, m = map(int, c["until"].split(":"))
+    until = t0.astimezone(ZoneInfo(c["tz"])).replace(hour=h, minute=m, second=0, microsecond=0)
+    have, first = set(store.names()), date.fromisoformat(str(c["from_day"]))
+    left = [d for k in range((today - first).days + 1) if f"new/{(d := today - timedelta(days=k)):%Y%m%d}.npz" not in have]
+    bad: dict = {}
+    with ThreadPoolExecutor(cfg["workers"]) as pool:
+        while left:
+            for d in list(left):
+                init, t = datetime(d.year, d.month, d.day, tzinfo=UTC), clock()
+                try:
+                    out = morning(Run(opener(wn3.store_url(init, base)), pts, init, base), {**cfg, "days": c["days"]}, pool)
+                    store.add({f"new/{d:%Y%m%d}.npz": zipped(out), f"new/{d:%Y%m%d}.json": json.dumps({"read": f"{clock():%Y-%m-%dT%H:%M:%SZ}"}).encode()}, f"WeatherNext 3's 00Z run for {d}")
+                    say(f"{d} saved: {(clock() - t).total_seconds():.0f} s, {size[0] / 1e9:.1f} GB read so far")
+                    bad.pop(d, None)
+                    left.remove(d)
+                except (OSError, ValueError, LookupError, RuntimeError) as e:
+                    bad[d] = f"{type(e).__name__}: {e}"[:200]
+                    if not isinstance(e, (OSError, LookupError)):      # not a file still on its way
+                        left.remove(d)
+            if today not in left:
+                break                                                  # an earlier morning that can't be read never holds this one's report
+            if clock() >= until:
+                return f"LATE: this morning's run wasn't whole by {c['until']} in New York. {bad[today]}"
+            if (clock() - t0).total_seconds() > minutes * 60 - 150:
+                return f"AGAIN: this morning's run isn't whole yet. {bad[today]}"
+            sleep(60)
+    return "DONE: every live morning is saved" if not bad else f"{'STOPPED' if today in bad else 'DONE'}, but these can't be read: { {str(d): w for d, w in bad.items()} }"
+
+
 def pull(minutes: float, store=None, opener=None, clock=time.monotonic, say=print) -> str:
     cfg, base, t0 = _cfg(), config.load("wn3"), clock()
     if base["purged"]:
         return "STOPPED: WeatherNext is switched off (config/wn3.yaml)"
     store = store or enginestore.Store(branch=cfg["branch"])
     size = [0]
-    if opener is None:
-        get = wn3.make_getter(net.Session(run_id=None, use_cache=False))
-
-        def counted(url, rng=None):
-            b = get(url, rng)
-            size[0] += len(b)
-            return b
-        opener = lambda url: zarr3.Group(url, counted)
+    opener = opener or google(size)
     have, pts, longest, bad = set(store.names()), places(), 0.0, {}
     passes = [("", cfg["days"]), ("also/", cfg["also"])]
     todo, saved = [(p, days, s) for p, days in passes if days for s in mornings(cfg) if f"{p}{s}.npz" not in have], 0
@@ -164,9 +213,8 @@ def pull(minutes: float, store=None, opener=None, clock=time.monotonic, say=prin
             try:
                 g = opener(wn3.store_url(init, base))
                 files = {} if part else {f"meta/{st}.json": json.dumps(about(g, cfg), sort_keys=True, default=str).encode()}
-                b = io.BytesIO()
-                np.savez_compressed(b, **morning(Run(g, pts, init, base), {**cfg, "days": days}, pool))
-                store.add(files | {f"{part}{st}.npz": b.getvalue()}, f"WeatherNext 3's 00Z run for {st}")
+                b = zipped(morning(Run(g, pts, init, base), {**cfg, "days": days}, pool))
+                store.add(files | {f"{part}{st}.npz": b}, f"WeatherNext 3's 00Z run for {st}")
                 saved += 1
             except (OSError, ValueError, LookupError, RuntimeError) as e:     # one morning failing never stops the rest; the next run asks again
                 bad[part + st] = f"{type(e).__name__}: {e}"[:200]
@@ -185,11 +233,12 @@ def pull(minutes: float, store=None, opener=None, clock=time.monotonic, say=prin
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python -m bb.wn3history")
     ap.add_argument("--minutes", type=float, default=9)
+    ap.add_argument("--daily", action="store_true")
     a = ap.parse_args(argv)
     if os.environ.get("BLUEBIRD_ROLE") != "wn3":
         print("STOPPED: this runs only in the example-models environment", file=sys.stderr)
         return 2
-    print(pull(a.minutes), flush=True)
+    print((daily if a.daily else pull)(a.minutes), flush=True)
     return 0
 
 

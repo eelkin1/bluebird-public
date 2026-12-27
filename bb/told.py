@@ -32,6 +32,15 @@ def group_line(group: str) -> float | None:
             }.get(group, lambda: None)()
 
 
+def watch_line(group: str) -> str | None:
+    """What a Standing Watch number is a chance of, amount included ("gusts of 45 mph or more")."""
+    from bb import render
+    if group not in GROUP_VAR or group_line(group) is None:
+        return None
+    var, op = GROUP_VAR[group]
+    return render.phrase({"variable": var, "threshold": {"op": op, "value": group_line(group)}})
+
+
 def _utc(text: str) -> datetime:
     return datetime.fromisoformat(text.replace("Z", "+00:00"))
 
@@ -67,7 +76,7 @@ def numbers(plan_id: str, rec: dict) -> dict:
             stay = row
         else:
             days.append(row)
-    watch = [{"group": t["group"], "date": t["date"], "p": t.get("p")}
+    watch = [{"group": t["group"], "date": t["date"], "p": t.get("p"), "line": watch_line(t["group"])}
              for t in rec.get("trips") or [] if t.get("place") == plan_id and t.get("p") is not None]
     return {"plan_id": plan_id, "screen": rec.get("run"), "screen_utc": rec.get("at_utc"),
             "days": sorted(days, key=lambda r: r["date"]), "stay": stay,

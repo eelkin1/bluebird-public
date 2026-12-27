@@ -102,9 +102,10 @@ def _station_name(raw: str) -> str:
     return " ".join(w if re.fullmatch(r"[NSEW]{1,3}", w) else w.capitalize() for w in raw.split())
 
 
-def snow_station(lat: float, lon: float, now: datetime, get=grib.http_get) -> dict | None:
+def snow_station(lat: float, lon: float, now: datetime, get=grib.http_get, skip: tuple[str, ...] = ()) -> dict | None:
     """The nearest ACIS station within bb.outcomes' max_km that has lately been reporting snowfall:
-    {id, name, lat, lon, km, day_ends_h, elev_m when known}. None when there is none; raises when ACIS doesn't answer."""
+    {id, name, lat, lon, km, day_ends_h, elev_m when known}. None when there is none; raises when ACIS doesn't answer.
+    `skip`: station ids already tried."""
     from bb import anyplace
     c, km_max = cfg()["snow_station"], float(config.load("outcomes")["max_km"])
     dlat, dlon = km_max / 111.0, km_max / 75.0              # a box a little wider than the circle (75 km a degree at 48°N)
@@ -119,11 +120,11 @@ def snow_station(lat: float, lon: float, now: datetime, get=grib.http_get) -> di
         got = [d[0] for d in s.get("data") or [] if d and d[0] and str(d[0][0]).strip() != "M"]
         if len(got) < int(c["min_reports"]) or len(m.get("ll") or []) != 2 or not m.get("sids"):
             continue
+        sid = next((x.split()[0] for x in m["sids"] if x.endswith(" 6")), m["sids"][0].split()[0])     # 6: the GHCN id
         km = anyplace.km(lat, lon, m["ll"][1], m["ll"][0])
-        if km > km_max or (best and km >= best["km"]):
+        if sid in skip or km > km_max or (best and km >= best["km"]):
             continue
         hours = Counter(int(d[1]) for d in got if len(d) > 1 and isinstance(d[1], (int, float)) and 0 < d[1] <= 24)
-        sid = next((x.split()[0] for x in m["sids"] if x.endswith(" 6")), m["sids"][0].split()[0])     # 6: the GHCN id
         best = {"id": sid, "name": _station_name(str(m.get("name") or sid)), "lat": m["ll"][1], "lon": m["ll"][0], "km": round(km, 1),
                 "day_ends_h": hours.most_common(1)[0][0] if hours else int(c["default_hour"]),
                 **({"elev_m": round(float(m["elev"]) * FT, 1)} if m.get("elev") is not None else {})}      # ACIS gives feet

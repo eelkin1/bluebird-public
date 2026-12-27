@@ -53,10 +53,21 @@ def _longsky_facts() -> str:
             raise ValueError(f"{f.name} is not a plain svg with a viewBox")
         birds[f.stem] = {"box": m.group(1), "art": m.group(2)}
     facts = yaml.safe_load((ROOT / "config" / "longsky.yaml").read_text())
+    facts.pop("own_tab", None)
     kv = yaml.safe_load((ROOT / "config" / "places.yaml").read_text())["places"]["kville"]
     facts["kville"] = {"lat": kv["lat"], "lon": kv["lon"]}      # where its island stands
     campus = (LONGSKY / "campus" / "duke-west.json").read_text().strip()      # K-ville's island (app/longsky/campus/bake.py)
     return "const LS_CAMPUS = " + campus + ";\nconst LS_FACTS = " + json.dumps(facts) + ";\nconst LS_BIRDS = " + json.dumps(birds) + ";\n"
+
+
+def _own_tab(own: bool) -> str:
+    """The owner's extra tab (`own_tab` in config/longsky.yaml): a folder with tab.js, tab.css and tab.html. Without the folder the page has no such tab."""
+    import yaml
+    name = yaml.safe_load((ROOT / "config" / "longsky.yaml").read_text()).get("own_tab")
+    if not (own and name and (ROOT / name / "tab.js").is_file()):
+        return "const LS_TAB = null;\n"
+    d = ROOT / name
+    return "const LS_TAB = " + json.dumps({k: (d / f"tab.{k}").read_text() for k in ("css", "html")}) + ";\n" + (d / "tab.js").read_text()
 
 
 def _facts() -> str:
@@ -80,7 +91,7 @@ def place_words() -> dict:
     return out
 
 
-def build(preview: str = "", nxt: bool = False, classic: bool = False) -> str:
+def build(preview: str = "", nxt: bool = False, classic: bool = False, own: bool = True) -> str:
     """The page"""
     if nxt and not preview:
         raise ValueError("the next-phase layer is preview-only")
@@ -94,7 +105,7 @@ def build(preview: str = "", nxt: bool = False, classic: bool = False) -> str:
         parts += [_next_facts()] + [p.read_text() for p in sorted((NEXT / "js").glob("*.js"))]
     if longsky:
         css += "\n/* ---- Long Sky (app/longsky) ---- */\n" + (LONGSKY / "style.css").read_text()
-        parts += [_longsky_facts()] + [p.read_text() for p in sorted((LONGSKY / "js").glob("*.js"))]
+        parts += [_longsky_facts(), _own_tab(own)] + [p.read_text() for p in sorted((LONGSKY / "js").glob("*.js"))]
         shell = re.sub(r'(<meta name="claude:search" content=")[^"]*', lambda m: m[1] + LONGSKY_ABOUT, shell, count=1)
         shell = shell.replace("<style>", f'<link rel="stylesheet" href="{LONGSKY_FONT.replace("&", "&amp;")}">\n<style>', 1)
         if preview:

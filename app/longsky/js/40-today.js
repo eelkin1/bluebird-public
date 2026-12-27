@@ -59,7 +59,7 @@ function lsDays(p) {
     const L = LS_FACTS.lead, big = d.big, snow = d.watch.find((x) => /snow/.test(str(x.pic.group)) && x.pct >= L.snow_probability * 100);
     if (d.gust != null && d.gust >= L.gust_ms) big.push({ n: String(Math.round(msToMph(d.gust))), u: "mph gusts" });
     if (snow) big.push({ n: snow.pct + "%", u: "chance of " + snow.of.replace(/ in a day$/, "") });
-    if (d.pop != null && d.pop >= L.precip_probability) big.push({ n: Math.round(d.pop * 100) + "%", u: "chance of " + (d.high != null && d.high < 273 ? "snow" : /snow|flurr/i.test(d.words.join(" ")) && !/rain/i.test(d.words.join(" ")) ? "snow" : "rain") });
+    if (d.pop != null && d.pop >= L.precip_probability) big.push({ n: Math.round(d.pop * 100) + "%", u: "chance of " + lsFalls(own ? [own.day, own.night].map((x) => ({ words: obj(x).words, pop: obj(x).pop })) : per.map((x) => ({ words: x.short, pop: parseInt(x.chance, 10) / 100 })), L.precip_probability, d.high) });
     if (isNum(d.high) && d.high >= L.high_k) big.push({ n: lsF(d.high) + "°", u: "high" });
     if (isNum(d.low) && d.low <= L.low_k) big.push({ n: lsF(d.low) + "°", u: "low" });
     if (!big.length && isNum(d.high)) big.push({ n: lsF(d.high) + "°", u: "high", plain: true });
@@ -73,6 +73,18 @@ function lsDays(p) {
     if (d) d.more = (d.more || []).concat(item); else days.lede.push(item);
   }
   return days;
+}
+/** What a day's chance is of, from the short words of the day and of the night that reach it, by the plan pages' own rule (bb/planpage.py `_falls`):
+ * "rain", "snow", "rain or snow", or "rain, snow or ice". When the words name nothing that falls, the day's high decides, if it can. */
+function lsFalls(parts, lead, high) {
+  const kinds = new Set();
+  for (const x of parts) {
+    if (!isNum(x.pop) || x.pop < lead) continue;
+    let w = str(x.words).toLowerCase().replace(/(snow|rain|thunder)\s?(?:showers|shower|storms?)/g, "$1");
+    for (const [k, re] of [["snow", /blizzard/g], ["ice", /freezing (?:rain|drizzle)|sleet|\bice\b|wintry/g], ["rain", /thunder|t-?storm/g], ["snow", /snow|flurr/g], ["rain", /rain|shower|drizzle/g]]) { const left = w.replace(re, " "); if (left !== w) kinds.add(k); w = left; }
+  }
+  const rain = kinds.has("rain"), snow = kinds.has("snow");
+  return kinds.has("ice") ? "rain, snow or ice" : rain !== snow ? (snow ? "snow" : "rain") : rain || !isNum(high) || (high >= 273 && high < 278) ? "rain or snow" : high < 273 ? "snow" : "rain";
 }
 /** The day a sentence is about: the first it names. "This morning" counts only when it names no other ("likelier than it did this morning"). */
 function lsDayNamed(text) {
@@ -258,7 +270,7 @@ function lsScroll() {
   LSW.near = lsClamp(1 - past / 90, 0, 1);
   LSW.land.style.cssText = `width:${g.W}px;height:${g.landH}px;top:${g.H - g.landH}px;transform:translateY(${past}px)`;
   lsAtMoment(t, g.W, g.landH); lsAhead(g.W, g.landH);
-  LSW.bird.style.transform = `translate(${g.X(lsMoment(LSW.p, t).temp + 0) - 42}px,${g.ref - 42 - past * 1.2}px)`;
+  LSW.bird.style.transform = `translate(${Math.min(g.X(lsMoment(LSW.p, t).temp + 0) - 42, LSW.W - 84)}px,${g.ref - 42 - past * 1.2}px)`;
   LSW.flag.style.transform = `translate(${Math.min(g.W * 0.42, g.W - 20 - LSW.flag.offsetWidth)}px,${g.H - 232 + past}px)`;
   LSW.bird.style.opacity = LSW.flag.style.opacity = LSW.near;
   for (const pt of document.querySelectorAll(".ls-line .pt")) pt.style.opacity = Math.abs(+pt.dataset.at - (s + g.ref)) < 44 ? 0 : 1;

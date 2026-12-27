@@ -99,10 +99,19 @@ def storm_words(c: dict) -> str:
             + (" It counts the rain these models say has already fallen." if s.get("first", c["first"]) < c["first"] else ""))
 
 
+def _watch_alone(c: dict) -> bool:
+    """A heavy-rain card that only a Weather Service product keeps open: the storm's own chance is under the line that opens a case."""
+    return bool(c.get("storm") and c.get("official") and c.get("p_max") is None
+                and c["storm"]["odds"][0]["p"] < (watch.default_line("rain") or 0))
+
+
 def case_text(c: dict, rec: dict, today: date) -> tuple[str, str]:
     what = watchpush.WHAT.get(c["group"], c["group"])
     title = f"{'Heads-up' if c['level'] == 'heads_up' else 'Watching'}: {what.lower()} {watchpush.place_words(c, rec)} " \
             f"{watchpush._when(c['first'], c['last'])}"
+    alone = _watch_alone(c)
+    if alone:
+        title = f"Heads-up: {c['official']} {watchpush.place_words(c, rec)} {watchpush._when(c['first'], c['last'])}"
     of = card_chance_of(c)
     one = planpush.snow_number(c, rec)      # the number every screen shows; p_max is the single source that opened the case
     if one is not None and of and c.get("p_max") is not None:
@@ -129,7 +138,7 @@ def case_text(c: dict, rec: dict, today: date) -> tuple[str, str]:
         m, low = c["more"], config.load("tripwires")["watch"]["rain_more"]["say_from"]
         why += f" Chance of {units.render(m['event_m'], 'length', 0)} or more in a day: " + (render.pct_text(m["p"]) if m["p"] >= low else f"under {render.pct_text(low)}") + "."
     if c.get("storm"):       # the whole storm leads; what opened the case, and the day's chances, follow
-        why = f"{storm_words(c)} {why}"
+        why = f"This is here for the {c['official']}, not for the chance of more heavy rain. {storm_words(c)}" if alone else f"{storm_words(c)} {why}"
     if c.get("rest_of_day"):
         why += " What fell earlier today isn't in this number."
     if c.get("warnings") and not all(n in why for n in c["warnings"]):   # a push names it, so the card does too

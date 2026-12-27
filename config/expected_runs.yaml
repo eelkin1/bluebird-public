@@ -84,6 +84,13 @@ runs:
     from_date: "2026-12-26"
     ref: origin/claude/engine
     pattern: "days/{date:%Y%m%d}.json"
+  engine_second:              # routine wn3-daily (4:45 ET), then the third step of the engine's run (bb.enginewn3): the silent second version, never shown
+    kind: daily
+    local_time: "07:00"       # one saved later doesn't count (config/engine.yaml, second)
+    due_minutes: 45
+    from_date: "2026-12-26"
+    ref: origin/claude/engine
+    pattern: "second/{date:%Y%m%d}-with.json"      # "-without" when WeatherNext 3 was late or odd: look at wn3-daily first
   wn3_fetch:                  # routine wn3-fetch, hourly :05; one wn3-cache folder per main cycle
     kind: cycles
     hours_utc: [0, 6, 12, 18]

@@ -11,6 +11,7 @@ Object.assign(ICONS, {
   plans: '<path d="M4 20c3-1.500 4.500-5 8-5s4-3.500 8-5" stroke-dasharray="2.600 3"/><path d="M8 3.200a4 4 0 0 1 4 4c0 2.700-4 6.600-4 6.600S4 9.900 4 7.200a4 4 0 0 1 4-4z" fill="currentColor"/>',
   briefings: '<path d="M20.500 3.500C12 4 6 9 5.500 18.500 13 18 19.500 13 20.500 3.500z" fill="currentColor"/><path d="M3.500 20.500l4-4"/>',
   storms: '<path d="M3 20c6-1 9.500-4 11.500-9" stroke-dasharray="0.100 3.600"/><path d="M14.500 11 17 4.500"/><circle cx="14.500" cy="11" r="2.600" fill="currentColor"/>',
+  public: '<circle cx="8.500" cy="8" r="3.200" fill="currentColor"/><path d="M2.500 19.500a6 6 0 0 1 12 0"/><path d="M15 5a3.200 3.200 0 0 1 0 6M17 14a6 6 0 0 1 4.500 5.500"/>',
   scorecard: '<circle cx="12" cy="12" r="8.500"/><circle cx="12" cy="12" r="3.200" fill="currentColor"/>',
   kville: '<path d="M12 5L3 20h18z"/><path d="M12 11l-4.500 9h9z" fill="currentColor"/><path d="M12 5l1.500-2M12 5l-1.500-2"/>',
   send: '<path d="M12 19V5.500M6 11l6-6 6 6"/>',

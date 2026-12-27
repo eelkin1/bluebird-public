@@ -125,13 +125,15 @@ def _runbook_for(detail: str) -> str:
 
 
 def check_pushes(root: Path, refs, now: datetime, **_) -> list[Fault]:
-    out = []
-    for p in refs.files(MAIN):
+    out, files = [], refs.files(MAIN)
+    for p in files:
         if not (p.startswith("alerts/") and p.endswith(".json")) or p.startswith("alerts/shadow/"):
             continue
         try:
             rec = json.loads(refs.read(MAIN, p) or "{}")
         except ValueError:
+            continue
+        if rec.get("status") == "failed" and triage._said_since(p, rec.get("kind"), refs, MAIN, files):
             continue
         if rec.get("status") == "failed" and rec.get("failed_utc"):
             t = cards.parse_utc(rec["failed_utc"], "failed_utc")
@@ -280,6 +282,8 @@ def check_refused(root: Path, refs, now: datetime, **_) -> list[Fault]:
     files = refs.files(MAIN)
     live = {m[1] for p in files if (m := re.match(r"(cases/[^/]+)/runs/[a-z](\d{8}T\d{6}Z)/", p)) and m[2] >= since}
     said: dict[str, list[tuple[str, str]]] = {}
+    asker: dict[str, str] = {}
+    pulls: list[tuple[str, str, set[str]]] = []          # (when, command, every source it asked)
     answered: dict[str, str] = {}
     for p in files:
         if "/data/" not in p or not p.endswith(".json") or p.split("/data/")[0] not in live:
@@ -291,16 +295,23 @@ def check_refused(root: Path, refs, now: datetime, **_) -> list[Fault]:
         at = str(rec.get("retrieved_utc") or "") if isinstance(rec, dict) else ""
         if not at or re.sub(r"[-:]", "", at) < since:
             continue
+        asked = set(rec["data"]) if isinstance(rec.get("data"), dict) else set()
         for g in rec.get("gaps") or []:
+            asked.add(str(g).split(":")[0])
             if m := REFUSED.match(str(g)):
+                asker[m[1]] = str(rec.get("command"))
                 said.setdefault(m[1], []).append((at, f"HTTP {m[2]}: {m[3]}".strip(": ")))
         for k, v in (rec["data"] if isinstance(rec.get("data"), dict) else {}).items():
             if v:
                 answered[k] = max(at, answered.get(k, ""))
+        pulls.append((at, str(rec.get("command")), asked))
     out = []
     for name, rows in sorted(said.items()):
         rows = sorted(r for r in rows if r[0] > answered.get(name, ""))
-        if len({at[:10] for at, _ in rows}) >= 2:
+        # some places never ask a source (Durham's own network), so dropped means a whole later day without it
+        later = [asked for at, cmd, asked in pulls if rows and cmd == asker[name] and at[:10] > rows[-1][0][:10]]
+        dropped = bool(later) and not any(name in asked for asked in later)
+        if len({at[:10] for at, _ in rows}) >= 2 and not dropped:
             out.append(Fault("flaw", f"{name} has refused every request for days",
                              f"{rows[-1][1][:160]}; {len(rows)} requests since {rows[0][0]}",
                              "A refusal doesn't mend itself: read the reason in the newest one, "

@@ -189,3 +189,10 @@ def test_cover_at_the_edge_of_a_drawn_cloud_is_not_a_second_layer():
 
 def test_low_cover_is_called_thin_or_patchy():
     assert "thin or patchy cloud" in _col(CLEAR, {}, cover={850: 0.4})["why"]["line"]
+
+
+def test_dry_air_above_freezing_is_not_called_below_freezing():
+    """A wet-bulb below freezing under air a few degrees above it: the list must not contradict its own ground."""
+    steps = _col([2.0] + [-1.0 - 2 * i for i in range(17)], {})["why"]["steps"]
+    assert steps[-1] == "Ground 36°F" and not any(s.startswith("Below freezing from the ground") for s in steps)
+    assert any("above freezing" in s for s in steps)

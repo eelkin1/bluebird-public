@@ -5,6 +5,7 @@
     ... python -m bb.enginerun settle                                             what happened eight days ago, for learning and for the score
     ... python -m bb.enginerun score                                              the last 90 days against the Blend, in plain lines
     ... python -m bb.enginerun towns                                              the pass mark for towns (ops/prereg/engine-towns-live.md)
+    ... python -m bb.enginerun dates TABLE                                         (once) which towns write their highs on the wrong date
     ... python -m bb.enginerun first FILE                                         (once) put the past mornings on its branch of lessons
 
 The recipe is the one the town test passed (ops/prereg/engine-towns.md, code B): `data/town/engine_pull.py` reads the files and `engine_score.py`
@@ -37,6 +38,7 @@ import numpy as np
 from bb import config, engine, townlive, towntemp, usmap
 
 WORK = config.ROOT / "out" / "engine"
+WRONG = config.ROOT / "data" / "town" / "wrong_dates.json"
 KINDS, TEMPS = engine.KINDS, ("high", "low")
 GROUND = ("z", "dz_m", "dz_b", "valley")
 SAID = {"gefs_prev": "the American ensemble's run before", "gefs": "the American ensemble", "ec": "the European ensemble", "hrrr": "the HRRR", "gfs": "the American model",
@@ -250,6 +252,9 @@ def table(Q, raw: dict, G: dict, now: datetime, gone: set[str]) -> dict:
 AMOUNTS = ("gfs", "hrrr", "blend_water", "gefs_mean", "ec_mean", "aifs")     # inches in the same twelve hours, by six sources
 
 
+BY_GEFS = "(blend_07_50)"                                                    # the one thing about the Blend that is judged by another source
+
+
 def gist(X: dict, kind: str, rows: np.ndarray) -> dict:
     """One number per input for a whole morning: a temperature's average distance from the Blend, or the logarithm of an amount's average size.
     Rain amounts also beside each other, because a wrong unit can pass for a very dry or a very wet day but not for one only that source sees."""
@@ -282,18 +287,44 @@ def without(new: dict, wrong: set[str]) -> None:
             T["now"] = np.full(len(T["days"]), np.nan)
 
 
-def limits(B: dict, kind: str) -> dict:
-    """{(days ahead, input): (lowest, highest)} of `gist` over every morning the code has learned from."""
-    T, out = B[kind], {}
+def accepted(day: int | None = None) -> dict[str, int]:
+    """{source: the first morning its new numbers count as normal}, for a source that truly changed (config `odd.accepted`; ops/runbook.md R12)."""
+    got = {s: date.fromisoformat(str(d)).toordinal() for s, d in (cfg()["odd"].get("accepted") or {}).items()}
+    if unknown := set(got) - set(SAID) | set(got) & {"w_gfs"}:
+        raise ValueError(f"config/engine.yaml, odd.accepted: no source is called {', '.join(sorted(unknown))}")
+    return {s: d for s, d in got.items() if day is None or d <= day}
+
+
+def limits(B: dict, kind: str, day: int | None = None) -> dict:
+    """{(days ahead, input): (lowest, highest)} of `gist` over every morning the code has learned from. Mornings within `near_out` days of one a source was
+    out of don't count for that source: a fault that lasts slips through now and then, and one slip must not make the next ones look normal.
+    A source accepted by `day` (this morning) after a true change has no limits until a morning since then is learned; from there on, only being out after it casts doubt."""
+    T, seen, near, new = B[kind], {}, int(cfg()["odd"]["near_out"]), accepted(day)
+    fresh = set()
+    out = blanks(T)
     for d in np.unique(T["days"]):
         of = np.flatnonzero(T["days"] == d)
         of = of[np.argsort(T["day"][of], kind="stable")]
         for rows in np.split(of, np.flatnonzero(np.diff(T["day"][of])) + 1):
+            q0 = int(T["day"][rows[0]])
             for c, v in gist(T["X"], kind, rows).items():
                 if math.isfinite(v):
-                    a, b = out.get((int(d), c), (v, v))
-                    out[int(d), c] = (min(a, v), max(b, v))
-    return out
+                    since = new.get(source(c), math.inf)
+                    if q0 >= since:
+                        fresh.add((int(d), c))
+                    doubt = any(abs(q0 - q) <= near for q in out.get(source(c), ()) if q0 < since or q >= since)
+                    seen.setdefault((int(d), c), ([], []))[doubt].append(v)
+    return {k: (min(v or w), max(v or w)) for k, (v, w) in seen.items() if source(k[1]) not in new or k in fresh}
+
+
+def blanks(T: dict) -> dict[str, list[int]]:
+    """{source: the mornings it was out}: late, short of members or called wrong, all of which leave every one of its inputs unknown."""
+    days, at = np.unique(T["day"], return_inverse=True)
+    came: dict = {}
+    for c, v in T["X"].items():
+        if s := source(c):
+            came[s] = came.get(s, 0) + np.bincount(at, ~np.isnan(v), len(days))
+    return {s: [int(d) for d in days[n == 0]] for s, n in came.items() if (n == 0).any()}
 
 
 def room(kind: str, name: str) -> float:
@@ -310,8 +341,24 @@ def odd(X: dict, kind: str, days: np.ndarray, L: dict) -> dict:
             if not math.isfinite(v) or (int(d), name) not in L:
                 continue
             a, b = L[int(d), name]
-            if not a - room(kind, name) <= v <= b + room(kind, name):
+            if not a - room(kind, name) <= v <= b + room(kind, name) and not (name == "blend_07_50" and (int(d), "blend") in out):      # its own fault says more
                 out[int(d), source(name)] = f"{SAID[source(name)]}'s numbers look wrong ({name})"
+    return out
+
+
+def blamed(seen: dict[str, dict[str, str]]) -> dict[str, str]:
+    """{source: why} for the morning, out of {kind: {source: why}}. Temperatures are judged by their distance from the Blend, so a wrong Blend makes every
+    other source look wrong: when it is odd itself and so are most of the others, it alone is named for the temperatures. Its own middle number is judged by
+    the American ensemble, so when only that ensemble looks odd with it, and nothing else about the Blend does, the ensemble alone is named."""
+    out, temps = {}, {s for k in TEMPS for s in seen.get(k, {})}
+    beside = all(S["blend"].endswith(BY_GEFS) for k in TEMPS if "blend" in (S := seen.get(k, {})))
+    for kind, S in seen.items():
+        if kind in TEMPS and "blend" in temps and 2 * len(temps - {"blend"}) > len({*SAID} - {"blend", "w_gfs"}):
+            S = {s: w for s, w in S.items() if s == "blend"}
+        elif kind in TEMPS and "gefs" in temps and beside and temps <= {"blend", "gefs", "gefs_prev"}:
+            S = {s: w for s, w in S.items() if s != "blend"}
+        for s, w in S.items():
+            out.setdefault(s, w)
     return out
 
 
@@ -386,11 +433,14 @@ def sane(kind: str, v, x_mid: float) -> str | None:
 def numbers(Q, B: dict, new: dict, gone: dict, day: int) -> tuple[dict, dict, list[str], dict]:
     """({kind: the code's numbers}, {kind: why not, row by row}, what looked odd, {source called wrong: why}). A source caught once, for any kind
     or day ahead, is out of `new` afterwards."""
-    V, why, seen, wrong = {}, {}, [], {}
-    for kind in KINDS:
-        for (d, s), w in odd(new[kind]["X"], kind, new[kind]["days"], limits(B, kind)).items():
-            seen.append(f"{kind}, {d} days ahead: {w}")
-            wrong.setdefault(s, w)
+    V, why, found = {}, {}, {kind: odd(new[kind]["X"], kind, new[kind]["days"], limits(B, kind, day)) for kind in KINDS}
+    by: dict = {kind: {} for kind in KINDS}
+    for kind, got in found.items():
+        for (_, s), w in got.items():
+            if by[kind].get(s, BY_GEFS).endswith(BY_GEFS):       # the Blend's own fault, where any day ahead shows one
+                by[kind][s] = w
+    wrong = blamed(by)
+    seen = [f"{kind}, {d} days ahead: {w}" for kind, got in found.items() for (d, s), w in got.items() if s in wrong]
     without(new, set(wrong))
     for kind in KINDS:
         why[kind] = handed(kind, B[kind], new[kind], gone, wrong)
@@ -427,6 +477,22 @@ def keep(new: dict, V: dict, towns: list[int], score: int, day: date) -> dict:
         said = {"code": V[kind], "now": T["now"]} | rival(kind, T["X"])
         out |= {f"{kind}_said_{k}": np.round(v[b], 3).astype("f4") for k, v in said.items()} | {f"{kind}_at": T["place"][b].astype("i2") - teach, f"{kind}_ahead": T["days"][b].astype("i1")}
     return out
+
+
+def scored(new: dict, V: dict, teach: int, score: int, day: date) -> dict:
+    """The inputs where the code is scored, and what it said, in `keep`'s order: what a second version needs to speak for the same towns (bb/enginewn3.py)."""
+    out = {"day": np.array([day.toordinal()])}
+    for kind, T in new.items():
+        b, cols = (T["place"] >= teach) & (T["place"] < teach + score), sorted(T["X"])
+        out |= {f"{kind}_X": np.array([np.round(T["X"][c][b], 3) for c in cols], "f4"), f"{kind}_cols": np.array(cols), f"{kind}_ahead": T["days"][b].astype("i1"),
+                f"{kind}_at": T["place"][b].astype("i2") - teach, f"{kind}_code": np.round(V[kind][b], 3).astype("f4")}
+    return out
+
+
+def second(r: dict, b: bytes | None) -> dict:
+    """A morning's rows with the second version's numbers among what is scored, where it spoke for the same rows."""
+    z = unpack(b) if b else {}
+    return r | {f"{k}_said_wn3": z[f"{k}_said_wn3"] for k in KINDS if len(z.get(f"{k}_said_wn3", ())) == len(r[f"{k}_ahead"]) > 0}
 
 
 def place_rows(places: list[dict], first: int, new: dict, V: dict, why: dict) -> list[dict]:
@@ -498,6 +564,20 @@ def _local(now: datetime, hhmm: str) -> datetime:
     return now.astimezone(ZoneInfo(cfg()["display_tz"])).replace(hour=h, minute=m, second=0, microsecond=0).astimezone(UTC)
 
 
+def hold(d0: datetime, files: dict[str, bytes]) -> None:
+    """Keeps a morning's lessons on this machine until they are saved, so that a rerun can still send them (`waiting`)."""
+    for n, b in files.items():
+        f = WORK / "waiting" / f"{d0:%Y%m%d}" / n
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(b)
+    (WORK / "waiting" / f"{d0:%Y%m%d}" / "whole").touch()
+
+
+def waiting(d0: datetime) -> dict[str, bytes]:
+    d = WORK / "waiting" / f"{d0:%Y%m%d}"
+    return {str(f.relative_to(d)): f.read_bytes() for f in sorted(d.rglob("*.xz"))} if (d / "whole").exists() else {}
+
+
 def morning(now: datetime | None = None, save: bool = True) -> dict:
     """`now`: a past morning's own cut-off, for practice; nothing posted later is read."""
     from bb.enginestore import Store
@@ -510,7 +590,14 @@ def morning(now: datetime | None = None, save: bool = True) -> dict:
         raise SystemExit("the engine has nothing to learn from yet (python -m bb.enginerun first FOLDER)")
     names, there = s.names("", tip), front.names("days/")
     if f"days/{d0:%Y%m%d}.json" in there and save:
-        return {"done": f"the morning of {d0:%d %b} is already saved; a saved morning is never changed"}
+        done = f"the morning of {d0:%d %b} is already saved; a saved morning is never changed"
+        if f"rows/{d0:%Y%m%d}.npz.xz" in names:
+            return {"done": done}
+        late = waiting(d0)                                       # its lessons didn't go out the first time: the same ones, never made again from later files
+        if not late:
+            return {"done": f"{done}. Its lessons were never saved and are no longer on this machine, so it can't be learned from or scored"}
+        s.add(late, f"Morning of {d0:%d %b %Y}")
+        return {"done": f"{done}. Its lessons, which hadn't been saved, are now"}
     until = min(max(_local(now, cfg()["run"]["wait_until"]), now), now + timedelta(minutes=cfg()["run"]["wait_min"]))
     WORK.mkdir(parents=True, exist_ok=True)
     threads()
@@ -543,10 +630,11 @@ def morning(now: datetime | None = None, save: bool = True) -> dict:
     airports_in(rows, doc, miss)
     out = {"v": 1, "day": d0.date().isoformat(), "cut": st, "made": f"{datetime.now(UTC):%Y-%m-%dT%H:%M:%SZ}", "missing": {k: v for k, v in gone.items()}, "odd": sorted(set(strange)), "wrong": sorted(wrong), "gaps": bad + ([miss] if miss else []),
            "retired": retired(standing(s.read([n for n in names if n.startswith("taught/")], tip), d0.date())), "seconds": round(time.monotonic() - t0), "places": rows}
-    say, files = {f"days/{d0:%Y%m%d}.json": json.dumps(out, indent=1).encode()}, {f"rows/{d0:%Y%m%d}.npz.xz": pack(keep(new, V, teach, len(score), d0.date()))}
+    say, files = {f"days/{d0:%Y%m%d}.json": json.dumps(out, indent=1).encode()}, {f"rows/{d0:%Y%m%d}.npz.xz": pack(keep(new, V, teach, len(score), d0.date())), f"scored/{d0:%Y%m%d}.npz.xz": pack(scored(new, V, len(teach), len(score), d0.date()))}
     if doc:
         files[f"air/days/{st}.json.xz"] = lzma.compress(json.dumps(doc, separators=(",", ":")).encode(), preset=6)
     if save:
+        hold(d0, files)
         front.add(say, f"Morning of {d0:%d %b %Y}")
         s.add(files, f"Morning of {d0:%d %b %Y}")
     else:
@@ -609,6 +697,45 @@ def strays(err: np.ndarray, pts: np.ndarray) -> np.ndarray:
     return bad
 
 
+def wrong_dates(high: np.ndarray, mid: np.ndarray, before: np.ndarray, after: np.ndarray, days: np.ndarray, day: int) -> tuple[np.ndarray, np.ndarray]:
+    """(the volunteers who seem to write their highs on the wrong date, those with days enough to say), a value a place, as known on `day`.
+    place x date: `high`, what was reported for the date; `mid`, the Blend's middle number for it; `before` and `after`, the Blend's for the day before and the
+    day after. `days`: the dates, as ordinals; only those over `gap_days` before `day` are read. A town is one when its highs fit a neighboring day's
+    forecasts better than their own day's, on average, each comparison without its usual error. No code's misses are looked at."""
+    c = cfg()["run"]
+    past = np.asarray(days) < day - c["gap_days"]
+
+    def off(v):
+        e = np.where(past & ~np.isnan(high), high - v, np.nan)
+        n = (~np.isnan(e)).sum(1)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)
+            return np.where(n >= c["date_days"], np.nanmean(np.abs(e - np.nanmedian(e, 1, keepdims=True)), 1), np.nan)
+    own, other = off(mid), np.fmin(off(before), off(after))
+    return other < own, ~np.isnan(own) & ~np.isnan(other)
+
+
+def dates(table_: Path) -> str:
+    """Judges every town once, on the town test's past mornings, and keeps the list (`WRONG`): the live score is also printed without them."""
+    z, ids = np.load(table_), [t["id"] for t in towntemp.places()]
+    k = (z["days"] == 1) & (z["place"] < len(ids))
+    at, day, X = z["place"][k], z["day"][k], z["X"][z["cols"].tolist().index("blend_07_50")][k]
+    days = np.arange(day.min(), day.max() + 1)
+    high, mid = np.full((2, len(ids), len(days)), np.nan)
+    high[at, day - days[0]], mid[at, day - days[0]] = z["y"][k], X
+    none = np.full((len(ids), 1), np.nan)
+    bad, judged = wrong_dates(high, mid, np.hstack([none, mid[:, :-1]]), np.hstack([mid[:, 1:], none]), days, int(days[-1]) + cfg()["run"]["gap_days"] + 1)
+    of = lambda d: f"{date.fromordinal(int(d) + 1)}"      # noqa: E731 - the date forecast, a day after the morning
+    WRONG.write_text(json.dumps({"rule": "bb.enginerun.wrong_dates", "first": of(days[0]), "last": of(days[-1]), "judged": int(judged.sum()), "towns": [i for i, b in zip(ids, bad) if b]}, indent=1) + "\n")
+    return f"{int(bad.sum())} of {int(judged.sum())} towns seem to write their highs on the wrong date"
+
+
+def misdated(ids: list[str]) -> np.ndarray:
+    """Which of these towns are on that list."""
+    on = set(json.loads(WRONG.read_text())["towns"])
+    return np.array([i in on for i in ids], bool)
+
+
 def fell(E, days: list[date]) -> dict:
     """{date: (inches from 12Z to 00Z, from 12Z to 12Z)} by the radar and gauge analysis, at E's places."""
     import gzip
@@ -625,8 +752,9 @@ def fell(E, days: list[date]) -> dict:
     return out
 
 
-def taught(Q, r: dict, obs, first: date, wet: dict, pts: np.ndarray, teach: int) -> dict:
-    """One morning's outcomes, in the order of its saved rows, and each forecaster's summed misses where it is scored."""
+def taught(Q, r: dict, obs, first: date, wet: dict, pts: np.ndarray, teach: int, off: np.ndarray | None = None) -> dict:
+    """One morning's outcomes, in the order of its saved rows, and each forecaster's summed misses where it is scored. `off`: the places on the list of wrong
+    dates; highs are summed once more without them (`dated_`), which decides nothing."""
     day, out = date.fromordinal(int(r["day"][0])), {}
     for kind in KINDS:
         cols = r[f"{kind}_cols"].tolist()
@@ -642,9 +770,13 @@ def taught(Q, r: dict, obs, first: date, wet: dict, pts: np.ndarray, teach: int)
             if "cap" in o:
                 caps[a] = o["cap"][r[f"{kind}_place"][a]]
             i = teach + r[f"{kind}_at"][b]
-            S[int(d)] = marks(Q, kind, {k[len(f"{kind}_said_"):]: v[b].astype(float) for k, v in r.items() if k.startswith(f"{kind}_said_")}, o["y"][i], *(o[k][i] if k in o else None for k in ("cap", "floor")))
+            said = {k[len(f"{kind}_said_"):]: v[b].astype(float) for k, v in r.items() if k.startswith(f"{kind}_said_")}
+            hold = [o[k][i] if k in o else None for k in ("cap", "floor")]
+            S[int(d)] = marks(Q, kind, said, o["y"][i], *hold)
+            if kind == "high" and off is not None:
+                out[f"dated_{int(d)}"] = np.array(json.dumps(marks(Q, kind, said, np.where(off[i], np.nan, o["y"][i]), *hold)))
             if kind == "rain":                      # beside the main score: the radar and gauge analysis alone, without the volunteers' gauges
-                out[f"radar_{int(d)}"] = np.array(json.dumps(marks(Q, kind, {k[len("rain_said_"):]: v[b].astype(float) for k, v in r.items() if k.startswith("rain_said_")}, np.where(np.isnan(o["y"][i]), np.nan, wet[on][0][i]), None, None)))
+                out[f"radar_{int(d)}"] = np.array(json.dumps(marks(Q, kind, said, np.where(np.isnan(o["y"][i]), np.nan, wet[on][0][i]), None, None)))
         out |= {f"{kind}_y": ys.astype("f4") if kind in TEMPS else ys, f"{kind}_cap": caps.astype("f4")} | {f"{kind}_marks_{d}": np.array(json.dumps(m)) for d, m in S.items()}
     return out
 
@@ -656,7 +788,7 @@ def marks(Q, kind: str, said: dict, y: np.ndarray, cap, floor) -> dict:
     said = said if wet else {k: hold(v) for k, v in said.items()}
     one = lambda v: v if v.ndim == 1 else v[:, 1]          # noqa: E731
     ok = ~np.isnan(y) & np.all([~np.isnan(one(said[k])) for k in ("code", "now", "blend")], 0)
-    out = {"n": int(ok.sum()), "asked": int((~np.isnan(y) & ~np.isnan(one(said["now"])) & ~np.isnan(one(said["blend"]))).sum())}      # asked: where the code could have spoken
+    out = {"n": int(ok.sum()), "asked": int((~np.isnan(y)).sum())}      # asked: every forecast with an outcome, also where a wrong source silenced all three
     if not ok.any():
         return out
     for k, v in said.items():
@@ -683,33 +815,69 @@ def settle(now: datetime | None = None, save: bool = True) -> str:
         T = [towns[i] for i in (*teach, *score)]
         pts = [(t["lat"], t["lon"]) for t in T]
         E, Q = recipe(pts)
-        R = {n: unpack(b) for n, b in s.read(due, tip).items()}
+        also = s.read([q for n in due if (q := n.replace("rows/", "second/")) in names], tip)
+        R = {n: second(unpack(b), also.get(n.replace("rows/", "second/"))) for n, b in s.read(due, tip).items()}
         days = sorted({date.fromordinal(int(r["day"][0])) + timedelta(days=d) for r in R.values() for d in cfg()["leads"]})
         first = days[0] - timedelta(days=1)
         obs, wet = readings([t["id"] for t in T], first, days[-1] + timedelta(days=1)), fell(E, days)
-        files = {n.replace("rows/", "taught/"): pack(taught(Q, r, obs, first, wet, np.array(pts), len(teach))) for n, r in R.items()}
+        files = {n.replace("rows/", "taught/"): pack(taught(Q, r, obs, first, wet, np.array(pts), len(teach), misdated([t["id"] for t in T]))) for n, r in R.items()}
     a = air_settle(s, names, tip, now)
     if save and (files or a):
         s.add(files | a, f"What happened, up to {old:%d %b %Y}")
     if save:
         every = sorted({*names, *files})
-        last = [n for n in every if n.startswith("taught/")][-int(cfg()["watch"]["mornings"]):]
-        Store().add({f"settled/{now:%Y%m%dT%H%M}.json": json.dumps(health({**s.read([n for n in last if n not in files], tip), **{n: files[n] for n in last if n in files}}, every, now), indent=1).encode()}, f"Settled {now:%d %b %Y}")
+        since = now.date() - timedelta(days=int(cfg()["standing"]["days"]))
+        last = [n for n in every if n.startswith("taught/") and datetime.strptime(n[7:15], "%Y%m%d").date() >= since]
+        front = Store()
+        said = health({**s.read([n for n in last if n not in files], tip), **{n: files[n] for n in last if n in files}}, every, now, front.names("days/"))
+        front.add({f"settled/{now:%Y%m%dT%H%M}.json": json.dumps(said, indent=1).encode()}, f"Settled {now:%d %b %Y}")
+        try:
+            verdicts(now)
+        except Exception as e:  # noqa: BLE001 - tomorrow's run reads them again
+            print(f"the pass marks: {type(e).__name__}: {e}", file=sys.stderr)
     if save and now.astimezone(ZoneInfo(cfg()["display_tz"])).weekday() == 6:
         Store().add({f"score/{now:%Y%m%d}.md": (score(now) + "\n\n" + towns(now) + "\n").encode()}, f"Scored {now:%d %b %Y}")
     return f"{len(files)} mornings settled, {len(a)} airport files"
 
 
-def health(marks_: dict[str, bytes], names: list[str], now: datetime) -> dict:
+def newest_scored(marks_: dict[str, bytes], n: int) -> dict[str, dict[str, bytes]]:
+    """{kind: its `n` newest settled mornings that have a score}. A silent morning in between is passed over, so it can't hide the ones round it."""
+    out: dict = {k: {} for k in KINDS}
+    for name in sorted(marks_, reverse=True):
+        if all(len(v) >= n for v in out.values()):
+            break
+        z = unpack(marks_[name])
+        for k, v in out.items():
+            if len(v) < n and any(json.loads(str(z[q])).get("n") for q in z if q.startswith(f"{k}_marks_")):
+                v[name] = marks_[name]
+    return out
+
+
+def health(marks_: dict[str, bytes], names: list[str], now: datetime, front: list[str] | tuple = ()) -> dict:
     """"""
     c = cfg()["watch"]
     late = now.date() - timedelta(days=int(cfg()["run"]["settle_days"]) + int(c["late_days"]))
     owed = [n[5:13] for n in names if n.startswith("rows/") and n.replace("rows/", "taught/") not in names and datetime.strptime(n[5:13], "%Y%m%d").date() <= late]
-    few, S = dict(sorted(marks_.items())[-int(c["empty"]):]), standing(marks_, now.date())
+    few = dict(sorted(marks_.items())[-int(c["empty"]):])
+    S = {k: t[k] for k, v in newest_scored(marks_, int(c["mornings"])).items() if k in (t := standing(v, now.date()))}
     seen = standing(few, now.date())
-    return {"made": f"{now:%Y-%m-%dT%H:%M:%SZ}", "owed": sorted(owed), "settled": sum(n.startswith("taught/") for n in names), "mornings": len(marks_),
+    lost = [n[5:13] for n in front if n.replace("days/", "rows/").replace(".json", ".npz.xz") not in names and datetime.strptime(n[5:13], "%Y%m%d").date() >= now.date() - timedelta(days=1)]
+    return {"made": f"{now:%Y-%m-%dT%H:%M:%SZ}", "owed": sorted(owed), "lost": sorted(lost), "settled": sum(n.startswith("taught/") for n in names), "mornings": len(marks_),
+            "scored": spoke(marks_), "second": spoke(marks_, "wn3"),
             "than_blend": {k: {"pct": v["than_blend"], "mornings": v["mornings"]} for k, v in S.items() if k != "heavy"},      # too rare for two weeks to say
             "empty": [k for k in KINDS if k != "heavy" and len(few) == int(c["empty"]) and k not in seen]}
+
+
+def spoke(marks_: dict[str, bytes], who: str = "code") -> dict[str, list[str]]:
+    """{"rain" and "temps" """
+    out: dict = {"rain": [], "temps": []}
+    for n, b in sorted(marks_.items()):
+        z = unpack(b)
+        for k, kinds in (("rain", ("rain",)), ("temps", TEMPS)):
+            m = [json.loads(str(z[q])) for q in z if q.startswith(tuple(f"{x}_marks_" for x in kinds))]
+            if any(x.get("n") and who in x for x in m):
+                out[k].append(n[7:15])
+    return out
 
 
 def air_settle(s, names: list[str], tip: str | None, now: datetime) -> dict:
@@ -783,22 +951,34 @@ def score(now: datetime | None = None) -> str:
     return "\n".join(out + [f"- Handed over, its lead gone: {name[k]} ({w})" for k, w in retired(S).items()])
 
 
-def passmark(files: dict[str, bytes], made: dict[date, datetime], today: date) -> dict:
+def due(first_: date, files: dict[str, bytes], today: date) -> list[date]:
+    """Every date from the first that counts to the newest that should be settled by now (or is), whether anything was made that morning or not."""
+    last = max([today - timedelta(days=int(cfg()["run"]["settle_days"])), *(d for n in files if (d := _of(n)) < today)])
+    return [first_ + timedelta(days=i) for i in range((last - first_).days + 1)]
+
+
+def _of(name: str) -> date:
+    return datetime.strptime(name[7:15], "%Y%m%d").date()
+
+
+def passmark(files: dict[str, bytes], made: dict[date, datetime], today: date, rows: set[date] | None = None) -> dict:
     """The pass mark for towns (ops/prereg/engine-towns-live.md). {"rain" and "temps": {passes, mornings, than_today, than_blend, ...}, "left_out": {morning: why}}
-    `made`: when each morning's numbers were saved. passes: True, False, or None while too few mornings are in."""
+    `made`: when each morning's numbers were saved; `rows`: the mornings whose lessons were. passes: True, False, or None while too few mornings are in.
+    `due`: how many mornings there could have been. `silent`: made in time, but the engine gave no number of this kind; its forecasts count in `spoke_pct`."""
     c = cfg()["passmark"]
-    first_, days, left = date.fromisoformat(str(c["from_day"])), {}, {}
-    for n, b in sorted(files.items()):
-        d = datetime.strptime(n[7:15], "%Y%m%d").date()
-        if d < first_ or d >= today:
-            continue
+    days, left, every = {}, {}, due(date.fromisoformat(str(c["from_day"])), files, today)
+    of = {_of(n): b for n, b in files.items()}
+    for d in every:
         noon = datetime(d.year, d.month, d.day, 12, tzinfo=ZoneInfo(cfg()["display_tz"]))
         if d not in made or made[d] > _local(noon, c["saved_by"]):
             left[d] = "no numbers saved that morning" if d not in made else f"saved after {c['saved_by']}"
             continue
-        z = unpack(b)
+        if d not in of:
+            left[d] = "its lessons were never saved, so it can't be scored" if rows is not None and d not in rows else "not scored yet"
+            continue
+        z = unpack(of[d])
         read = lambda k, z=z: {int(q[len(k):]): json.loads(str(z[q])) for q in z if q.startswith(k)}       # noqa: E731
-        days[d] = {"rain": read("rain_marks_"), "high": read("high_marks_"), "low": read("low_marks_"), "radar": read("radar_")}
+        days[d] = {"rain": read("rain_marks_"), "high": read("high_marks_"), "low": read("low_marks_"), "radar": read("radar_"), "dated": read("dated_")}
 
     def total(ms) -> dict:
         t: dict = {}
@@ -809,16 +989,19 @@ def passmark(files: dict[str, bytes], made: dict[date, datetime], today: date) -
     less = lambda t, a, b: round(100 * (1 - t[a] / t[b]), 1) if t.get(b) else None        # noqa: E731
     out: dict = {"left_out": {f"{d}": w for d, w in left.items()}}
     for name, kinds in (("rain", ("rain",)), ("temps", TEMPS)):
-        per = {d: t for d, m in days.items() if (t := total(x for k in kinds for x in m[k].values())).get("n")}
+        all_ = {d: total(x for k in kinds for x in m[k].values()) for d, m in days.items()}
+        per = {d: t for d, t in all_.items() if t.get("n")}
         t = total(per.values())
-        r = {"mornings": len(per), "passes": None}
+        r = {"mornings": len(per), "passes": None, "due": len(every), "silent": [str(d) for d in all_ if d not in per]}
         if per:
-            r |= {"forecasts": t["n"], "spoke_pct": round(100 * t["n"] / t["asked"], 1), "than_today": less(t, "code", "now"), "than_blend": less(t, "code", "blend"),
+            r |= {"forecasts": t["n"], "spoke_pct": round(100 * t["n"] / sum(u.get("asked", 0) for u in all_.values()), 1), "than_today": less(t, "code", "now"), "than_blend": less(t, "code", "blend"),
                   "days": {n: [less(u, "code", "now"), less(u, "code", "blend")] for n in cfg()["leads"] if (u := total(days[d][k][n] for d in per for k in kinds if n in days[d][k])).get("n")}}
             ok = t["code"] <= (1 - c["less_pct"] / 100) * min(t["now"], t["blend"])
             if name == "temps":
                 r |= {"off_f": round(t["code_off"] / t["n"], 2), "blend_off_f": round(t["blend_mid_off"] / t["n"], 2)}
                 ok = ok and t["code_off"] < t["blend_mid_off"]
+                u, h = (total(x for d in per if days[d]["dated"] for x in days[d][k].values()) for k in ("dated", "high"))      # the same mornings, with and without
+                r["dated"] = {w: {"than_today": less(x, "code", "now"), "than_blend": less(x, "code", "blend"), "off_f": round(x["code_off"] / x["n"], 2)} for w, x in (("without", u), ("all", h))} if u.get("n") else None
             else:
                 u = total(x for d in per for x in days[d]["radar"].values())
                 r["radar_only"] = [less(u, "code", "now"), less(u, "code", "blend")] if u.get("n") else None
@@ -830,25 +1013,72 @@ def passmark(files: dict[str, bytes], made: dict[date, datetime], today: date) -
     return out
 
 
-def towns(now: datetime | None = None) -> str:
-    """The pass mark for towns, in plain lines, from the engine's own two branches."""
+def towns_mark(now: datetime) -> dict:
+    """`passmark` from the engine's own two branches."""
     from bb.enginestore import Store
-    now, s, f = now or datetime.now(UTC), lessons(), Store()
+    s, f = lessons(), Store()
     tip, ftip = s.tip(whole=True), f.tip(whole=True)
     made = {date.fromisoformat(d["day"]): engine._t(d["made"]) for d in (json.loads(b) for b in f.read(f.names("days/", ftip), ftip).values())} if ftip else {}
-    r, c = passmark(s.read(s.names("taught/", tip), tip) if tip else {}, made, now.date()), cfg()["passmark"]
+    names = s.names("", tip) if tip else []
+    return passmark(s.read([n for n in names if n.startswith("taught/")], tip), made, now.date(), {datetime.strptime(n[5:13], "%Y%m%d").date() for n in names if n.startswith("rows/")})
+
+
+def verdicts(now: datetime) -> list[str]:
+    """Reads both pass marks and saves the first answer of each, `verdict/<which>.json`, which nothing later changes: the town mark from `verdict_from` on,
+    the second version's (bb/enginewn3.py) as soon as it has its mornings."""
+    from bb import enginewn3
+    from bb.enginestore import Store
+    f = Store()
+    have, new = f.names("verdict/"), {}
+    read = {"second": enginewn3.mark} | ({"towns": towns_mark} if now.date() >= date.fromisoformat(str(cfg()["passmark"]["verdict_from"])) else {})
+    for who, how in read.items():
+        try:
+            r = how(now)
+        except Exception as e:  # noqa: BLE001
+            print(f"the pass mark, {who}: {type(e).__name__}: {e}", file=sys.stderr)
+            continue
+        for k in ("rain", "temps"):
+            n = f"verdict/{who}-{k}.json"
+            if n not in have and r.get(k, {}).get("passes") is not None:
+                new[n] = json.dumps({"read": f"{now:%Y-%m-%dT%H:%M:%SZ}", **r[k], "left_out": r["left_out"]}, indent=1).encode()
+    if new:
+        f.add(new, f"First verdict: {', '.join(sorted(n[8:-5] for n in new))}, {now:%d %b %Y}")
+    return sorted(new)
+
+
+def told(who: str, kind: str) -> str:
+    """The first verdict as a line, "" while there is none. It stands whatever later mornings say."""
+    from bb.enginestore import Store
+    f, n = Store(), f"verdict/{who}-{kind}.json"
+    tip = f.tip()
+    if not tip or n not in f.names("verdict/", tip):
+        return ""
+    v = json.loads(f.read([n], tip)[n])
+    quiet = f"; the engine gave no number on {len(v['silent'])}: {', '.join(v['silent'])}" if v.get("silent") else ""
+    return f"  THE VERDICT, read {engine._t(v['read']):%d %b %Y} over {v['mornings']} mornings{quiet}: {'PASSES' if v['passes'] else 'DOES NOT PASS'}. It stands; the line above is today's score."
+
+
+def towns(now: datetime | None = None) -> str:
+    """The pass mark for towns, in plain lines, from the engine's own two branches."""
+    now = now or datetime.now(UTC)
+    r, c = towns_mark(now), cfg()["passmark"]
     out = [f"Towns the engine never learned from, mornings from {c['from_day']}. The mark: {c['less_pct']}% better than both Bluebird's rules and the plain Blend, over at least {c['least']} mornings."]
     for k, name in (("rain", "Any rain"), ("temps", "Highs and lows")):
         x = r[k]
         if not x["mornings"]:
-            out.append(f"- {name}: no settled mornings yet.")
+            out.append(f"- {name}: no scored mornings yet, of {x['due']}." + (f" Silent: {', '.join(x['silent'])}." if x["silent"] else ""))
             continue
-        out.append(f"- {name}: {'too early to say' if x['passes'] is None else 'PASSES' if x['passes'] else 'DOES NOT PASS'}. {x['than_today']:+.1f}% on Bluebird's rules, {x['than_blend']:+.1f}% on the Blend; {x['mornings']} mornings, {x['forecasts']} forecasts, spoke on {x['spoke_pct']}%."
+        out.append(f"- {name}: {'too early to say' if x['passes'] is None else 'PASSES' if x['passes'] else 'DOES NOT PASS'}. {x['than_today']:+.1f}% on Bluebird's rules, {x['than_blend']:+.1f}% on the Blend; {x['mornings']} of {x['due']} mornings, {x['forecasts']} forecasts, spoke on {x['spoke_pct']}%."
                    + (f" Middle number off by {x['off_f']} °F, the newest Blend's by {x['blend_off_f']}." if "off_f" in x else ""))
+        out += [f"  Silent, so not counted: {', '.join(x['silent'])}."] if x["silent"] else []
+        out += [v] if (v := told("towns", k)) else []
         out.append("  By days ahead (rules, Blend): " + "; ".join(f"{n}: {a:+.1f}%, {b:+.1f}%" for n, (a, b) in x["days"].items()) + ".")
         if "one_left_out" in x:
             o = x["one_left_out"]
             out.append(f"  Leaving out any one morning: {o['than_today'][0]:+.1f} to {o['than_today'][1]:+.1f}% on the rules, {o['than_blend'][0]:+.1f} to {o['than_blend'][1]:+.1f}% on the Blend.")
+        if x.get("dated"):
+            a, b = x["dated"]["without"], x["dated"]["all"]
+            out.append(f"  Highs alone, without the towns that seem to write them on the wrong date: {a['than_today']:+.1f}% on the rules, {a['than_blend']:+.1f}% on the Blend, off by {a['off_f']} °F (with them {b['than_today']:+.1f}%, {b['than_blend']:+.1f}%, {b['off_f']} °F). It decides nothing.")
         if x.get("radar_only"):
             out.append(f"  By radar alone, without the gauges: {x['radar_only'][0]:+.1f}% on the rules, {x['radar_only'][1]:+.1f}% on the Blend.")
     return "\n".join(out + [f"- Left out: {d}, {w}." for d, w in r["left_out"].items()])
@@ -896,6 +1126,8 @@ def main(argv: list[str]) -> int:
         print(score())
     elif job == "towns":
         print(towns())
+    elif job == "dates":
+        print(dates(Path(argv[1])))
     elif job == "first":
         print(first(Path(argv[1])))
     else:

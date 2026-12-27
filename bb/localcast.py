@@ -104,7 +104,7 @@ def fetch(p: dict, now: datetime, session=None, get=None, models: bool = True) -
         try:
             return base | _nws(p, now, session)
         except Exception as e:  # noqa: BLE001 - near a border, or the service is down: the models know every point
-            print(f"weather service at {p['name']}: {type(e).__name__}: {str(e)[:120]}", file=sys.stderr)
+            print(f"the weather service had no forecast for a place: {type(e).__name__}", file=sys.stderr)      # not which: this also runs for other people's towns
     if not models:
         raise ValueError(f"the Weather Service has no forecast for {p['name']} right now")
     c = pictures.asked(p["name"], p["lat"], p["lon"], p.get("tz") or anyplace.DEFAULT_TZ, now, "local", get)

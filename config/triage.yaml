@@ -21,6 +21,8 @@ bins:
   tool_unlisted: mechanics
   plan_cancelled: broken
   engine_unscored: mechanics  # the forecasting engine's scoring didn't run, or scored nothing (bb.triage.engine_flaws)
+  sameday_missing: mechanics  # a same-day moment was never saved, or most said nothing (bb.triage.sameday_flaws)
+  engine_verdict: broken
   engine_source: mechanics    # one of its sources has looked wrong for days
   engine_behind_off: mechanics
   engine_behind: his

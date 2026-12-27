@@ -546,6 +546,7 @@ def _still(st: dict) -> list[dict]:
 
 def step_start(st: dict, now: datetime, refs) -> None:
     wcfg = settings()
+    step_sameday_start(st, now)
     try:
         st["standing"] = [dict(f.as_dict(), key=f.key) for f in check(now, refs, wcfg, standing=True)]
     except Exception as e:  # noqa: BLE001 - the app's status line never breaks the watchdog
@@ -562,6 +563,32 @@ def step_start(st: dict, now: datetime, refs) -> None:
     tk = takeover_for(st["findings"], now, wcfg)
     st["step"] = "follow" if tk else "cards"
     st["took_over"] = tk
+
+
+SAMEDAY = None          # tests set a fake: fn(list of words) -> process; None = this machine's own
+
+
+def step_sameday_start(st: dict, now: datetime) -> None:
+    """Five times a day this hour is one of the same-day numbers' moments (bb.samedayrun): made beside everything else, in a process of its own, because it can wait some
+    minutes for the newest HRRR. Never breaks the watchdog; silent while its switches are off (config/sameday.yaml)."""
+    if st.get("no_commit") or st.get("early"):
+        return
+    try:
+        from bb import samedaybeside
+        st["sameday"] = samedaybeside.start(st["run"], now, _root(), SAMEDAY)
+    except Exception as e:  # noqa: BLE001
+        st["sameday"] = {"result": f"failed: {type(e).__name__}: {str(e)[:120]}"}
+
+
+def step_sameday_end(st: dict, now: datetime | None = None) -> None:
+    """What it did, waited for up to its own limit."""
+    if (st.get("sameday") or {}).get("result") != "running":
+        return
+    try:
+        from bb import samedaybeside
+        st["sameday"] = samedaybeside.finish(st["sameday"])
+    except Exception as e:  # noqa: BLE001
+        st["sameday"] = {"result": f"failed: {type(e).__name__}: {str(e)[:120]}"}
 
 
 def _run_utc(run: str) -> datetime | None:
@@ -1023,6 +1050,9 @@ def step_usercheck(st: dict, batches: list[Path], now: datetime | None = None) -
 def step_refresh(st: dict, now: datetime) -> dict | None:
     """The hourly Now refresh (bb.nowrefresh"""
     st["refresh_done"] = True
+    from bb import sameday
+    if sameday.on("high") or sameday.on("rain"):          # the day list is written from it a moment later
+        step_sameday_end(st)
     step_models(st, now)
     step_officials(st, now)
     step_outside(st, now)
@@ -1723,6 +1753,7 @@ def step_frozen(st: dict, now: datetime) -> dict | None:
 
 def step_records(st: dict) -> None:
     st["step"] = "done"
+    step_sameday_end(st)
     rr = (st.get("refresh") or {}).get("record")
     sw = (st.get("sweep") or {}).get("changed")
     mn = (st.get("models") or {}).get("new")
@@ -1779,6 +1810,8 @@ def _refresh_note(st: dict) -> str:
         out += f" · outside logs: {ou['result']}"
     if st.get("receipts"):
         out += f" · receipt: {st['receipts']['result']}"
+    if st.get("sameday"):
+        out += f" · today's numbers: {st['sameday']['result']}"
     mi = st.get("minute") or {}
     if mi.get("written") or mi.get("problem") or str(mi.get("result", "")).startswith("failed"):
         out += f" · minute alerts: {mi['result']}" + (f" ({mi['problem']})" if mi.get("problem") else "")

@@ -11,8 +11,9 @@ leads: [1, 2, 3, 4]              # days ahead it may speak for; for any other da
 until_h: {rain: {1: 26, 2: 32, 3: 32, 4: 26}, high: {1: 32, 2: 32, 3: 32, 4: 32}, low: {1: 26, 2: 32, 3: 32, 4: 32}}
 rain_in: {rain: 0.01, heavy: 0.25}      # inches from 12Z to 00Z
 # In a day list: its hours, 12Z to 00Z, must share this many with 7 am to 7 pm there (in winter not on the Pacific coast). Where its chance and the
-# Weather Service's are more than one step of wording apart, the rain sentence is written from its own number; at or under `snow_too_f` it says "rain or snow".
-day_list: {hours: [7, 19], least_h: 10, steps: [0.15, 0.25, 0.55, 0.75], snow_too_f: 40}
+# Weather Service's are more than one step of wording apart, the rain sentence is written from its own number; at or under `snow_too_f` it says "rain or snow",
+# and at or under `snow_f` "snow". Where the Weather Service's rain falls before those hours begin, the chance says which hours it is for.
+day_list: {hours: [7, 19], least_h: 10, steps: [0.15, 0.25, 0.55, 0.75], snow_too_f: 40, snow_f: 32}
 window_slack_h: 1.5              # a rain question this close to 12Z-00Z at both ends is that question
 run:
   wait_until: "06:06"            # New York time: a file not posted by then is late, and what needs it is handed over
@@ -26,16 +27,22 @@ run:
   teach_share: {rain: 4, heavy: 4, high: 4, low: 2}
   score_share: 5
   least_members: 0.8             # an ensemble with fewer of its members than this is missing
+  date_days: 30                  # days with a reading before a volunteer can be said to write highs on the wrong date (`wrong_dates`)
   gap_days: 5                    # it learns from mornings older than this
   taught_within: {rain: 84, temps: 56}    # days without a new lesson after which its lead is under 3% (ops/prereg/engine-live.md, answer 3)
   settle_days: 8                 # a morning's outcomes are looked up this long after (volunteers' readings arrive over several days)
 odd:                             # a source whose national average leaves what it did on every morning the code learned from
+  near_out: 10                   # mornings this near one a source was out of don't widen what counts as normal for it
+  accepted: {}
   factor: 3                      # rain amounts, chances, cloud and wind: by more than this many times
   degrees_f: 6                   # temperatures, as a distance from the Blend: by more than this
   spread_f: [0.5, 60]            # its own 10 to 90% range must be between these
   from_blend_f: 25               # and its middle number this near the Blend's
 airports: {near_km: 3}           # this near one of the study's sixty airports, the airport version speaks
 # The pass mark for towns (ops/prereg/engine-towns-live.md): written before the first live score and not changed after it.
-passmark: {from_day: "2026-12-26", least: 10, less_pct: 3, saved_by: "07:00"}
-watch: {from_day: "2026-12-27", mornings: 14, late_days: 2, empty: 3, wrong: 3}
+passmark: {from_day: "2026-12-26", least: 10, less_pct: 3, saved_by: "07:00", verdict_from: "2027-01-12"}
+# From `verdict_from` on it is read every morning, and the first answer is kept (verdict/ on the engine's branch).
+# The second version, with WeatherNext 3, run silently beside the engine (bb/enginewn3.py). The mark: ops/prereg/engine-wn3-live.md, not changed after the first score.
+second: {saved_by: "07:00", temps: {least: 14, less_pct: 3}, rain: {least: 40, less_pct: 2}}
+watch: {from_day: "2026-12-27", mornings: 14, late_days: 2, empty: 3, wrong: 3, verdict_min: 15}
 standing: {days: 90, least: 60}  # once its lead over the Blend over so many days (with this many mornings at least) is gone, it hands over by itself

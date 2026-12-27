@@ -15,7 +15,7 @@ runs:                   # the newest run of each that was posted by the cut-off,
 least: {gefs: 16, ecmwf: 25, geps: 11}      # members for a vote
 families: 2             # votes for a starting chance; with fewer the morning fails for everyone
 warm: {gefs_c: 3.0, ecmwf_c: 1.0, geps_c: 0.0, rule_m: 100, lapse_c_m: 0.0065}    # the live rules on snow in warm air (bb.warmsnow, bb.valleysnow, Open-Meteo's own)
-ice_water_m: 0.0001     # a member has ice or sleet when at least this much water falls as it in one step
+ice_water_m: 0.0001     # a member has ice or sleet when at least this much water falls as it in one step (Europe: in the day, with ice or sleet named at some step)
 text_lag_min: 10        # a bulletin stamped in the last minutes before the cut-off is left out: the archive keeps no arrival times
 text_back_h: {afd: 16, wsw: 24, taf: 12, national: 30}    # how far back a bulletin may be from
 reports_h: 12           # airport reports shown: the hours before the cut-off

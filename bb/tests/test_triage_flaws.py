@@ -120,6 +120,16 @@ def test_seat_memo_without_audit_lines_means_hooks_not_live():
     assert [f for f in triage.flaws(NOW, Refs({MAIN: files}), cfg(start_date="2026-12-09")) if f.run == "hooks"] == []
 
 
+def test_the_kville_night_team_is_matched_by_seat():
+    """"""
+    idx = "\n".join(json.dumps({"ts": "2026-12-09T20:10:00.123456Z", "seat": s}) for s in ("wildcard", "red-team"))
+    aud = json.dumps({"ts": "2026-12-09T20:05:00Z", "agent_type": "kville-v1-red-team", "decision": "ran"}) + "\n" + \
+        json.dumps({"ts": "2026-12-09T20:05:00Z", "agent_type": None, "decision": "ran"})
+    files = {"ops/runs/memos/sess1/index.jsonl": idx, "ops/runs/audit/sess1.jsonl": aud}
+    fl = [f for f in triage.flaws(NOW, Refs({MAIN: files}), cfg(start_date="2026-12-09")) if f.run == "hooks"]
+    assert len(fl) == 1 and "wildcard" in fl[0].detail
+
+
 # ---- level 4.3: the 7:05 Registrar run ---------------------------------------------------------------
 
 def test_plans_run_flaws():

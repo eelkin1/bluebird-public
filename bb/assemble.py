@@ -527,10 +527,10 @@ def assemble_event(ev_json, paths, nbm_entry, moves, scen=None, cfg=None, mcfg=N
 
 
 def by_engine(day: dict | None) -> bool:
-    """Did the trained code (bb.engine) make this event's number? For rain, its chance is there. For a high or low, it made at least
-    half the window's days (JC-NJ-2)."""
+    """Did the trained code (bb.engine) make this event's number? For rain, its chance is there. For a high or low, it made
+    every day of the window: the coldest day decides a low, and it may be the one the code didn't make (JC-NJ-2)."""
     days = ((day or {}).get("town") or {}).get("days") or []
-    return ((day or {}).get("engine") or {}).get("p") is not None or 2 * sum(x.get("engine") == "used" for x in days) >= max(1, len(days))
+    return ((day or {}).get("engine") or {}).get("p") is not None or (bool(days) and all(x.get("engine") == "used" for x in days))
 
 
 CLOSED = "trained code makes this number, and forecasters' changes to numbers like it added nothing when tested"

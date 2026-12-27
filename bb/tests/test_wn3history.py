@@ -2,7 +2,7 @@
 import io
 import re
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import numpy as np
 import pytest
@@ -139,3 +139,58 @@ def test_rain_is_read_in_the_files_own_unit():
     assert wn3history.to_mm({}) == wn3history.to_mm({"units": "m"}) == 1000 and wn3history.to_mm({"units": "mm"}) == 1
     with pytest.raises(ValueError):
         wn3history.to_mm({"units": "inches"})
+
+
+# ----- every morning --------------------------------------------------------------------------------------------------------------
+class Clock:
+    def __init__(self, t):
+        self.t = t
+
+    def __call__(self):
+        return self.t
+
+    def sleep(self, s):
+        self.t += timedelta(seconds=s)
+
+
+@pytest.fixture
+def live(monkeypatch):
+    monkeypatch.setattr(wn3history, "_cfg", lambda: {**CFG, "daily": {"from_day": "2026-12-25", "days": [0, 1], "until": "05:55", "tz": "America/New_York"}})
+    monkeypatch.setattr(wn3history, "places", lambda: PTS)
+    day = lambda url: datetime.strptime(re.search(r"/(\d{8})_00hr", url)[1], "%Y%m%d").replace(tzinfo=UTC)      # noqa: E731
+    return Branch(), day
+
+
+def test_a_run_still_being_posted_is_waited_for_and_missed_mornings_are_filled(live):
+    b, day = live
+    c = Clock(datetime(2026, 12, 27, 9, 45, tzinfo=UTC))
+
+    def opener(url):
+        if day(url).day == 27 and c.t < datetime(2026, 12, 27, 9, 48, tzinfo=UTC):
+            raise FileNotFoundError(url)
+        return store(day(url))
+    assert wn3history.daily(9, b, opener, c, c.sleep, say=lambda s: None) == "DONE: every live morning is saved"
+    assert sorted(b.files) == [f"new/202612{d}.{x}" for d in (25, 26, 27) for x in ("json", "npz")]
+    assert read(b.files, "new/20261227")["high_p50_0"].shape == (5, 2) and b"09:48" in b.files["new/20261227.json"]
+    assert wn3history.daily(9, b, lambda url: 1 / 0, c, c.sleep) == "DONE: every live morning is saved"
+
+
+def test_waiting_ends_before_the_command_does_and_before_the_engine_starts(live):
+    b, _ = live
+
+    def never(url):
+        raise FileNotFoundError(url)
+    c = Clock(datetime(2026, 12, 25, 9, 45, tzinfo=UTC))
+    assert wn3history.daily(9, b, never, c, c.sleep).startswith("AGAIN") and c.t < datetime(2026, 12, 25, 9, 54, tzinfo=UTC)
+    c = Clock(datetime(2026, 12, 25, 10, 54, tzinfo=UTC))
+    assert wn3history.daily(9, b, never, c, c.sleep).startswith("LATE") and not b.files
+
+
+def test_a_file_with_odd_numbers_is_named_and_not_saved(live, monkeypatch):
+    b, day = live
+
+    def odd(run, cfg, pool):
+        raise ValueError("temperatures from 1 to 2 K")
+    monkeypatch.setattr(wn3history, "morning", odd)
+    c = Clock(datetime(2026, 12, 25, 9, 45, tzinfo=UTC))
+    assert wn3history.daily(9, b, lambda url: store(day(url)), c, c.sleep).startswith("STOPPED") and not b.files

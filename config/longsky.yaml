@@ -34,3 +34,4 @@ campus:                      # K-ville's island is Duke's West Campus itself (ap
     - [-78.94102, 35.99744]
     - [-78.94159, 35.9977]
   chapel_m: 64               # the tower, 210 ft
+own_tab: ""   # a folder that draws one more tab, "Public Dashboard" (bb/pagebuild.py); empty: no such tab

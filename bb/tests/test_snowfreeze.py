@@ -134,6 +134,13 @@ def test_ice_is_asked_only_where_the_record_has_it():
     assert row(rows, "BOS", 1)["ice_doubt"] and not row(rows, "BTV", 1)["ice_doubt"]
 
 
+def test_ice_named_on_a_dry_day_is_not_ice():
+    """"""
+    dry = raw("ecmwf", 0, ice=15, mm=0.0)
+    assert snowchance.members("ecmwf", dry, date(2027, 1, 13), "BOS")["ice"].sum() == 0
+    assert snowchance.members("ecmwf", raw("ecmwf", 0, ice=15), date(2027, 1, 13), "BOS")["ice"].sum() == 15
+
+
 def test_a_file_in_a_new_unit_is_refused():
     from pathlib import Path
     msg = (Path(__file__).parent / "fixtures" / "snow" / "cmc_gep01_f024.grib2").read_bytes()

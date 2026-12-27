@@ -113,16 +113,24 @@ def happened(plan: dict, group: str, now: datetime, get, day: date | None = None
     """{"hit", "value" (SI), "source", "why"}; None while a report may still come. Snow over the whole trip, the rest on `day`."""
     if group == "snow":
         from bb import watchspots
-        try:
-            st = watchspots.snow_station(float(plan["place"]["lat"]), float(plan["place"]["lon"]), now, get)
-        except Exception:  # noqa: BLE001 - no answer is a gap, asked again next time
-            return None
-        if not st:
-            return {"hit": None, "value": None, "source": None, "why": "no snow station close enough"}
-        evs = [_event(plan, group, *snow_window(plan, int(st.get("day_ends_h", 24))), {"snow_station": st})]
-    else:
-        evs = [_event(plan, group, _climate_day(day), _climate_day(day) + timedelta(days=1))]
-    o = outcomes.decide(evs[0], events.classify(evs[0]), now, get)
+        tried: list[str] = []
+        while len(tried) < cfg()["snow_stations"]:       # a volunteer who missed a morning: the next nearest answers instead
+            try:
+                st = watchspots.snow_station(float(plan["place"]["lat"]), float(plan["place"]["lon"]), now, get, tuple(tried))
+            except Exception:  # noqa: BLE001 - no answer is a gap, asked again next time
+                return None
+            if not st:
+                break
+            o = _decide(_event(plan, group, *snow_window(plan, int(st.get("day_ends_h", 24))), {"snow_station": st}), now, get)
+            if o and o["hit"] is not None:
+                return o
+            tried.append(st["id"])
+        return None if tried else {"hit": None, "value": None, "source": None, "why": "no snow station close enough"}
+    return _decide(_event(plan, group, _climate_day(day), _climate_day(day) + timedelta(days=1)), now, get)
+
+
+def _decide(ev: dict, now: datetime, get) -> dict | None:
+    o = outcomes.decide(ev, events.classify(ev), now, get)
     if o is None:
         return None
     ok = o["status"] == "verified"

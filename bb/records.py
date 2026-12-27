@@ -103,7 +103,11 @@ def who(name: str) -> str:
 
 
 def group(name: str) -> str:
-    return (cfg()["who"].get(name) or {}).get("group", "other")
+    """`way`: a model's snow counted another way (`ens_ecmwf_split`; bb.watchledger logs these to be scored, and no page shows them)."""
+    known = cfg()["who"]
+    if name not in known and re.fullmatch(r"ens_[a-z0-9]+_\w+", name) and "_".join(name.split("_")[:2]) in known:
+        return "way"
+    return (known.get(name) or {}).get("group", "other")
 
 
 def _row(name: str, start: datetime, end: datetime | None, made: datetime, place: str, at: tuple[float, float] | None, weather: str, **kw) -> dict:

@@ -110,3 +110,12 @@ def _no_live_days(monkeypatch):
     def offline(ev, tz, now, windows_fn=None, build_fn=None):
         return real(ev, tz, now, windows_fn, build_fn) if windows_fn or build_fn else ([], None, [])
     monkeypatch.setattr(askextra, "by_day", offline)
+
+
+@pytest.fixture(autouse=True)
+def _no_live_same_day_numbers(monkeypatch):
+    """"""
+    from types import SimpleNamespace
+
+    from bb import watchdog
+    monkeypatch.setattr(watchdog, "SAMEDAY", lambda words, f: SimpleNamespace(pid=2 ** 22 + 7))

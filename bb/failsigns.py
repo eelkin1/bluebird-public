@@ -75,8 +75,8 @@ def _settles(ev: dict, what: str, how: str, line: float, at: str) -> bool:
     if SAME.get(ev.get("variable")) != what or at.removeprefix("K") not in own | {x.removeprefix("K") for x in own} or th.get("value") is None:
         return False
     if str(th.get("op", ">=")).startswith("<"):
-        return how == "drops to" and line <= float(th["value"]) + 1e-6
-    return how == "reaches" and line >= float(th["value"]) - 1e-6
+        return how in ("drops to", "stays below") and line <= float(th["value"]) + 1e-6
+    return how in ("reaches", "stays above") and line >= float(th["value"]) - 1e-6
 
 
 def read(memo: dict, q: dict) -> tuple[dict | None, str | None]:

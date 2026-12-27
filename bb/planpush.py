@@ -324,6 +324,11 @@ def trip_events(place: dict, rec: dict) -> list[tuple[dict, float | None]]:
             for g, k in (("snow", "snow_lo"), ("snow_major", "snow_hi"))]
 
 
+def _there(place: dict, now: datetime) -> bool:
+    """The trip began on an earlier day"""
+    return str(place.get("from") or "9") < now.astimezone(TZ).date().isoformat()
+
+
 def plan_line(place: dict, rec: dict, hist: list[dict], now: datetime, riders: list[dict] = (), snowy: bool = True) -> dict | None:
     """The models' push for a plan"""
     if not snowy:
@@ -333,7 +338,7 @@ def plan_line(place: dict, rec: dict, hist: list[dict], now: datetime, riders: l
     c = pushwords.call(evs, now, place.get("plan_type") or "trip", starts_utc=starts(row),
                        before=before(hist, place["id"], evs[0][0], now),
                        fallen=inch(row, now), official=out,
-                       also=[_also(r, rec, now) for r in _unnamed(riders, out) if r["group"] not in ("snow", "snow_major")])
+                       also=[_also(r, rec, now) for r in _unnamed(riders, out) if r["group"] not in ("snow", "snow_major")], there=_there(place, now))
     if c is None:
         return None
     days = [r for r in rec["trip_days"] if r["place"] == place["id"] and r.get("date") != "stay"
@@ -359,7 +364,7 @@ def _general_line(place: dict, rec: dict, hist: list[dict], now: datetime, rider
     also = [r for r in riders if r.get("p_max") is None or (card_event(r, rec).get("variable"), group_line(r["group"])) not in said]
     out = pushofficial.standing(evs, now) if evs else None
     c = pushwords.call(evs, now, place.get("plan_type") or "trip", before=before(hist, place["id"], evs[0][0], now) if evs else None,
-                       official=out, also=[_also(r, rec, now) for r in _unnamed(also, out)]) if evs else None
+                       official=out, also=[_also(r, rec, now) for r in _unnamed(also, out)], there=_there(place, now)) if evs else None
     if c is None:
         return None
     lead, notes = evs[c["lead"]], [event_note(*evs[i]) for i in c["said"]]

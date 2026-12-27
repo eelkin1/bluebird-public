@@ -44,8 +44,8 @@ def newest(now: datetime, store=None) -> tuple[dict | None, str | None]:
         return _young(k[1], now, k[2])
     doc, why = None, None
     try:
-        from bb.enginestore import Store
-        s = store or Store()
+        from bb.enginestore import Store, aside
+        s = store or Store(aside("read"))
         t = s.tip()
         files = sorted(n for n in (s.names("days/", t) if t else []) if n <= f"days/{now.astimezone(UTC):%Y%m%d}.json")
         doc = json.loads(s.read(files[-1:], t)[files[-1]]) if files else None
@@ -101,10 +101,13 @@ def look(kind: str, lat: float, lon: float, day: date, now: datetime, doc: dict 
 
 # ----- where the desk asks ----------------------------------------------------------------------------------------------------
 def temp(kind: str, lat: float, lon: float, day: date, now: datetime) -> tuple[tuple[float, float] | None, str | None]:
-    """The low of the night that ends on `day` ("min") or that day's high ("max"), as (middle, spread) in kelvin. (None, None) while switched off."""
-    if not on("temps"):
-        return None, None
-    v, why = look({"min": "low", "max": "high"}[kind], lat, lon, day, now)
+    """The low of the night that ends on `day` ("min") or that day's high ("max"), as (middle, spread) in kelvin. (None, None) while switched off.
+    Today's high comes from the same-day numbers (bb.sameday), which have a switch of their own."""
+    from bb import sameday
+    v, why = sameday.high(lat, lon, day, now) if kind == "max" else (None, None)
+    if v is None and on("temps"):               # as `periods` does: from 1 to 3 am ET the new day has no same-day number yet, and the engine still speaks
+        v, late = look({"min": "low", "max": "high"}[kind], lat, lon, day, now)
+        why = why or late
     return (None, why) if v is None else ((v[1], max((v[2] - v[0]) / (2 * Z), 0.3)), None)
 
 
@@ -129,7 +132,10 @@ def ahead(day: date, now: datetime, doc: dict | None = None) -> int:
 
 def rain(ev, now: datetime) -> dict | None:
     """What the pull keeps for a rain question: {"p", "day"}, or {"p": None, "why"} when the plain Blend is to stand in. None: not its question,
-    switched off, or a day it was never tested for (today, and past its days ahead), where today's rule stands."""
+    switched off, or a day it was never tested for (past its days ahead; for today bb.sameday is asked), where today's rule stands."""
+    from bb import sameday
+    if got := sameday.rain(ev, now):
+        return got
     if not (on("rain") or on("heavy")):
         return None
     from bb import townlive
@@ -146,9 +152,10 @@ def rain(ev, now: datetime) -> dict | None:
 def quick(ev, now: datetime) -> dict | None:
     """The chance for a quick take, as the full briefing would start from: {"p", "day", "made"}, or {"p": None, "why"}. For a high or low only where
     the briefing would use the town curve, over one night or afternoon. None: not its question, or switched off."""
+    from bb import sameday
     if ev.kind == "precip_total":
         out = rain(ev, now)
-    elif ev.kind in ("temp_min", "temp_max") and on("temps"):
+    elif ev.kind in ("temp_min", "temp_max") and (on("temps") or ev.kind == "temp_max" and sameday.on("high")):
         from bb import townlive
         ds = townlive.dates(ev) if townlive.wanted(ev) is None else []
         if len(ds) != 1:
@@ -158,12 +165,17 @@ def quick(ev, now: datetime) -> dict | None:
             return None
         v, why = temp(ev.kind[5:], ev.lat, ev.lon, ds[0], now)
         if v is None:
-            return {"p": None, "day": ds[0].isoformat(), "why": why}
+            return {"p": None, "day": ds[0].isoformat(), "why": why} if why else None
         low = NormalDist(*v).cdf(townlive._line(ev))
         out = {"p": round(low if ev.op in ("<", "<=") else 1 - low, 4), "day": ds[0].isoformat()}
     else:
         return None
-    doc = newest(now)[0] if out and out["p"] is not None else None
+    if not out or out["p"] is None:
+        return out
+    ours = "hours" in out
+    if ev.kind == "temp_max" and sameday.on("high"):
+        ours = sameday.high(ev.lat, ev.lon, date.fromisoformat(out["day"]), now)[0] is not None
+    doc = (sameday if ours else sys.modules[__name__]).newest(now)[0]
     return out | {"made": doc["made"]} if doc else out
 
 
@@ -186,8 +198,8 @@ def step(p: float) -> int:
 
 def reword(short: str | None, detailed: str, p: float, high_k: float | None) -> tuple[str, str]:
     """A day's words where its rain sentence belongs to another number: that sentence written from `p`, the rest kept, and no amount."""
-    cold = high_k is not None and (high_k - 273.15) * 1.8 + 32 <= float(cfg()["day_list"]["snow_too_f"])
-    said, sky = SAYS[step(p)].format("rain or snow" if cold else "rain"), SKY.search(short or "") or SKY.search(detailed)
+    c, f = cfg()["day_list"], 99 if high_k is None else round((high_k - 273.15) * 1.8 + 32)
+    said, sky = SAYS[step(p)].format("snow" if f <= c["snow_f"] else "rain or snow" if f <= c["snow_too_f"] else "rain"), SKY.search(short or "") or SKY.search(detailed)
     keep, lost = [], []
     for s in re.split(r"(?<=\.)\s+", detailed.strip()):
         (lost if WET.search(s) else keep).append(s)
@@ -196,6 +208,30 @@ def reword(short: str | None, detailed: str, p: float, high_k: float | None) -> 
     first = [f"{'A ' if 'chance' in said else ''}{said}.".capitalize()] if said else []
     words = ", ".join(x for x in (said.replace("chance of", "chance").title().replace(" Or ", " or "), sky[0].title() if sky else "") if x) or "Mostly Dry"
     return words, " ".join([*first, *(s for s in keep if s), f"Chance of precipitation is {round(100 * p)}%."])
+
+
+BEFORE = re.compile(r"\b(?:before|until|and) (\d{1,2})\s?am\b", re.I)
+
+
+SAY = 0.15               # a chance under this isn't added to words that name no rain
+
+
+def between(a: datetime, b: datetime, zone) -> str:
+    """"from 1 pm to 7 pm", there."""
+    clock = lambda t: f"{(t.hour - 1) % 12 + 1} {'am' if t.hour < 12 else 'pm'}"        # noqa: E731
+    return f"from {clock(a.astimezone(zone))} to {clock(b.astimezone(zone))}"
+
+
+def early(text: str, p: float, day: date, zone) -> str:
+    """The Weather Service's words, where the rain or snow they name is over before the engine's hours begin: its chance then says which hours it is for, or a
+    "slight chance of rain before 7am" stands beside a number that has nothing to do with it."""
+    a = datetime(day.year, day.month, day.day, 12, tzinfo=UTC).astimezone(zone)
+    if not any((WET.search(s) or RISKY.search(s)) and (m := BEFORE.search(s)) and int(m[1]) <= a.hour for s in re.split(r"(?<=\.)\s+", text)):
+        return text
+    hours = between(a, a + timedelta(hours=12), zone)
+    if CHANCE.search(text):
+        return CHANCE.sub(lambda m: f"{m[0]} {hours}", text)
+    return f"{text.rstrip()} Chance of precipitation is {round(100 * p)}% {hours}."          # its words often leave a small chance out
 
 
 def same_hours(day: date, zone) -> bool:
@@ -209,8 +245,10 @@ def periods(rows: list[dict], lat: float, lon: float, now: datetime) -> list[dic
     """The Weather Service's day and night periods (bb.nwsapi.parse_forecast) with the engine's numbers where it has them: `temperature_k`, `pop`
     by day, and the same numbers inside its sentences, so that the two never disagree. Where its chance of rain is more than one step of wording from
     the Weather Service's, the rain sentence is its own too, unless that day's words name snow, ice or thunder: then the Weather Service's chance and words
-    both stay, because the engine knows none of those. A period it changed carries `engine`: what it changed."""
-    if not (on("rain") or on("temps")) or not rows:
+    both stay, because the engine knows none of those. A period it changed carries `engine`: what it changed. Today's own come from bb.sameday, by its
+    own switches; its chance always says which hours are left."""
+    from bb import sameday
+    if not (on("rain") or on("temps") or sameday.on("rain") or sameday.on("high")) or not rows:
         return rows
     from bb import units
     tz, out = ZoneInfo(cfg()["display_tz"]), []
@@ -222,22 +260,32 @@ def periods(rows: list[dict], lat: float, lon: float, now: datetime) -> list[dic
             continue
         zone = a.tzinfo if a.utcoffset() else tz
         day, y, text, did = (a if x["daytime"] else b).astimezone(zone).date(), dict(x), x.get("detailed") or "", []
-        if on("temps") and x.get("temperature_k") is not None and not FALLS.search(text):       # a day whose warmest hour is at midnight reads otherwise: left alone
-            v, _ = look("high" if x["daytime"] else "low", lat, lon, day, now)
+        if (on("temps") or sameday.on("high")) and x.get("temperature_k") is not None and not FALLS.search(text):       # a day whose warmest hour is at midnight reads otherwise: left alone
+            v = sameday.high(lat, lon, day, now)[0] if x["daytime"] else None
+            if v is None and on("temps"):
+                v, _ = look("high" if x["daytime"] else "low", lat, lon, day, now)
             if v is not None:
                 y["temperature_k"] = v[1]
                 text = (HIGH if x["daytime"] else LOW).sub(lambda m, f=round(units.from_si(v[1], "temperature", "degF")): m[1] + str(f), text)
                 did.append("temperature_k")
-        if on("rain") and x["daytime"] and same_hours(day, zone):
-            v, _ = look("rain", lat, lon, day, now)
+        if (on("rain") or sameday.on("rain")) and x["daytime"] and same_hours(day, zone):
+            v, left = sameday.rest_of(lat, lon, day, now)
+            if v is None and on("rain"):
+                v, _ = look("rain", lat, lon, day, now)
             far = v is not None and abs(step(v) - step(x.get("pop") or 0)) > 1
             if v is not None and far and not RISKY.search(f"{x.get('short') or ''} {text}"):
                 y["pop"] = v
                 y["short"], text = reword(x.get("short"), text, v, y.get("temperature_k"))
+                text = CHANCE.sub(lambda m, h=between(*left, zone): f"{m[0]} {h}", text) if left else text
                 did += ["pop", "words"]
             elif v is not None and not far:
                 y["pop"] = v
                 text = CHANCE.sub(lambda m, p=round(100 * v): f"{m[1]}{p}{m[2]}", text)
+                if left:
+                    said = f"Chance of precipitation is {round(100 * v)}% {between(*left, zone)}"
+                    text = CHANCE.sub(lambda m, w=said: w, text) if CHANCE.search(text) else f"{text.rstrip()} {said}." if v >= SAY or WET.search(text) else text
+                else:
+                    text = early(text, v, day, zone)
                 did.append("pop")
         if did:
             y |= {"engine": did} | ({"detailed": text} if x.get("detailed") else {})

@@ -121,6 +121,8 @@ def resolve(ref: str, case_id: str, run_id: str | None, root: Path | None = None
             raise RefError(f"{ref}: {e}") from None
         val = _walk(rec.get("data", {}), path, ref)
         kind, cmd = "computed", rec.get("command")
+        if prefix == "told" and path[-1:] == ["line"] and isinstance(val, str):
+            return val, "event", cmd
     if isinstance(val, bool) or not isinstance(val, (int, float)):
         raise RefError(f"{ref}: not a number")
     return float(val), kind, cmd

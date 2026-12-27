@@ -52,9 +52,10 @@ def test_only_numbers_the_trained_code_made_are_closed():
     assert list(made(0.4)) == ["E1"] and made(None) == {}                 # None: the Blend stood in for it
 
 
-def test_a_long_window_is_the_codes_when_it_made_half_the_days():
+def test_a_long_window_is_the_codes_only_when_it_made_every_day():
     days = lambda *x: {"town": {"days": [{"engine": "used"} if u else {} for u in x]}}  # noqa: E731
-    assert assemble.by_engine(days(1, 0)) and not assemble.by_engine(days(1, 0, 0)) and not assemble.by_engine({}) and not assemble.by_engine(None)
+    assert assemble.by_engine(days(1)) and assemble.by_engine(days(1, 1, 1)) and not assemble.by_engine(days(1, 1, 0)) and not assemble.by_engine(days(0))
+    assert not assemble.by_engine(days()) and not assemble.by_engine({}) and not assemble.by_engine(None)
 
 
 def _run(tmp_path, inputs=USED, jobs=None):
@@ -161,10 +162,17 @@ def test_a_sign_is_read_in_si_and_told_with_codes_numbers():
     ({"from_utc": "2026-12-12T07:00:00Z"}, "hours don't work"), ({"from_utc": "2026-12-08T09:00:00Z", "until_utc": "2026-12-08T12:00:00Z"}, "already over"),
     ({"at": "Greensboro"}, "place"), ({"what": "fog"}, "read"), ({"line": "low"}, "read"), ({"is": "wobbles"}, "no such reading"),
     ({"at": "KRDU", "is": "drops to", "line": 31}, "the event itself"), ({"at": "E1", "is": "drops to", "line": 32}, "the event itself"),
+    ({"at": "E1", "is": "stays below", "line": 32}, "the event itself"),
     ({"what": "rain", "is": "drops to"}, "no such reading"), ({"what": "warning", "line": "flood"}, "place")])
 def test_a_sign_code_cant_use_leaves_the_words(bad, why):
     x, no = failsigns.read(memo(**bad), Q)
     assert why in no and x["sign"] is None and x["how"] == FAIL["how"]
+
+
+def test_gusts_that_stay_above_the_line_are_the_event_itself():
+    gusts = lambda **s: failsigns.read({"seat_extra": {"failure": FAIL | {"event": "E2", "sign": SIGN | {"what": "gust"} | s}}}, Q)  # noqa: E731
+    assert "the event itself" in gusts(**{"at": "E2", "is": "stays above", "line": 46})[1]
+    assert gusts(**{"at": "E2", "is": "stays above", "line": 30})[1] is None and gusts(**{"at": "KGSO", "is": "stays above", "line": 46})[1] is None
 
 
 def test_what_isnt_a_failure_is_left_out():

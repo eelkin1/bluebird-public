@@ -158,7 +158,9 @@ def explain(col: dict, cfg: dict | None = None) -> dict:
         out["steps"].append(f"Below-freezing layer {_h(rf['base_m'])} to {_h(rf['top_m'])} ({_h(rf['depth_m'])} deep), "
                             f"down to {_t(rf['min_tw_k'])} wet-bulb")
     elif all_cold:
-        out["steps"].append("Below freezing from the ground to the top of the column")
+        # `all_cold` is about the wet-bulb: in dry air snow survives a ground a few degrees above freezing
+        out["steps"].append("Below freezing from the ground to the top of the column" if sfc is None or sfc <= T0 else
+                            "Cold and dry enough that snow would stay snow, though the air at the ground is above freezing")
     elif fz:
         out["steps"].append(f"Melting line (wet-bulb 32°F) at {_h(max(fz))} above the ground")
     out["steps"].append(f"Ground {_t(sfc)}")

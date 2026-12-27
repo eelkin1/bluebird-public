@@ -291,7 +291,8 @@ def push_words(case_id: str, run_id: str, now: datetime, hist: list[dict], root:
         row = planpush.newest_row(pid, now, root) if own else None
         begins, when = planpush.starts(row), planpush.inch(row, now)
         c = pushwords.call(evs, now, kind, starts_utc=begins, fallen=when,
-                           before=planpush.before(hist, pid, own, now) if own else None, official=pushofficial.standing(evs, now))
+                           before=planpush.before(hist, pid, own, now) if own else None, official=pushofficial.standing(evs, now),
+                           there=bool(plan.get("start")) and cards.parse_utc(plan["start"], "start").astimezone(planpush.TZ).date() < now.astimezone(planpush.TZ).date())
         if c is None:
             if models:
                 return {}

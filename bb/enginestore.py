@@ -5,6 +5,7 @@ list and the one small file they need; the morning job (bb.enginerun) fetches ev
 
 from __future__ import annotations
 
+import shutil
 import tempfile
 import time
 from pathlib import Path
@@ -12,7 +13,32 @@ from pathlib import Path
 from bb import config
 from bb.snowbranch import Exists, _git
 
-__all__ = ["Exists", "Store"]
+__all__ = ["Exists", "Store", "aside"]
+
+
+def aside(name: str, repo: Path | None = None, remote: str = "origin") -> Path:
+    """An empty git folder of its own (out/git/<name>) with the same address and sign-in, for a job that runs beside others: two shallow fetches in one folder break
+    each other, and a fetch without files makes every later fetch of that folder leave them out too (reports/reviews/same-day-build.md, B1)."""
+    repo = Path(repo or config.ROOT)
+    at = repo / "out" / "git" / name
+    if (at / "HEAD").exists():
+        return at
+    at.parent.mkdir(parents=True, exist_ok=True)
+    new = Path(tempfile.mkdtemp(dir=at.parent, prefix=f".{name}-"))
+    try:
+        _git(["init", "-q", "--bare", "."], new)
+        kept = _git(["config", "--local", "-z", "--list"], repo).decode().split("\0")
+        for key, _, value in (x.partition("\n") for x in kept):
+            if key in (f"remote.{remote}.url", f"remote.{remote}.pushurl", "core.sshcommand") or key.startswith(("http.", "credential.", "url.")):
+                _git(["config", "--add", key, value], new)
+        try:
+            new.rename(at)
+        except OSError:                     # another process made it first
+            if not (at / "HEAD").exists():
+                raise
+    finally:
+        shutil.rmtree(new, ignore_errors=True)
+    return at
 
 
 class Store:
@@ -27,7 +53,14 @@ class Store:
         """The newest commit; None before the first. Without `whole` only the list of files comes, each file when it is read."""
         if not _git(["ls-remote", self.remote, f"refs/heads/{self.branch}"], self.repo).strip():
             return None
-        _git(["fetch", "--depth", "1", *([] if whole else ["--filter=blob:none"]), self.remote, f"+refs/heads/{self.branch}:{self.ref}"], self.repo)
+        for k in range(3):
+            try:
+                _git(["fetch", "--depth", "1", *([] if whole else ["--filter=blob:none"]), self.remote, f"+refs/heads/{self.branch}:{self.ref}"], self.repo)
+                break
+            except RuntimeError as e:
+                if k == 2 or "shallow" not in str(e):          # another shallow fetch in the same folder at the same moment
+                    raise
+                time.sleep(1 + k)
         return _git(["rev-parse", self.ref], self.repo).decode().strip()
 
     def names(self, under: str = "", tip: str | None = None) -> list[str]:

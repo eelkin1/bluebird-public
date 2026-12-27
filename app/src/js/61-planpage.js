@@ -80,12 +80,16 @@ function judgeCard(j, plan, known) {
   return c;
 }
 function codedDays(days) {
-  const has = (x, k) => arr(obj(x).engine).includes(k), all = arr(days);
-  const on = all.filter((d) => arr(obj(d.day).engine).length || arr(obj(d.night).engine).length);
-  if (!on.length) return "";
-  const what = [on.some((d) => has(d.day, "temperature_k")) ? "highs" : "", on.some((d) => has(d.night, "temperature_k")) ? "lows" : "", on.some((d) => has(d.day, "pop")) ? "daytime rain chances" : ""].filter(Boolean);
-  const a = dateLabel(on[0].date), b = dateLabel(on[on.length - 1].date);
-  return "Bluebird's own code made the " + what.join(", ").replace(/, ([^,]*)$/, " and $1") + (a === b ? " on " + a : " from " + a + " to " + b) + ". The rest: ";
+  const spans = new Map();                                         // "from ... to ..." -> what the code made on exactly those days
+  for (const [name, part, k] of [["highs", "day", "temperature_k"], ["lows", "night", "temperature_k"], ["daytime rain chances", "day", "pop"]]) {
+    const on = arr(days).filter((d) => arr(obj(d[part]).engine).includes(k));
+    if (!on.length) continue;
+    const a = dateLabel(on[0].date), b = dateLabel(on[on.length - 1].date), span = a === b ? "on " + a : "from " + a + " to " + b;
+    spans.set(span, (spans.get(span) || []).concat(name));
+  }
+  if (!spans.size) return "";
+  const and = (xs, sep) => (xs.length < 2 ? xs.join("") : xs.slice(0, -1).join(", ") + sep + xs[xs.length - 1]);
+  return "Bluebird's own code made " + and([...spans].map(([span, what]) => "the " + and(what, " and ") + " " + span), ", and ") + ". The rest: ";
 }
 function dayList(s) {
   const box = h("div.card.day-list", { "data-place": plainPlaces(s.name) });

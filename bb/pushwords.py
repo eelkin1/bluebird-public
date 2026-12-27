@@ -103,7 +103,7 @@ def _same_ask(a: dict, b: dict) -> bool:
 
 def call(events: list[tuple[dict, float | None]], now: datetime, plan_type: str | None = None,
          starts_utc: str | None = None, before: dict | None = None, also: list[str] = (),
-         prefix: str = "", fallen: dict | None = None, official: list[dict] | None = ()) -> dict | None:
+         prefix: str = "", fallen: dict | None = None, official: list[dict] | None = (), there: bool = False) -> dict | None:
     """The call for one question's events"""
     # snow that is already down (JC-S3-26): the number stays the whole stay's, the action is about what is still ahead
     down = inch_down(fallen)
@@ -114,6 +114,8 @@ def call(events: list[tuple[dict, float | None]], now: datetime, plan_type: str 
     if not a["act"] and (official is None or official):
         a = {**a, "do": "", "lead": max((i for i, (_, x) in enumerate(events) if x is not None), key=lambda i: (events[i][1], -i))}
     top = a["lead"]
+    if there and a["do"].startswith("Pack "):
+        a = {**a, "do": skeleton.advice([left[top]], None)["do"]}
     first = next((i for i, (e, x) in enumerate(events) if x is not None and _implied(e, events[top][0])
                   and events[top][0].get("variable") in STEPS
                   and e["threshold"]["value"] < events[top][0]["threshold"]["value"] - 1e-9), top)
@@ -121,16 +123,22 @@ def call(events: list[tuple[dict, float | None]], now: datetime, plan_type: str 
     ev, p = events[first]
     w, tz = ev.get("window") or {}, (ev.get("window") or {}).get("tz") or ET
     name = place((ev.get("place") or {}).get("name"))
+    def days(e: dict) -> str:
+        x = e.get("window") or {}
+        return when(x["start_utc"], x["end_utc"], now, x.get("tz") or ET) if x.get("start_utc") and x.get("end_utc") else ""
+    span = days(ev)
+    apart = first != top and days(events[top][0]) not in ("", span)
     said = chance(phrase(ev), p)
     if first != top:
         both = phrase(events[top][0])
-        said += ", " + chance(re.sub(r" of (snow|rain|ice)$", "", both) if events[top][0].get("variable") == ev.get("variable") else both, events[top][1])
-    span = when(w["start_utc"], w["end_utc"], now, tz) if w.get("start_utc") and w.get("end_utc") else ""
+        said += (f" {span}" if apart and span else "") + ", " + chance(re.sub(r" of (snow|rain|ice)$", "", both) if events[top][0].get("variable") == ev.get("variable") else both, events[top][1])
     if down and span == "today" and _snow_group(ev):
         began = _parse(w["start_utc"]).astimezone(ZoneInfo(tz)).date()
         if began < now.astimezone(ZoneInfo(tz)).date():
             span = f"since {day(began)}"
     head = (f"{name}: {said}" if name else _cap(said)) + (f", {span}" if span and span != "today" else " today" if span else "")
+    if apart:
+        head = (f"{name}: {said}" if name else _cap(said)) + f" {days(events[top][0])}"
     head += "."
     where = lambda i: place((events[i][0].get("place") or {}).get("name"))
     over = [i for i in a["over"] if i not in (first, top) and not _implied(events[i][0], ev)]
@@ -139,6 +147,7 @@ def call(events: list[tuple[dict, float | None]], now: datetime, plan_type: str 
     less = {i for i in over if any(_same_ask(events[i][0], events[j][0]) and events[i][1] < events[j][1]
                                    and render.pct_text(events[i][1]) != render.pct_text(events[j][1]) for j in (first, top, *over) if j != i)}
     others = {i: chance(phrase(events[i][0]), events[i][1]) + (f" at {where(i)}" if where(i) and where(i) != name else "")
+              + (f", {days(events[i][0])}" if days(events[i][0]) not in ("", days(ev)) else "")
               for i in over if i not in twins and i not in less}
     begins = None
     if starts_utc and _parse(starts_utc) > now and p >= 0.5:

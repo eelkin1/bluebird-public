@@ -86,7 +86,9 @@ def members(fam: str, d: dict, day: date, code: str) -> dict[str, np.ndarray]:
     water = _amounts(fam, d, i, on, off, "water").sum(axis=1)
     if fam == "ecmwf":
         t = snowfreeze.array(d, "type")[:, :, i][:, on]
-        ice = np.where(np.isfinite(t).all(axis=1), np.isin(np.round(t), FROZEN_TYPES).any(axis=1).astype(float), np.nan)
+        # Europe names a type even when next to nothing falls, so the day must also bring some water (its water is read only at the day's ends)
+        icy = np.isin(np.round(t), FROZEN_TYPES).any(axis=1) & (water >= snowfreeze.cfg()["ice_water_m"])
+        ice = np.where(np.isfinite(t).all(axis=1) & np.isfinite(water), icy.astype(float), np.nan)
     else:
         w = _amounts(fam, d, i, on, off, "ice")
         ice = np.where(np.isfinite(w).all(axis=1), (w >= snowfreeze.cfg()["ice_water_m"]).any(axis=1).astype(float), np.nan)

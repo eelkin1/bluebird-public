@@ -332,13 +332,13 @@ def _told(s: "_Sheet", case_id: str, now: datetime, tz: str) -> None:
             s.num(f"told-{ref}.days.{i}.p_4in", "pct", f"trip card: chance of a major storm (4 in) on {day}")
     words = {"cold": "hard cold (the trip's cold line)", "snow": "snow", "wind": "strong wind", "rain": "heavy rain",
              "ice": "ice"}
-    for g, (var, op) in told.GROUP_VAR.items():
-        if told.group_line(g) is not None:
-            words[g] = render.phrase({"variable": var, "threshold": {"op": op, "value": told.group_line(g)}})
+    words |= {g: told.watch_line(g) for g in told.GROUP_VAR if told.watch_line(g)}
     for i, w in enumerate(data.get("watch") or []):
         day = datetime.fromisoformat(w["date"]).strftime("%a %d %b")
         s.num(f"told-{ref}.watch.{i}.p", "pct",
               f"Standing Watch card: chance of {words.get(w['group'], w['group'])} on {day}")
+        if w.get("line"):
+            s.num(f"told-{ref}.watch.{i}.line", "line", "what that number is the chance of, amount included: write it beside the number, he can't place it without")
 
 
 def _wild(rdir) -> dict | None:

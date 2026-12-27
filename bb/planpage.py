@@ -198,7 +198,7 @@ def _short(row: dict) -> str:
     pop, gust, wind = _top(row, "pop"), _top(row, "gust_ms"), _top(row, "wind_ms")
     bits = [f"high {_deg(row['high_k'])}" if row["high_k"] is not None else None, f"low {_deg(row['low_k'])}" if row["low_k"] is not None else None,
             f"{render.pct_text(pop)} chance of {_falls(row)}" if pop else None,
-            f"gusts {units.render(gust, 'speed', 0)}" if gust else f"wind up to {units.render(wind, 'speed', 0)}" if wind else None]
+            f"gusts {units.render(gust, 'speed', 0)}" if gust else f"steady wind up to {units.render(wind, 'speed', 0)}" if wind else None]
     return ", ".join(b for b in bits if b)
 
 
@@ -243,16 +243,17 @@ def _rough(row: dict) -> list[str]:
         if likely and x.get("pop") is not None and not named:
             sure.append("rain or snow")
     order = [k for k, _ in _KINDS] + ["rain or snow"]
-    sure = sorted(set(sure), key=order.index)[:2]
+    sure = sorted({k for k in sure if f"heavy {k}" not in sure and not (k == "snow" and "a blizzard" in sure)}, key=order.index)[:2]          # "heavy snow and snow" says one thing twice
     maybe = [k for k in sorted(set(maybe), key=order.index) if k not in sure][:2]
     out = sure
     if (_top(row, "gust_ms") or 0) >= r["gust_ms"]:
         out.append("strong wind")
     lo = [k for k in (row["high_k"], row["low_k"]) if k is not None]
-    if lo and min(lo) <= r["cold_k"]:
+    if lo and min(lo) <= row.get("bitter_k", r["cold_k"]):          # the website's rows say what counts as bitter in that town (web/daily.py)
         out.append("bitter cold")
     if lo and max(lo) >= r["heat_k"]:
         out.append("dangerous heat")
+    out += row.get("also", [])
     return out + ([f"{_join(maybe)} possible"] if maybe else [])
 
 

@@ -208,3 +208,15 @@ def test_a_hand_made_receipt_s_row_says_what_its_text_says(root, total, inner, m
     rec = {"said": [{"made_utc": "2038-01-16T20:00:00Z", "items": [{"threshold_si": 0.0254, "pct": 80}]}], "lines": [], "complete": True,
            "total_snow_m": total, "inner_snow_m": inner, "missing": missing}
     assert tr.beside(rec, PLAN, root, saved=[])["rows"][0]["happened"] is want
+
+
+def test_a_missed_snow_report_goes_to_the_next_nearest_station(monkeypatch):
+    names = ["near", "next", "far"]
+    monkeypatch.setattr("bb.watchspots.snow_station", lambda lat, lon, now, get, skip=(): next(({"id": n, "day_ends_h": 7} for n in names if n not in skip), None))
+    said = {"near": None, "next": {"status": "verified", "hit": False, "value": 0.0, "source": "next"}, "far": None}
+    monkeypatch.setattr(tr.outcomes, "decide", lambda ev, kind, now, get: said[ev["place"]["snow_station"]["id"]])
+    assert tr.happened(PLAN, "snow", NOW, None) == {"hit": False, "value": 0.0, "source": "next", "why": None}
+    said["next"] = None
+    assert tr.happened(PLAN, "snow", NOW, None) is None             # nobody has it all yet: asked again later
+    names.clear()
+    assert tr.happened(PLAN, "snow", NOW, None)["why"] == "no snow station close enough"

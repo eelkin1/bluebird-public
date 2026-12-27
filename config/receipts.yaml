@@ -7,6 +7,7 @@ every_trip:
   show_from: 0.2                    # weather you didn't ask for is on the receipt from this chance up, or when it happened
   show_day_from: 0.5                # a day of the trip given this much is shown whether or not the weather came, so no false alarm hides
   first_seen_h: 24                  # a trip added after it began: its first number within this many hours of the start
+  snow_stations: 4                  # the nearest with a report for every morning of the trip answers; at most this many are asked
   settle_h: 12                      # hours after the trip ends before the reports are asked for
   every_h: 3                        # then this often, until every report is in
   give_up_days: 5                   # after this it is finished with whatever is known

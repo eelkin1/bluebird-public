@@ -444,6 +444,7 @@ def flaws(now: datetime, refs, cfg: dict | None = None) -> list[Flaw]:
     out += hook_flaws(now, refs, main, files, since)
     out += plans_flaws(now, refs, main, files, since)
     out += engine_flaws(now, refs, cfg)
+    out += sameday_flaws(now, refs, cfg)
     return out
 
 
@@ -527,7 +528,8 @@ def hook_flaws(now, refs, ref, files, since) -> list[Flaw]:
         audited = set()
         for t in (refs.read(ref, f"ops/runs/audit/{m.group(1)}.jsonl") or "").splitlines():
             try:
-                audited.add(json.loads(t).get("agent_type"))
+                # the K-ville night team's files are called kville-v1-<seat>; its memos are filed under the plain seat name
+                audited.add(re.sub(r"^kville-v\d+-", "", json.loads(t).get("agent_type") or ""))
             except ValueError:
                 pass
         for seat in sorted(seats - audited):
@@ -598,6 +600,8 @@ def engine_flaws(now: datetime, refs, cfg: dict) -> list[Flaw]:
     if isinstance(r, dict):
         if r.get("owed"):
             out.append(Flaw("engine", "engine_unscored", "flaw", where, f"{len(r['owed'])} mornings of the engine are still unscored, the oldest {r['owed'][0]}"))
+        if r.get("lost"):
+            out.append(Flaw("engine", "engine_unscored", "flaw", where, f"the engine's numbers of {', '.join(r['lost'])} went out, but its lessons were never saved: that morning can't be learned from or scored"))
         if r.get("empty"):
             out.append(Flaw("engine", "engine_unscored", "flaw", where, f"the newest settled mornings scored nothing for: {', '.join(r['empty'])}"))
         for k, v in (r.get("than_blend") or {}).items():
@@ -605,9 +609,80 @@ def engine_flaws(now: datetime, refs, cfg: dict) -> list[Flaw]:
                 live = ec["switches"].get(engine.SWITCH[k]) is True
                 out.append(Flaw("engine", "engine_behind" if live else "engine_behind_off", "flaw", where, f"the engine is behind the Blend over the last {v['mornings']} settled mornings for {k} ({v['pct']}%)"
                                 + ("; its switch is on, and turning it off is Owner's choice (ops/runbook.md R12)" if live else "; its switch is off")))
+        if r.get("made") and now - cards.parse_utc(r["made"], "made") > timedelta(minutes=int(c["verdict_min"])):      # the verdicts follow the record within minutes
+            out += [Flaw("engine", "engine_verdict", "flaw", where, w) for w in unsaved_verdicts(r, refs, ref, files, ec)]
     last = [set((_json(refs, ref, p) or {}).get("wrong") or []) for p in days[-int(c["wrong"]):]]
     for s in sorted(set.intersection(*last)) if len(last) == int(c["wrong"]) else []:
         out.append(Flaw("engine", "engine_source", "flaw", f"{ref}:{days[-1]}", f"the engine has called {s} wrong for {len(last)} mornings running: its file may have changed units"))
+    return out
+
+
+def sameday_flaws(now: datetime, refs, cfg: dict) -> list[Flaw]:
+    """The same-day numbers (config/sameday.yaml `watch`): yesterday's six moments were made, no source stays wrong, its morning's scoring and lessons work, and it isn't behind the
+    Blend. The files are on the engine's branch: today/<day>-<moment>.json from each moment, sameday/<time>.json from each morning."""
+    c, rc = config.load("sameday"), cfg["runs"].get("engine")
+    if not rc:
+        return []
+    w, ref, files = c["watch"], rc["ref"], refs.files(rc["ref"])
+    d = (now.astimezone(timezone.utc) - timedelta(hours=6)).date() - timedelta(days=1)
+    if d < date.fromisoformat(str(w["from_day"])):
+        return []
+    out = []
+    have = {p: _json(refs, ref, p) or {} for p in files if p.startswith(f"today/{d:%Y%m%d}-")}
+    gone = [c["moments"][n] or "6:15 am ET" for n in range(len(c["moments"])) if f"today/{d:%Y%m%d}-{n}.json" not in have]
+    if gone:
+        out.append(Flaw("engine", "sameday_missing", "flaw", f"{ref}:today/{d:%Y%m%d}-", f"{len(gone)} of {len(c['moments'])} same-day moments of {d} were never saved ({', '.join(gone)}; UTC): the hourly run's closing line says why"))
+    dumb = [p for p, r in have.items() if not any(k in q for q in r.get("places") or [] for k in ("high", "rest", "next3"))]
+    if len(dumb) > len(c["moments"]) / 2:
+        why = sorted({v for p in dumb for v in (have[p].get("why") or {}).values()})
+        out.append(Flaw("engine", "sameday_missing", "flaw", f"{ref}:{max(dumb)}", f"{len(dumb)} same-day moments of {d} gave no number: {'; '.join(why)[:200]}"))
+    odd = [set(r.get("wrong") or []) for _, r in sorted(have.items())]
+    for x in sorted({s for v in odd for s in v if sum(s in o for o in odd) >= int(w["wrong"])}):
+        out.append(Flaw("engine", "engine_source", "flaw", f"{ref}:{max(have)}", f"the same-day numbers called {x} wrong at {sum(x in o for o in odd)} moments of {d}: its file may have changed units"))
+    done = sorted(p for p in files if p.startswith("sameday/"))
+    r = (_json(refs, ref, done[-1]) or {}) if done else {}
+    if not done or done[-1][8:16] < f"{d:%Y%m%d}":
+        return out + [Flaw("engine", "engine_unscored", "flaw", f"{ref}:{done[-1] if done else 'sameday/'}", f"the same-day step of the engine's morning left no record since {done[-1][8:16] if done else 'it was built'}")]
+    where = f"{ref}:{done[-1]}"
+    out += [Flaw("engine", "engine_unscored", "flaw", where, f"the same-day morning failed at {x}") for x in r.get("failed") or []]
+    if lost := [x for x in r.get("lost") or [] if x.startswith(f"{d:%Y%m%d}")]:
+        out.append(Flaw("engine", "sameday_missing", "flaw", where, f"{len(lost)} same-day moments of {d} have numbers but their inputs were never saved, so they can't be scored: {', '.join(lost)}"))
+    if r.get("owed"):
+        out.append(Flaw("engine", "engine_unscored", "flaw", where, f"{len(r['owed'])} days of the same-day numbers are still unscored, the oldest {r['owed'][0]}"))
+    for q, v in (r.get("score") or {}).items():
+        if v["days"] >= int(w["days"]) and v["than_blend"] is not None and v["than_blend"] <= 0:
+            live = c["switches"]["high" if q == "high" else "rain"] is True
+            out.append(Flaw("engine", "engine_behind" if live else "engine_behind_off", "flaw", where, f"the same-day numbers are behind the Blend over {v['days']} days for {q} ({v['than_blend']}%); "
+                            + ("the switch is on, and turning it off is Owner's choice (ops/runbook.md R12)" if live else "the switch is off")))
+    return out
+
+
+def unsaved_verdicts(r: dict, refs, ref: str, files: list[str], ec: dict) -> list[str]:
+    """A verdict whose mornings are in and that isn't saved (JC-FE-3), counted from the scoring's record and the mornings' own times, not by the code that
+    reads the marks: `towns` from its date on, `second` (with WeatherNext 3) from its first morning with WeatherNext 3 in it."""
+    out, pm, day = [], ec["passmark"], cards.parse_utc(r["made"], "made").date()
+
+    def in_time(path: str, by: str) -> bool:
+        made = (_json(refs, ref, path) or {}).get("made")
+        t = made and cards.parse_utc(made, "made").astimezone(ZoneInfo(ec["display_tz"]))
+        return bool(t) and f"{t:%Y%m%d}" == path.split("/")[1][:8] and f"{t:%H:%M:%S}" <= f"{by}:00"
+    second = {p.split("/")[1][:8]: p for p in files if p.startswith("second/")}
+    for who, got, least in (("towns", r.get("scored") or {}, {"rain": pm["least"], "temps": pm["least"]}), ("second", r.get("second") or {}, {k: ec["second"][k]["least"] for k in ("rain", "temps")})):
+        if who == "towns" and day < date.fromisoformat(str(pm["verdict_from"])):
+            continue
+        for k, days in got.items():
+            if f"verdict/{who}-{k}.json" in files or len(days) < least[k]:
+                continue
+            if who == "towns":
+                ok = [d for d in days if d >= str(pm["from_day"]).replace("-", "") and f"days/{d}.json" in files and in_time(f"days/{d}.json", pm["saved_by"])]
+            else:
+                ok = [d for d in days if d in second and in_time(second[d], ec["second"]["saved_by"])]
+                first = min((d for d in ok if second[d].endswith("-with.json")), default="9")
+                ok = [d for d in ok if d >= first]
+            if len(ok) >= least[k]:
+                name = {"rain": "rain", "temps": "highs and lows"}[k]
+                out.append(f"{len(ok)} mornings are scored for {name} and {least[k]} are enough, but no verdict was saved (verdict/{who}-{k}.json): run "
+                           f"`python -m bb.{'enginerun towns' if who == 'towns' else 'enginewn3 score'}` to see why, then `python -m bb.enginerun settle` saves it")
     return out
 
 

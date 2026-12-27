@@ -1,7 +1,8 @@
 /* Opens a designed page as the app does (a sandboxed frame as tall as the page), on a phone and on a Mac, tries every control, and
  * reports what broke. Run by bb/pagecheck.py:  node bb/pagelook.js PAGE.html OUT_FOLDER '{"phone":[390,844],"mac":[1100,800]}' */
 const fs = require("fs"), path = require("path"), { chromium } = require("playwright");
-const [, , file, out, sizes] = process.argv;
+const [, , file, out, sizes, given] = process.argv;          // `given`: a JSON file handed to a page that asks for it ({bbReady: true})
+const hand = given ? JSON.parse(fs.readFileSync(given, "utf8")) : null;
 
 /** In the page: what a reader sees, and what is wrong with it. */
 function survey(phone) {
@@ -39,12 +40,12 @@ function survey(phone) {
     p.on("pageerror", (e) => bad.push(String(e.message).slice(0, 300)));
     p.on("console", (m) => m.type() === "error" && !/fonts\.g|ERR_|Failed to load resource/.test(m.text()) && bad.push(m.text().slice(0, 300)));
     await p.setContent('<!DOCTYPE html><meta name="viewport" content="width=device-width,initial-scale=1"><body style="margin:0"><div id="h"></div>');
-    await p.evaluate((doc) => {
+    await p.evaluate(([doc, hand]) => {
       const f = document.createElement("iframe"); f.setAttribute("sandbox", "allow-scripts allow-popups");
       f.style.cssText = "width:100%;border:0;display:block;height:700px"; f.srcdoc = doc; window.heights = [];
-      addEventListener("message", (e) => { if (e.source === f.contentWindow && e.data && e.data.bbHeight) { heights.push(e.data.bbHeight); f.style.height = Math.min(30000, e.data.bbHeight) + "px"; } });
+      addEventListener("message", (e) => { if (e.source === f.contentWindow && e.data && e.data.bbReady && hand) f.contentWindow.postMessage({ bbBriefing: hand }, "*"); if (e.source === f.contentWindow && e.data && e.data.bbHeight) { heights.push(e.data.bbHeight); f.style.height = Math.min(30000, e.data.bbHeight) + "px"; } });
       document.getElementById("h").append(f);
-    }, page);
+    }, [page, hand]);
     await p.waitForTimeout(1800);
     const frame = p.frames().find((f) => f !== p.mainFrame());
     const shot = async (label) => p.screenshot({ path: path.join(out, `${name}-${label}.png`), fullPage: true });
