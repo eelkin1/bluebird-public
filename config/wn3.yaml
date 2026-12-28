@@ -82,6 +82,7 @@ kville:
   z90: 1.2816                       # sigma = (p90 - p10) / (2 * z90)
   weight: 1
                                     # fitted x_wn3 coefficient in model C sets the size. Never set by an agent
+  say_why_points: 25
 # Compact products on the wn3-cache branch (section 24): one orphan commit, replaced each run.
 cache:
   branch: wn3-cache

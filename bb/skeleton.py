@@ -309,6 +309,12 @@ def quick_number(case_id: str, eid: str) -> tuple[str, float] | None:
     return None
 
 
+def _quick_said(case_id: str, path: str) -> bool:
+    """"""
+    traces = [t for t in map(_load, (bbcase.case_path(case_id) / "runs").glob("i*/quick_trace.json")) if t is not None]
+    return not traces or any(x.get("ref") == path for t in traces for x in t)
+
+
 def _quick_changed(case_id: str, eid: str, a: dict) -> bool:
     """True when the quick take showed a number for this event and the team's displayed word differs
     from it (level BQ segment 6, fix B5: "Changed:" whenever the answer differs, not only across
@@ -316,6 +322,8 @@ def _quick_changed(case_id: str, eid: str, a: dict) -> bool:
     from bb import render
     q = quick_number(case_id, eid)
     if q is None or a.get("p_team") is None:
+        return False
+    if not _quick_said(case_id, q[0]):
         return False
     return render.word(render.display_pct(q[1])) != render.word(render.display_pct(a["p_team"]))
 

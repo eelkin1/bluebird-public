@@ -103,7 +103,8 @@ def _same_ask(a: dict, b: dict) -> bool:
 
 def call(events: list[tuple[dict, float | None]], now: datetime, plan_type: str | None = None,
          starts_utc: str | None = None, before: dict | None = None, also: list[str] = (),
-         prefix: str = "", fallen: dict | None = None, official: list[dict] | None = (), there: bool = False) -> dict | None:
+         prefix: str = "", fallen: dict | None = None, official: list[dict] | None = (), there: bool = False,
+         briefed: bool = False) -> dict | None:
     """The call for one question's events"""
     # snow that is already down (JC-S3-26): the number stays the whole stay's, the action is about what is still ahead
     down = inch_down(fallen)
@@ -113,6 +114,8 @@ def call(events: list[tuple[dict, float | None]], now: datetime, plan_type: str 
         return None
     if not a["act"] and (official is None or official):
         a = {**a, "do": "", "lead": max((i for i, (_, x) in enumerate(events) if x is not None), key=lambda i: (events[i][1], -i))}
+    if briefed and not a["act"] and a["do"]:
+        a = {**a, "do": IN_BRIEFING}
     top = a["lead"]
     if there and a["do"].startswith("Pack "):
         a = {**a, "do": skeleton.advice([left[top]], None)["do"]}
@@ -166,6 +169,8 @@ def call(events: list[tuple[dict, float | None]], now: datetime, plan_type: str 
     said_at = sorted(told | {i for i, j in twins.items() if j in told})
     return {"line": line, "lead": first, "p": p, "do": a["do"], "act": a["act"], "said": said_at}
 
+
+IN_BRIEFING = "What to do is in the briefing."
 
 INCH_DOWN = "The models think an inch has already fallen."
 

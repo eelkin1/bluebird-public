@@ -438,3 +438,13 @@ def test_night_cards_carry_the_changed_line(inp, models, tmp_path):
 def test_page_shows_the_changed_line():
     page = (config.ROOT / "app" / "page.html").read_text()
     assert "p.changed" in page
+
+
+def test_a_far_off_weathernext_chance_says_why():
+    """"""
+    t = gracerun.wn3_gap(80, 0.2, 0.2, 0.3)
+    assert t == (" That number is far lower because it starts from the other models, which say 30%, and WeatherNext only adjusts it, "
+                 "by as much as past nights showed it should.")
+    assert "far higher" in gracerun.wn3_gap(5, 0.6, 0.6, None) and "which say" not in gracerun.wn3_gap(5, 0.6, 0.6, None)
+    assert gracerun.wn3_gap(30, 0.2, 0.2, 0.2) == ""            # close: nothing to explain
+    assert gracerun.wn3_gap(5, 0.1, 0.6, 0.1) == ""             # the snow makes that one higher, not the formula

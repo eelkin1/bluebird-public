@@ -810,9 +810,9 @@ def settle(now: datetime | None = None, save: bool = True) -> str:
     due = [n for n in names if n.startswith("rows/") and n.replace("rows/", "taught/") not in names and datetime.strptime(n[5:13], "%Y%m%d").date() <= old]
     files = {}
     if due:
-        towns = towntemp.places()
-        teach, score = shares()
-        T = [towns[i] for i in (*teach, *score)]
+        every_town = towntemp.places()
+        teach, scored_ = shares()
+        T = [every_town[i] for i in (*teach, *scored_)]
         pts = [(t["lat"], t["lon"]) for t in T]
         E, Q = recipe(pts)
         also = s.read([q for n in due if (q := n.replace("rows/", "second/")) in names], tip)

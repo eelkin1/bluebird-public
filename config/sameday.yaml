@@ -1,6 +1,7 @@
 switches: {high: false, rain: false}
 lessons: claude/sameday-lessons  # what it learns from, the taught code and the scores; its numbers go to the engine's branch (config/engine.yaml), today/<day>-<moment>.json
 moments: ["", "12:27", "14:27", "16:27", "18:27", "20:27"]     # UTC. The first is the engine's morning run, just before 6:15 am in New York. Only these six were taught and tested.
+first_from: "06:00"              # New York: the first moment was taught at 6:15 am, on the full hours from 7:00. Started before 6:00 it would be about other hours (JC-SD-18)
 latest_min: 45                   # an hourly run that starts later in the hour than this makes nothing: the moment has passed
 # A number stands until the next moment's could be there; the last one's high to the end of the day it was taught on, 06Z, and its chance to 00Z.
 stands_min: 50
@@ -9,8 +10,9 @@ window_slack_h: 1.0              # a rain question's hours may differ from the n
 valley_m: 100                    # the ground within 5 km is this much higher: a valley. Its rain chance is unproven, so today's number stays there
 hill_m: 600                      # this high, and not in a valley: a hill
 run:
-  wait_min: 6                    # how long an hourly run waits for the newest HRRR, whose last file lands about 1 h 25 min after its start
+  wait_min: 5                    # how long an hourly run waits for the newest HRRR to be whole, then the one before is used. By :33 it is on 159 of 180 past moments.
   wait_s: 20
+  first_wait_min: 9              # how long one call of `ready` waits for `first_from`; its limit in the run is ten minutes
   budget_s: 420                  # the hourly run gives up on it after this
   airports: 2000                 # of the 2,120 airports it reads, how many usually have a temperature (median of the 218 past days; never under 1,486)
   least_airports: 0.7            # with fewer than this share of them reporting, the airports are missing

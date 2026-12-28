@@ -100,9 +100,9 @@ def storm_words(c: dict) -> str:
 
 
 def _watch_alone(c: dict) -> bool:
-    """A heavy-rain card that only a Weather Service product keeps open: the storm's own chance is under the line that opens a case."""
+    """"""
     return bool(c.get("storm") and c.get("official") and c.get("p_max") is None
-                and c["storm"]["odds"][0]["p"] < (watch.default_line("rain") or 0))
+                and render.word(render.display_pct(c["storm"]["odds"][0]["p"])) in ("almost no chance", "very unlikely", "unlikely"))
 
 
 def case_text(c: dict, rec: dict, today: date) -> tuple[str, str]:

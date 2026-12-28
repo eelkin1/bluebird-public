@@ -1,4 +1,5 @@
 """    uv run --frozen python -m bb.samedayrun moment                                 the moment of this hour, if it is one: pull, check, make, save (the hourly run)
+    uv run --frozen python -m bb.samedayrun ready                                  waits for the first moment's hour (the engine's run, before `morning`)
     uv run --frozen --with scikit-learn==1.10.0 python -m bb.samedayrun morning     the 6:15 am moment, then what happened eight days ago, then a weekly lesson (the engine's run)
     ... python -m bb.samedayrun moment --first | settle | teach [--now] | score      each of those by itself, and the score against the pass mark
     ... python -m bb.samedayrun first FOLDER                                         (once) put the past days on its branch
@@ -165,12 +166,15 @@ def lambert(msg: bytes, pts) -> np.ndarray:
 
 
 # ----- the files ---------------------------------------------------------------------------------------------------------------
-def hrrr_run(T, d0: datetime, now: datetime) -> int | None:
-    """The hour of the newest run whose 18th hour NOAA had posted by `now`, as the test chose it."""
+def hrrr_run(T, d0: datetime, now: datetime, by: datetime | None = None) -> int | None:
+    """The hour of the newest run whose 18th hour NOAA had posted by `now`, as the test chose it, and all the others by `by` (`now`): NOAA doesn't post them in order, and at
+    three runs in ten another hour is the last one in (JC-SD-19)."""
+    url = lambda r, f: f"{HRRR}/hrrr.{r:%Y%m%d}/conus/hrrr.t{r:%H}z.wrfsfcf{f:02d}.grib2.idx"      # noqa: E731
+    at = lambda r, f: T.gone(lambda: T.E.posted(url(r, f)))      # noqa: E731
     for h in range(now.hour - 1, now.hour - 6, -1):
         r = d0 + timedelta(hours=h)
-        t = T.gone(lambda r=r: T.E.posted(f"{HRRR}/hrrr.{r:%Y%m%d}/conus/hrrr.t{r:%H}z.wrfsfcf18.grib2.idx"))
-        if t and t <= now:
+        t = at(r, 18)
+        if t and t <= now and all(v and v <= (by or now) for v in T.E.POOL.map(lambda f, r=r: at(r, f), range(1, 18))):
             return h
     return None
 
@@ -303,7 +307,7 @@ def pull(T, TT, n: int, now: datetime, wait: bool = True, clock=lambda: datetime
         out = {f"{n}_{k}": v for k, v in hrrr(T, d0, h).items()}
         if n:
             before = before_of(d0, n)
-            b = hrrr_run(T, d0, before)
+            b = hrrr_run(T, d0, before, max(now, clock()))
             if b is None:
                 raise LookupError("hrrr before")
             out |= {f"{n - 1}_{k}": v for k, v in (hrrr(T, d0, b) if b != h else {k[2:]: v for k, v in out.items()}).items()}
@@ -638,11 +642,30 @@ def stale(M: dict | None, day: date) -> str | None:
     return None
 
 
+def first_moment(now: datetime) -> int | None:
+    """0 in the hour it was taught in, None once that has passed. Before it, the numbers would be about other hours than the test's, and the newest Blend has none for its own hour."""
+    a = E._local(now, cfg()["first_from"])
+    if now < a:
+        raise RuntimeError(f"too early: the first moment starts at {cfg()['first_from']} in New York (python -m bb.samedayrun ready)")
+    return 0 if now <= a + timedelta(minutes=int(cfg()["latest_min"])) else None
+
+
+def ready(clock=lambda: datetime.now(UTC), sleep=time.sleep) -> str:
+    """Waits for the first moment's hour, up to `first_wait_min` a call: "ready" or "again"."""
+    left = (E._local(clock(), cfg()["first_from"]) - clock()).total_seconds()
+    most = 60 * float(cfg()["run"]["first_wait_min"])
+    if left > 0:
+        sleep(min(left + 1, most))
+    return "ready" if left <= most else "again"
+
+
 def moment(n: int | None = None, now: datetime | None = None, save: bool = True, fronts=None, lessons=None, root=None) -> dict:
     """`now`: a past moment, for practice; nothing posted later is read."""
     t0, practice = time.monotonic(), now is not None
     now = (now or datetime.now(UTC)).replace(second=0, microsecond=0)
     n = samedaybeside.which(now) if n is None else n
+    if n == 0:
+        n = first_moment(now)
     if n is None:
         return {"done": "not one of the six moments"}
     front, s = fronts or fronts_(), lessons or store()
@@ -1156,6 +1179,8 @@ def main(argv: list[str]) -> int:
     if job == "moment":
         at = next((datetime.strptime(a, "%Y%m%dT%H%M").replace(tzinfo=UTC) for a in rest if a[:2] == "20"), None)
         print(brief(moment(0 if "--first" in rest else None, at, save="--dry" not in rest and at is None)))
+    elif job == "ready":
+        print(ready())
     elif job == "morning":
         print(morning())
     elif job == "settle":

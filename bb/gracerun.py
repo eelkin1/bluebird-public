@@ -292,6 +292,26 @@ def wn3_display(raw: dict, night: str, counted: bool) -> dict | None:
             "credit": config.load("wn3")["attribution"]}
 
 
+def others_cold(raw: dict, models: Models, nights: dict, night: str, inp: dict, coef: dict) -> float | None:
+    """Tonight's cold chance from the same formula without WeatherNext (model B), or None."""
+    m = models.by_variant.get("B")
+    q = m and gracecard.live_q(m["shift_start"], raw["nbm"], raw["ens"], raw["obs"], nights, night, ISSUANCE, "shift_start", variant="B")
+    return None if q is None else gracecard.night_numbers(q, q, inp, coef)["paths"]["cold"]
+
+
+def wn3_gap(alone_pct: int, cold: float, shown: float, others: float | None) -> str:
+    """Why the card's number sits far from WeatherNext's own chance: the formula starts from the other models and WeatherNext only
+    adjusts it (bb.btstack, bb.btwn3). "" when they're close, or when ice or snow, not the cold formula, makes the difference."""
+    from bb import render
+    far = float(config.load("wn3")["kville"]["say_why_points"])
+    low = alone_pct - 100 * cold > 0
+    if abs(alone_pct - 100 * cold) < far or abs(alone_pct - 100 * shown) < far or low != (alone_pct - 100 * shown > 0):
+        return ""
+    say = f", which say {render.display_pct(others)}%," if others is not None else ""
+    return (f" That number is far {'lower' if low else 'higher'} because it starts from the other models{say} and WeatherNext only adjusts it, "
+            "by as much as past nights showed it should.")
+
+
 # ----- compute -----------------------------------------------------------------------------
 def warnings_at(evts: list[dict], today: date, night: date) -> list[str]:
     tz = _tz()
@@ -464,6 +484,8 @@ def compute(raw: dict, models: Models, programmed: dict[str, str] | None = None,
                                                 f"model {used} used")
             line = wn3_display(raw, night, counted=(used in ("C", "S")))
             if line:
+                if line["counted"]:
+                    line["text"] += wn3_gap(line["p_pct"], nums["paths"]["cold"], nums["number_a"], others_cold(raw, models, nights, night, inp, coef))
                 payload["wn3"] = line
         if from_ens:
             payload["icesnow_n"], payload["icesnow_cycle"] = int(ens_is["n"]), str(ens_is.get("cycle") or "")

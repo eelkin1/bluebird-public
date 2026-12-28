@@ -270,6 +270,16 @@ def opening(rdir: Path, sentences: int = 1) -> dict:
     return {"line": line} if line else {}
 
 
+NOW_OR_WHY = re.compile(r"\b(?:right now|currently|at the moment)\b|^\W*(?:why|what(?:'s| is) (?:causing|happening))\b", re.I)
+
+
+def advises(rdir: Path) -> bool:
+    """"""
+    md = rdir / "briefing.md"
+    m = re.search(r"\*\*What to do:?\*\*:?[ \t]*(\S.*)", md.read_text()) if md.is_file() else None
+    return bool(m) and not re.match(r"(?:nothing|no need)\b", m.group(1), re.I)
+
+
 def push_words(case_id: str, run_id: str, now: datetime, hist: list[dict], root: Path, models: bool = False) -> dict:
     """What the briefing's push says (step 4 Q2, bb.pushwords): {line, plan_id, p, lead_event, events, likely_utc, do}.
     From the team's numbers, or with `models` from the run's own baseline (the team didn't finish). A words-only
@@ -292,13 +302,17 @@ def push_words(case_id: str, run_id: str, now: datetime, hist: list[dict], root:
         begins, when = planpush.starts(row), planpush.inch(row, now)
         c = pushwords.call(evs, now, kind, starts_utc=begins, fallen=when,
                            before=planpush.before(hist, pid, own, now) if own else None, official=pushofficial.standing(evs, now),
-                           there=bool(plan.get("start")) and cards.parse_utc(plan["start"], "start").astimezone(planpush.TZ).date() < now.astimezone(planpush.TZ).date())
+                           there=bool(plan.get("start")) and cards.parse_utc(plan["start"], "start").astimezone(planpush.TZ).date() < now.astimezone(planpush.TZ).date(),
+                           briefed=not models and advises(rdir))
         if c is None:
             if models:
                 return {}
             return opening(rdir)
         if not models and not pid and any((e.get("place") or {}).get("kind") == "route" for e, _ in evs):
             c = c | opening(rdir, 2)             # a yes-or-no question is answered by the briefing's first sentence, not by rain odds
+        elif not models and not pid and NOW_OR_WHY.search(q.get("question") or "") and (said := opening(rdir, 2)):
+            tail = pushwords.IN_BRIEFING if advises(rdir) else ""
+            c = c | {"line": pushwords.fit([said["line"]], [tail]), "do": "", "said": []}
         lead = own or evs[c["lead"]][0]
         return {"line": c["line"], "do": c["do"], "plan_id": pid if own else None, "p": next(p for e, p in evs if e is lead), "likely_utc": begins,
                 "inch_utc": (when or {}).get("likely_utc"),
