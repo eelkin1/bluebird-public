@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -232,13 +233,13 @@ def newest(now: datetime, root: Path, carry_h: float = 0) -> dict | None:
     """The newest record of today with trip numbers, hourly or 7:12 am. Until today has one, last evening's counts if it is
     no more than `carry_h` hours old (a run that starts before midnight and ends after it)."""
     w = config.load("tripwires")["watch"]
-    files = [f for folder in (w["refresh"]["out_dir"], w["out_dir"]) for f in (root / folder).glob("*.json")]
+    files = [f for folder in (w["refresh"]["out_dir"], w["out_dir"]) for f in (root / folder).glob("*.json") if f.stem[1:] <= now.strftime("%Y%m%dT%H%M%SZ")]
     day = now.astimezone(TZ).date().isoformat()
     carry = (now - timedelta(hours=carry_h)).strftime("%Y%m%dT%H%M%SZ")
     for f in sorted(files, key=lambda f: f.stem[1:], reverse=True)[:12]:
         rec = json.loads(f.read_text())
         fresh = rec.get("local_date") == day or (carry_h and f.stem[1:] >= carry)
-        if rec.get("trip_days") and fresh and f.stem[1:] <= now.strftime("%Y%m%dT%H%M%SZ"):
+        if rec.get("trip_days") and fresh:
             return rec
     return None
 
@@ -358,6 +359,50 @@ def plan_line(place: dict, rec: dict, hist: list[dict], now: datetime, riders: l
             "rode": [r["id"] for r in rode]}
 
 
+def likeliest(evs: list[tuple[dict, float | None]], place_id: str | None, rec: dict | None) -> dict[int, date]:
+    """{index: the day} for each event whose chance the watch puts on one day of its window: no other day has half as much."""
+    out = {}
+    for i, (e, p) in enumerate(evs):
+        g = next((g for g, (v, _) in GROUP_VAR.items() if v == e.get("variable") and e.get("threshold")
+                  and abs(group_line(g) - e["threshold"]["value"]) < 1e-3), None)
+        w = e.get("window") or {}
+        if p is None or g is None or e.get("statistic") == "total" or not (w.get("start_utc") and w.get("end_utc")):
+            continue                              # a total builds up over the days
+        a, b = (_t(w[k]).astimezone(TZ).date().isoformat() for k in ("start_utc", "end_utc"))
+        got = sorted(((float(r["p"]), str(r["date"])) for r in (rec or {}).get("wires") or [] if r.get("place") == place_id and r.get("group") == g
+                      and r.get("p") is not None and a <= str(r.get("date")) <= b), reverse=True)
+        if len(got) > 1 and not render.word(render.display_pct(got[0][0])) == "almost no chance" and got[1][0] <= got[0][0] / 2:
+            out[i] = date.fromisoformat(got[0][1])
+    return out
+
+
+def rain_only(ev: dict, place_id: str | None, rec: dict | None) -> dict:
+    """'Rain or melted snow' is rain when the plan's own snow chance shows as 0%."""
+    row = stay(rec, place_id) if place_id else None
+    if row is None or ev.get("variable") != "precip_amount" or render.display_pct(row["snow_lo"]) > 0:
+        return ev
+    return {**ev, "wording": re.sub(r" or (?:melted )?snow\b", "", ev.get("wording") or "")}
+
+
+def _quiet_line(place: dict, rec: dict, now: datetime, out: list[dict] | None) -> str | None:
+    """"""
+    name, today = pushwords.place(place.get("name")), now.astimezone(TZ).date()
+    end = date.fromisoformat(place.get("to_date") or place["from"])
+    room = lambda s: int(pushwords.cfg()["max_chars"]) - len(s) - 1  # noqa: E731
+    if out:
+        return f"{name}: " + pushofficial.fitted(out, name, room(name))
+    if end > today:
+        return f"{name}: nothing rough expected through {pushwords.day(end)}." + ("" if out is None else " No need to change your plan.")
+    nxt = (today + timedelta(days=1)).isoformat()
+    evs = general_events({**place, "from": nxt, "to_date": nxt}, rec)
+    after = pushofficial.standing(evs, now) if evs else None
+    head = f"{name}: nothing rough today, but the weather turns tomorrow."
+    likely = [pushwords._cap(pushwords.chance(pushwords.phrase(e), p)) + "." for e, p in evs[:1] if not pushwords.unlikely(p)]
+    if not after and not likely:
+        return None
+    return pushwords.fit([head, *likely], [pushofficial.fitted(after, name, room(" ".join([head, *likely]))) if after else None])
+
+
 def _general_line(place: dict, rec: dict, hist: list[dict], now: datetime, riders: list[dict]) -> dict | None:
     evs = general_events(place, rec)
     said = {(e["variable"], e["threshold"]["value"]) for e, _ in evs}
@@ -368,6 +413,11 @@ def _general_line(place: dict, rec: dict, hist: list[dict], now: datetime, rider
     if c is None:
         return None
     lead, notes = evs[c["lead"]], [event_note(*evs[i]) for i in c["said"]]
+    if not also and render.word(render.display_pct(max(p for _, p in evs))) == "almost no chance":
+        line = _quiet_line(place, rec, now, out)
+        if line is None:
+            return None
+        c, notes = {**c, "line": line}, []
     told = {(n["variable"], n["value"]) for n in notes}
     rode = [r for r in riders if _rode(r, rec, now, c["line"]) or (GROUP_VAR.get(r["group"], ("",))[0], group_line(r["group"])) in told]
     return {"line": c["line"], "p": lead[1], "lead_event": event_note(*lead), "likely_utc": None, "inch_utc": None,

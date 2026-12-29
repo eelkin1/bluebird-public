@@ -28,7 +28,7 @@ function lsUnder() {
  *  The storm map carries its own (84-storm.js); the live sky is satellite, radar and an American model, with nothing European in it. */
 creditSpot = (node) => node.matches(".pg-storm, .pg-sky, .pg-public") ? null : node.matches(".ls-today.wide") ? node : [...node.querySelectorAll(".ls-sheet, .ls-plans")].pop() || node;
 previewNote = () => null;                                    // the test copy says so at the foot of Today and on Status
-viewTitle = function (r) { return r.sub === "sky" ? "Live sky" : r.sub === "storm" ? "Storms" : r.sub === "public" ? "Public Dashboard" : !r.sub && r.tab === "dashboard" ? "Today" : lsLiveTitle(r); };
+viewTitle = function (r) { return r.sub === "sky" ? "Live sky" : r.sub === "storm" ? "Storms" : r.sub === "radar" ? "Radar" : r.sub === "public" ? "Public Dashboard" : !r.sub && r.tab === "dashboard" ? "Today" : lsLiveTitle(r); };
 for (const n of document.querySelectorAll("#rail .brand .logo")) n.replaceChildren(lsBird("bluebird"));
 for (const n of document.querySelectorAll("#tabs [data-icon]")) n.replaceChildren(icon(n.dataset.icon, 24));
 { const go = $("ask-send").querySelector("svg"); if (go) go.replaceWith(icon("send", 20)); }

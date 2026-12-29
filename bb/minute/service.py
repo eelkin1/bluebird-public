@@ -38,6 +38,7 @@ from bb.minute import lightning as L
 from bb.minute import official as O
 from bb.minute import product as P
 from bb.minute import radar as R
+from bb.minute import radarmarks, radarpic
 from bb.minute import score as S
 
 UTC = dt.timezone.utc
@@ -114,6 +115,10 @@ class Desk:
         self.seen: dict[int, bool] = {int(k): v for k, v in raw.get("seen", {}).items()}
         self.spot = raw.get("spot")
         self.scans: list[dict] = []
+        self.pics: dict[dt.datetime, object] = {}      # the radar map's last hour
+        self.ahead: dict | None = None                 # what the newest look says comes to the place, for the map's marks
+        self.struck: tuple | None = None               # (time, ground strikes on the map's cells)
+        self.marked: tuple | None = None               # (scan, its marks): worked out once a scan, when somebody asks
         self.hrrr: list[dict] = []
         self.hrrr_run: dt.datetime | None = None
         self.warned_at: dt.datetime | None = None
@@ -156,7 +161,8 @@ class Desk:
         """A new place forgets the old one's scans, spell and waiting scores; the day's count and the warnings stay."""
         spot = [w["lat"], w["lon"]]
         if self.spot != spot:
-            self.scans, self.hrrr, self.hrrr_run, self.waiting, self.seen = [], [], None, [], {}
+            self.scans, self.pics, self.hrrr, self.hrrr_run, self.waiting, self.seen = [], {}, [], None, [], {}
+            self.ahead = self.struck = self.marked = None
             self.state = A.State(sent=self.state.sent, warned=self.state.warned)
             self.spot = spot
 
@@ -177,10 +183,57 @@ class Desk:
         for t in new:
             if t not in f:
                 continue               # its type file is late: taken on a later pass, or skipped
-            self.scans.append({"t": t, "z": R.crop(R.decode(self.get(f"{R.BUCKET}/{z[t]}")), b, -999.0),
-                               "f": R.crop(R.decode(self.get(f"{R.BUCKET}/{f[t]}")), b, R.NO_COVER)})
+            wide = []                  # the same two grids cut wider, for the radar map
+
+            def take(key: str, fill: float):
+                grid = R.decode(self.get(f"{R.BUCKET}/{key}"))
+                wide.append(self.guard("radar map", self.wide, grid, w, fill))
+                return R.crop(grid, b, fill)
+            self.scans.append({"t": t, "z": take(z[t], -999.0), "f": take(f[t], R.NO_COVER)})
+            self.guard("radar map", self.picture, t, *wide)
             got = True
         self.scans = sorted(self.scans, key=lambda s: s["t"])[-KEEP_SCANS:]
+        return got
+
+    def wide(self, grid, w: dict, fill: float):
+        return radarpic.piece(grid, w["lat"], w["lon"], self.c["map"], fill) if "map" in self.c else None
+
+    def picture(self, t: dt.datetime, z, f) -> None:
+        """"""
+        if z is None or f is None:
+            return
+        c = self.c["map"]
+        self.pics[t] = radarpic.coarse(radarpic.codes(z, f, c), c["every"])
+        old = max(self.pics) - dt.timedelta(minutes=c["loop_min"] + 4)
+        self.pics = {k: v for k, v in self.pics.items() if k >= old}
+
+    def radar(self) -> dict:
+        """"""
+        at = now()
+        with self.lock:
+            w, pics, here = self.where(at), dict(self.pics), self.spot
+        if not w or w.get("off") or not R.covered(w["lat"], w["lon"], 50):
+            return {"kind": "radar", "v": 1, "none": True}
+        if here != [w["lat"], w["lon"]] or not pics or (at - max(pics)).total_seconds() > 60 * STALE_MIN:
+            return {"kind": "radar", "v": 1, "wait": True}
+        doc = radarpic.pack(w["place"], w["lat"], w["lon"], w["tz"], [(t, pics[t]) for t in radarpic.keep(list(pics), self.c["map"])], self.c["map"])
+        got = self.guard("radar marks", self.marks, w, pics)      # without them the map still opens
+        return {**doc, "marks": got} if got else doc
+
+    def marks(self, w: dict, pics: dict) -> dict | None:
+        """What is worth pointing at on the newest scan (bb/minute/radarmarks.py)."""
+        t = max(pics)
+        with self.lock:
+            kept, ahead, struck = self.marked, self.ahead, self.struck
+        if kept and kept[0] == t:
+            return kept[1]
+        look = ahead if ahead and abs((t - ahead["at"]).total_seconds()) <= 240 else None   # the newest look may be one scan behind
+        bolts = struck[1] if struck and abs((t - struck[0]).total_seconds()) <= 600 else None
+        got = radarmarks.marks(sorted(pics.items()), w, radarpic.edges(w["lat"], w["lon"], self.c["map"]), self.c["map"], self.c["motion"], look, bolts)
+        if look and look["at"] == t:                              # a scan whose own look isn't done yet is worked out again
+            with self.lock:
+                if self.spot == [w["lat"], w["lon"]]:
+                    self.marked = (t, got)
         return got
 
     def lightning(self, w: dict, at: dt.datetime) -> tuple[dict | None, float | None]:
@@ -190,8 +243,10 @@ class Desk:
             if not ks:
                 continue
             t, key = list(ks.items())[-1]
-            g = L.read(self.get(f"{R.BUCKET}/{key}"), prod, b)
+            grid = R.decode(self.get(f"{R.BUCKET}/{key}"))
+            g = R.crop(grid, b, L.fill(prod))
             if i == 0:
+                self.guard("radar map strikes", self.strikes, t, grid, w)
                 out[0] = L.nearest(g, b.km)
                 if out[0]:
                     out[0]["at"] = t
@@ -199,6 +254,11 @@ class Desk:
                 p = L.chance(g, b.km, self.c["lightning"]["watch_km"])
                 out[1] = None if p is None else round(float(P.curve(p, self.fit["lightning"]["curve"])), 2)
         return out[0], out[1]
+
+    def strikes(self, t: dt.datetime, grid, w: dict) -> None:
+        wide = self.wide(grid, w, L.fill(L.STRIKES))
+        if wide is not None:
+            self.struck = (t, radarpic.coarse((wide > 0).astype("u1"), self.c["map"]["every"]))
 
     def refresh_hrrr(self, w: dict, at: dt.datetime) -> None:
         run = (at - dt.timedelta(minutes=self.c["hrrr"]["ready_min"])).replace(minute=0, second=0, microsecond=0)
@@ -282,6 +342,7 @@ class Desk:
             self._save("strip.json", {**strip, "place": w["place"], "strike": strike, "strike_chance": chance,
                                       "p_start": k.p_start, "start": k.start, "p_stop": k.p_stop, "stop": k.stop,
                                       "later": [h for h in self.hrrr if h["at"] > k.at]})
+            self.ahead = {**strip, "start": k.start, "stop": k.stop, "p_start": k.p_start, "p_stop": k.p_stop} if k.seen else None
             self.last_scan = k.at
             self.beat(at)
             self.save()

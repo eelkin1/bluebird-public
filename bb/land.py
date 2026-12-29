@@ -318,6 +318,12 @@ def skies(now, root: Path | None = None) -> list[tuple[float, float]]:
         return []
 
 
+def under_radar(spots: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """Those the national radar reaches: the radar map (bb/radarmap.py) opens for them."""
+    from bb.minute.radar import covered
+    return [x for x in spots if covered(*x, 50)]
+
+
 def on_page(root: Path | None = None) -> set[str]:
     """The places whose land a run has already written: land never changes, so each is written once."""
     have: set[str] = set()
@@ -332,10 +338,12 @@ def on_page(root: Path | None = None) -> set[str]:
 def due(now, out_dir: Path, root: Path | None = None, get=None) -> tuple[list[dict], list[str]]:
     """Bake the land the app still lacks, `per_run` places a run: ([{doc_id, file}], errors). A place that fails is tried
     next hour and never uses up another's turn; a silent host is left alone after one request (`down_for_s`)."""
+    from bb import radarmap                 # it names its documents as this module does
     have, docs, errors = on_page(root), [], []
     spots = wanted(now, root)
     order = [(x, n) for x in spots[:1] for n in (0, 1)] + [(x, n) for x in skies(now, root) for n in (0, 1, 2)] + [(x, n) for n in (0, 1) for x in spots[1:]]
-    todo = [((doc_id, box_id, far_id)[n](*x), (bake, bake_box, bake_far)[n], *x) for x, n in dict.fromkeys(order)]
+    order += [(x, 3) for x in under_radar(spots)]
+    todo = [((doc_id, box_id, far_id, radarmap.doc_id)[n](*x), (bake, bake_box, bake_far, radarmap.bake)[n], *x) for x, n in dict.fromkeys(order)]
     for k, make, lat, lon in todo:
         if k in have:
             continue

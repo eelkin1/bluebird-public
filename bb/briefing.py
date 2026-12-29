@@ -276,7 +276,7 @@ NOW_OR_WHY = re.compile(r"\b(?:right now|currently|at the moment)\b|^\W*(?:why|w
 def advises(rdir: Path) -> bool:
     """"""
     md = rdir / "briefing.md"
-    m = re.search(r"\*\*What to do:?\*\*:?[ \t]*(\S.*)", md.read_text()) if md.is_file() else None
+    m = re.search(r"\*\*What to do[:.]?\*\*[:.]?[ \t]*(\S.*)", md.read_text()) if md.is_file() else None
     return bool(m) and not re.match(r"(?:nothing|no need)\b", m.group(1), re.I)
 
 
@@ -290,6 +290,10 @@ def push_words(case_id: str, run_id: str, now: datetime, hist: list[dict], root:
         q = json.loads((cdir / "question.json").read_text())
         rows = {e["event"]: e for e in (_read(rdir / ("baseline.json" if models else "assembled.json")) or {}).get("events") or []}
         evs = [(e, (rows.get(e["id"]) or {}).get("p_base" if models else "p_team")) for e in q["events"]]
+        own_odds = not models and bool(evs) and evs[0][1] is not None and (rows.get(evs[0][0]["id"]) or {}).get("basis") == "forecasters"
+        his = pushwords.his_question(evs[0][0]) if own_odds else None
+        if his:
+            evs[0] = (his, evs[0][1])
         pid = q.get("plan_id")
         plan = plans.read_registry(root).get(pid) or {} if pid else {}
         kind = q.get("plan_type") or (plan.get("type") or "trip" if pid else None)
@@ -300,10 +304,13 @@ def push_words(case_id: str, run_id: str, now: datetime, hist: list[dict], root:
                     <= 3 * 3600), None)
         row = planpush.newest_row(pid, now, root) if own else None
         begins, when = planpush.starts(row), planpush.inch(row, now)
+        screen = planpush.newest(now, root, carry_h=12) if pid else None
+        evs = [(planpush.rain_only(e, pid, screen), p) if e is not own else (e, p) for e, p in evs]
         c = pushwords.call(evs, now, kind, starts_utc=begins, fallen=when,
                            before=planpush.before(hist, pid, own, now) if own else None, official=pushofficial.standing(evs, now),
                            there=bool(plan.get("start")) and cards.parse_utc(plan["start"], "start").astimezone(planpush.TZ).date() < now.astimezone(planpush.TZ).date(),
-                           briefed=not models and advises(rdir))
+                           briefed=not models and advises(rdir), also=["That's the forecasters' own estimate."] if his else [],
+                           likeliest=planpush.likeliest(evs, pid, screen))
         if c is None:
             if models:
                 return {}

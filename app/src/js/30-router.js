@@ -1,12 +1,12 @@
 const TABS = ["dashboard", "plans", "briefings", "kville", "scorecard"];
 const VIEWS = {};          // name -> () => Node   (each tab file registers its views)
-const SUB_TAB = { plan: "plans", column: "dashboard", sky: "dashboard", storm: "dashboard", public: "dashboard", hours: "dashboard", knows: "dashboard", briefing: "briefings", room: "briefings", score: "scorecard" };
+const SUB_TAB = { plan: "plans", column: "dashboard", sky: "dashboard", storm: "dashboard", radar: "dashboard", public: "dashboard", hours: "dashboard", knows: "dashboard", briefing: "briefings", room: "briefings", score: "scorecard" };
 
 function parseHash(hash) {
   const raw = String(hash || "").replace(/^#/, "").toLowerCase();
   if (TABS.includes(raw)) return { tab: raw, sub: null, arg: null };
   if (raw === "knows" || raw === "public") return { tab: "dashboard", sub: raw, arg: null };
-  if (raw === "sky" || raw === "storm") return { tab: "dashboard", sub: raw, arg: "" };
+  if (raw === "sky" || raw === "storm" || raw === "radar") return { tab: "dashboard", sub: raw, arg: "" };
   if (/^scorecard-[a-z]+$/.test(raw)) return { tab: "scorecard", sub: "score", arg: raw.slice(10) };
   const m = /^(plan|briefing|room|column|sky|storm|hours)-(.+)$/.exec(raw);
   if (m && /^[a-z0-9-]+$/.test(m[2])) {
@@ -26,7 +26,7 @@ function readHash() {
   }
   return parseHash(location.hash);
 }
-function hashOf(r) { return r.sub === "score" ? "scorecard-" + r.arg : r.sub ? (["knows", "public"].includes(r.sub) || (["sky", "storm"].includes(r.sub) && !r.arg) ? r.sub : r.sub + "-" + r.arg) : r.tab; }
+function hashOf(r) { return r.sub === "score" ? "scorecard-" + r.arg : r.sub ? (["knows", "public"].includes(r.sub) || (["sky", "storm", "radar"].includes(r.sub) && !r.arg) ? r.sub : r.sub + "-" + r.arg) : r.tab; }
 function go(name) {
   const h2 = "#" + name;
   if (location.hash !== h2) location.hash = h2; else route();

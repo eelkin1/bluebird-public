@@ -339,6 +339,15 @@ def _told(s: "_Sheet", case_id: str, now: datetime, tz: str) -> None:
               f"Standing Watch card: chance of {words.get(w['group'], w['group'])} on {day}")
         if w.get("line"):
             s.num(f"told-{ref}.watch.{i}.line", "line", "what that number is the chance of, amount included: write it beside the number, he can't place it without")
+    names = {"noaa": "American", "ecmwf": "European", "canada": "Canadian"}
+    for i, w in enumerate(data.get("storms") or []):
+        a, b = (datetime.fromisoformat(w[k]).strftime("%a %d %b") for k in ("first", "last"))
+        used = [names.get(f, f) for f in w["used"]]
+        s.num(f"told-{ref}.storms.{i}.p", "pct", f"heavy rain card: chance of {w['line']}, {a if a == b else f'{a} to {b}'}")
+        s.num(f"told-{ref}.storms.{i}.line", "line", "what that number is the chance of")
+        s.say(f"The heavy rain card's number averages the {' and '.join(used) or 'available'} models"
+              f"{', a way of counting that held up on past storms' if w['tested'] else ''}; the team's can count others. When the briefing gives a "
+              "chance for the same rain and it isn't the same number, name the card's beside it and say in a few words which models each one counts.")
 
 
 def _wild(rdir) -> dict | None:

@@ -145,7 +145,7 @@ function lsDayBlock(d, i, wide) {
 /** Give every day's sentence at most n lines, ending at a whole sentence where one fits. -> the tallest day, px */
 function lsDayLines(week, blocks, n) {
   const ps = blocks.map((b) => b.querySelector("p:not(.hilo)")), cut = (p) => p.scrollHeight > p.clientHeight + 1;
-  week.style.setProperty("--day-lines", n);
+  week.style.setProperty("--day-lines", n || 1); week.classList.toggle("bare", !n);
   for (const p of ps) p.textContent = p.dataset.full = p.dataset.full || p.textContent;
   for (const p of ps.filter(cut)) {
     const says = p.dataset.full.match(/[^.!?]+[.!?]+(?=\s|$)\s*/g) || [];
@@ -225,11 +225,11 @@ function lsLayout(tight) {
     blocks.forEach((b, i) => Object.assign(b.style, { left: xs[i] + "px", width: Math.min(290, (i + 1 < xs.length ? xs[i + 1] : W) - xs[i] - 20) + "px" }));
     // top to bottom: the headline, the line (clear of the headline and the round window), the warnings, the days, the plans. A short window gets a flatter line.
     const box = (sel) => { const n = root.querySelector(sel); return n ? n.getBoundingClientRect() : null; }, said = [box(".ls-head h1"), box(".ls-lede"), box(".ls-now"), box(".ls-notes")].filter((b) => b && b.height), orb = box(".ls-orb"), aside = [box(".ls-newswrap")].filter((b) => b && W >= 1200)[0], strip = root.querySelector(".ls-strip:not([hidden])");
-    const headB = Math.max(...said.map((b) => b.bottom)), headR = Math.max(...said.map((b) => b.right)) + 20, pitch = 40, gap = H * 0.02, foot = strip ? strip.getBoundingClientRect().top + parseFloat(getComputedStyle(strip).paddingTop) : H - 24;
+    const headB = Math.max(...said.map((b) => b.bottom)), headR = Math.max(...said.map((b) => b.right)) + 20, pitch = tight === "none" && rows > 3 ? 36 : 40, gap = H * 0.02, foot = strip ? strip.getBoundingClientRect().top + parseFloat(getComputedStyle(strip).paddingTop) : H - 24;
     const pts = p.steps.map((x) => [X(Date.parse(x[0])), q(x[1][1])]).filter(([x]) => x > -px && x < W), low = (r) => Math.max(H * 0.47, ...pts.map(([x, k]) => (x < headR ? headB + 84 : aside && x > aside.left - 24 && x < aside.right + 24 ? aside.bottom + 52 : orb && x > orb.left - 24 ? orb.bottom + 52 : 124) + k * r));
-    // the days' sentences get as many lines as leave the line room to rise and fall; two at least
-    let floor = 0; for (let n = 6; n >= 2; n--) { floor = foot - lsDayLines(week, blocks, n) - pitch * rows - gap - 30; if (low(60) <= floor) break; }
-    let r = H * 0.16; while (r > 34 && low(r) > floor) r -= 4;
+    // the days' sentences get as many lines as leave the line room to rise and fall: two at least, and fewer only once the plans have given up their place
+    let floor = 0; for (let n = 6; n >= (strip ? 2 : 0); n--) { floor = foot - lsDayLines(week, blocks, n) - pitch * rows - gap - 30; if (low(60) <= floor) break; }
+    let r = H * 0.16; while (r > (strip ? 34 : 16) && low(r) > floor) r -= 4;
     if (low(r) > floor && strip) return lsLayout(tight ? "none" : true);       // no room even so (three warnings, a small window): the plans take less, then wait on their own tab
     const y0 = low(r), Y = (k) => y0 - q(k) * r;
     lsPaintWorld(p, { w: W, h: H, px, across: 1 }); LSW.X = X; LSW.Y = Y; LSW.px = px; LSW.W = W; LSW.H = H;

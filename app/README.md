@@ -11,6 +11,11 @@
 - Live sky (`#sky`, `#sky-<spot>`): `app/longsky/js/81-sky.js` (page) and `82-livesky3d.js` (drawing). It opens the stored card
   `now/sky/<spot>`, then asks the alert server for a newer look through the connector named exactly "Bluebird sky" (tool
   `look_at_sky`), every 5 minutes while open. No connector: the hourly look. The land under it from above is `scenes/box-<spot>`.
+- The moving radar (`#radar`): `app/longsky/js/86-radar.js`. It asks the alert server for the last hour through the same connector (`look_at_sky` with `form: "radar"`) and draws it on the scene
+  `map-<spot>`, which the hourly run bakes (`bb/radarmap.py`, settings `map` in `config/minute.yaml`). Lower 48 only. Tests: `app/longsky/tests/radar.test.js` on a recorded hour.
+- The forecasters on it: `app/longsky/js/88-radarteam.js`. The alert server finds what stands out and makes every number (`marks` in the radar's document, `bb/minute/radarmarks.py`, settings `map.marks` in
+  `config/minute.yaml`); the page draws rings, arrows and labels that ride with the rain, and asks Claude once per opening (`sample`, his own usage; not again within 10 minutes unless he taps "Ask again") which
+  are worth his time and why. Their words can't hold a number. No Claude: code's own words. No `marks`: the plain map (the website, for now). How often the marks came true: `reports/radar-marks.md`. Tests: `radarteam.test.js`.
 - The 3D sky (`#column-<key>`, "The sky over ...") stands on the same land: `land-`, `box-` and, for its wider area, `far-<spot>`, read by
   `app/longsky/js/80-column.js` and laid on the model's own map grid in `app/src/column3d.js` (`buildLand`). Until they are there it says so and looks again every minute.
 - The Storm Table (`#storm`, `#storm-<spot>`): `app/longsky/js/84-storm.js` (page) and `83-storm3d.js` (drawing), from the card

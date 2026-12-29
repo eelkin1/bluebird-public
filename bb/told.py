@@ -41,6 +41,11 @@ def watch_line(group: str) -> str | None:
     return render.phrase({"variable": var, "threshold": {"op": op, "value": group_line(group)}})
 
 
+def rain_line(amount_m: float) -> str:
+    from bb import render
+    return render.phrase({"variable": GROUP_VAR["rain"][0], "threshold": {"op": ">=", "value": amount_m}}) + " in all"
+
+
 def _utc(text: str) -> datetime:
     return datetime.fromisoformat(text.replace("Z", "+00:00"))
 
@@ -78,7 +83,10 @@ def numbers(plan_id: str, rec: dict) -> dict:
             days.append(row)
     watch = [{"group": t["group"], "date": t["date"], "p": t.get("p"), "line": watch_line(t["group"])}
              for t in rec.get("trips") or [] if t.get("place") == plan_id and t.get("p") is not None]
-    return {"plan_id": plan_id, "screen": rec.get("run"), "screen_utc": rec.get("at_utc"),
+    storms = [{"first": c["storm"].get("first", c["first"]), "last": c["storm"].get("last", c["last"]), "p": c["storm"]["odds"][0]["p"],
+               "line": rain_line(c["storm"]["odds"][0]["m"]), "used": c["storm"].get("used") or [], "tested": bool(c["storm"].get("tested"))}
+              for c in rec.get("cards") or [] if c.get("place") == plan_id and c.get("storm") and c["storm"].get("odds")]
+    return {"plan_id": plan_id, "screen": rec.get("run"), "screen_utc": rec.get("at_utc"), "storms": sorted(storms, key=lambda r: r["first"]),
             "days": sorted(days, key=lambda r: r["date"]), "stay": stay,
             "watch": sorted(watch, key=lambda r: (r["date"], r["group"]))}
 
@@ -95,7 +103,7 @@ def save(case_id: str, now: datetime | None = None) -> str | None:
     if rec is None:
         return None
     data = numbers(plan, rec)
-    if not data["days"] and not data["stay"] and not data["watch"]:
+    if not data["days"] and not data["stay"] and not data["watch"] and not data["storms"]:
         return None
     r = output.Record(command="bb told", source=f"Standing Watch screen {rec.get('run')}",
                       retrieved_utc=now, data=data, run=runmeta.current(now=now),

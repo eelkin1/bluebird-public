@@ -190,6 +190,7 @@ function screenOf(id) {
     case "briefing": { const b = model.briefing(a); return b && { id, title: "Briefing, " + when(b.issued, model.where().tz) + ": " + str(b.question), text: view("briefing") }; }
     case "room": { const b = model.room(a); return b && { id, title: "What each forecaster said: " + str(b.question), text: view("room") }; }
     case "hours": { const p = model.hours(a); return p && { id, title: "Hour by hour in " + p.title, text: () => hoursWords(p, 240) }; }
+    case "radar": return VIEWS.radar ? { id, title: "The radar map of the last hour", text: () => lsTeamWords() || "(a picture)" } : null;
     default: return VIEWS[r.sub] && !a ? { id, title: cap(r.sub), text: () => "(a picture)" } : null;
   }
 }

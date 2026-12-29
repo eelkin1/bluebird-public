@@ -3,6 +3,36 @@
 radar:
   half_deg: [1.9, 2.4]       # the crop round the spot, degrees of latitude and longitude: about 210 km each way
   step_min: 2                # MRMS's own step; nothing is interpolated between scans
+map:                         # the moving radar map (bb/minute/radarpic.py, bb/radarmap.py)
+  half_deg: [2.0, 3.4]       # from the place to the map's edge, degrees of latitude and longitude: about 140 and 170 miles in New England
+  every: 2                   # radar pixels to a cell each way: about 1.4 miles north to south
+  steps: [15, 20, 25, 30, 35, 40, 50]    # dBZ where each stronger color begins
+  loop_min: 60
+  loop_step_min: 4           # one scan in two: every picture is still a real scan
+  towns: 90                  # names the page may choose from
+  towns_apart: 9             # cells between two of them
+  marks:                     # what is worth pointing at on it (bb/minute/radarmarks.py); the forecasters explain it on the page
+    most: 5
+    apart_km: 22             # two marks nearer than this are one
+    lags_min: [12, 24]       # scans matched to find the motion
+    motion: {window_px: 48, stride_px: 16}   # in the map's cells
+    heavy_step: {rain: 7, snow: 5}   # the step (of 8) that counts as heavy: 40 dBZ for rain, 30 for snow
+    core_km2: 60             # a smaller heavy patch isn't pointed at, unless it is violent (a third of this) or has lightning
+    trend_min: 20
+    follow_cells: 5          # how far round a patch its own past is looked for
+    grew: 1.5                # this many times bigger is growing, this many times smaller is weakening
+    grew_km2: 30             # and by at least this much
+    new_km2: 8
+    band_km: 70
+    reach_min: 90
+    reach_km: 8
+    line_share: 0.1          # rain and snow each at least this share of what falls, or there is no line between them
+    line_km: 150
+    ahead:
+      least_p: 0.5
+      heavy_mm_h: {snow: 2.5, rain: 7.6}
+      gap: {dry_p: 0.5, wet_p: 0.6, back_p: 0.1, least_min: 6, far_min: 60}   # from the two-hour strip's own chances
+      thin: {from_min: 12, to_min: 80, wide_km: 6, was_wet: 0.75, now_wet: 0.5}
 wet:                         # when the spot counts as wet: the strongest pixel within near_km
   near_km: 1.5
   rate_mm_h: {snow: 0.1, rain: 0.25}   # liquid; about 0.04 in of snow an hour, and a drizzle you would notice

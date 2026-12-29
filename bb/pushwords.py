@@ -104,7 +104,7 @@ def _same_ask(a: dict, b: dict) -> bool:
 def call(events: list[tuple[dict, float | None]], now: datetime, plan_type: str | None = None,
          starts_utc: str | None = None, before: dict | None = None, also: list[str] = (),
          prefix: str = "", fallen: dict | None = None, official: list[dict] | None = (), there: bool = False,
-         briefed: bool = False) -> dict | None:
+         briefed: bool = False, likeliest: dict[int, date] | None = None) -> dict | None:
     """The call for one question's events"""
     # snow that is already down (JC-S3-26): the number stays the whole stay's, the action is about what is still ahead
     down = inch_down(fallen)
@@ -114,8 +114,15 @@ def call(events: list[tuple[dict, float | None]], now: datetime, plan_type: str 
         return None
     if not a["act"] and (official is None or official):
         a = {**a, "do": "", "lead": max((i for i, (_, x) in enumerate(events) if x is not None), key=lambda i: (events[i][1], -i))}
-    if briefed and not a["act"] and a["do"]:
-        a = {**a, "do": IN_BRIEFING}
+    if _any_rain(events[a["lead"]][0]):
+        his = [i for i, (e, x) in enumerate(events) if e.get("asked") and x is not None]
+        worse = [i for i in his if events[i][0].get("alone")][:1] if his else sorted((i for i, (e, x) in enumerate(events) if x is not None and not _any_rain(e) and skeleton.event_class(e)
+                                   and not unlikely(x)), key=lambda i: (-events[i][1], i))[:1]
+        if worse:
+            own = skeleton.advice([left[worse[0]]], plan_type) or {}
+            a = {**a, "lead": worse[0], "over": [i for i in a["over"] if i != a["lead"]]} | ({"do": own["do"]} if own.get("act") else {"do": IN_BRIEFING, "act": False} if briefed else {"act": False})
+    if briefed and (not a["act"] or _any_rain(events[a["lead"]][0])) and a["do"]:      # an umbrella is never the briefing's advice
+        a = {**a, "do": IN_BRIEFING, "act": False}
     top = a["lead"]
     if there and a["do"].startswith("Pack "):
         a = {**a, "do": skeleton.advice([left[top]], None)["do"]}
@@ -130,6 +137,8 @@ def call(events: list[tuple[dict, float | None]], now: datetime, plan_type: str 
         x = e.get("window") or {}
         return when(x["start_utc"], x["end_utc"], now, x.get("tz") or ET) if x.get("start_utc") and x.get("end_utc") else ""
     span = days(ev)
+    if (peak := (likeliest or {}).get(first)) and day(peak) not in span and span not in ("", "today"):
+        span += f", most likely {day(peak) if peak - now.astimezone(ZoneInfo(tz)).date() > timedelta(days=6) else f'{peak:%a}'}"
     apart = first != top and days(events[top][0]) not in ("", span)
     said = chance(phrase(ev), p)
     if first != top:
@@ -168,6 +177,27 @@ def call(events: list[tuple[dict, float | None]], now: datetime, plan_type: str 
     told = {first, top} | {i for i, o in others.items() if f"Also {o}." in line}
     said_at = sorted(told | {i for i, j in twins.items() if j in told})
     return {"line": line, "lead": first, "p": p, "do": a["do"], "act": a["act"], "said": said_at}
+
+
+def _any_rain(ev: dict) -> bool:
+    th = ev.get("threshold") or {}
+    return ev.get("variable") == "precip_amount" and th.get("value") is not None and th["value"] < 0.001
+
+
+def unlikely(p: float) -> bool:
+    """"""
+    return render.word(render.display_pct(p)) in ("almost no chance", "very unlikely", "unlikely")
+
+
+FLIGHT = re.compile(r"^(?=.*\b(?:flight|plane)\b)(?=.*\b(?:delay|cancel))", re.I | re.S)
+
+
+def his_question(ev: dict) -> dict | None:
+    """An event no model counts, answered by the forecasters' own odds, as the event that leads a push. A delayed or cancelled flight gets
+    plain words, without the flight or its time; None for any other, whose own words may not suit a lock screen."""
+    if not FLIGHT.search(ev.get("wording") or ""):
+        return None
+    return {**ev, "asked": True, "alone": True, "wording": "a weather delay or cancellation"}
 
 
 IN_BRIEFING = "What to do is in the briefing."

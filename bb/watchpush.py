@@ -506,7 +506,33 @@ def hourly(rec: dict | None, hist: list[dict], now: datetime, root: Path, appsta
     if rec is None:
         return again
     hist = hist + _sent(again, now)
-    return again + _hourly(rec, hist, now, root, appstate)
+    out = again + _hourly(rec, hist, now, root, appstate)
+    return out + held_lookahead(rec, hist + _sent(out, now), now, root, appstate)
+
+
+def held_lookahead(rec: dict, hist: list[dict], now: datetime, root: Path, appstate: dict | None = None) -> list[dict]:
+    """"""
+    loc = now.astimezone(TZ)
+    sunday = loc.date() - timedelta(days=1)
+    hh, mm = (int(x) for x in str(wpcfg()["plan_fallback_after"]).split(":"))
+    if sunday.weekday() != int(acfg()["lookahead"]["weekday"]) or not (hh, mm) <= (loc.hour, loc.minute) < (12, 0):
+        return []
+    aid = f"lookahead-{sunday:%Y%m%d}"
+    if any(h.get("alert_id") == aid for h in hist):
+        return []
+    held = False
+    for f in (root / LOOKAHEAD_DIR).glob("l*.json"):
+        try:
+            r = json.loads(f.read_text())
+        except (OSError, ValueError):
+            continue
+        held = held or (r.get("slot") == f"dl-{sunday:%Y%m%d}" and str(r.get("result")).startswith(("NO PUSH: daily limit", "NO PUSH: kept for storms")))
+    if not held:
+        return []
+    mode = mode_of("lookahead", acfg())
+    ok, why = pushtable.check("lookahead", counted(hist, mode), now, root, acfg(), appstate=appstate)
+    return [{"kind": "lookahead", "case": aid, "group": None, "alert_id": aid, "mode": mode, "local_date": loc.date().isoformat(),
+             "week_of": sunday.isoformat(), "ok": ok, "why": why, "line": " ".join(lookahead_lines(now, root, rec))}]
 
 
 def unheard(hist: list[dict], now: datetime, root: Path, appstate: dict | None = None) -> list[dict]:

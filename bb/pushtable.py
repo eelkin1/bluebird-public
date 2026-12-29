@@ -12,7 +12,7 @@ the two can't drift.
 from __future__ import annotations
 
 import sys
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -128,6 +128,8 @@ def in_window(rec: dict, per: str, now: datetime, cfg: dict, key: str | None = N
         if when is None:
             return False
         a, b = when.astimezone(tz).date(), now.astimezone(tz).date()
+        if rec.get("week_of"):          # sent a day late: it is still that week's
+            a = date.fromisoformat(rec["week_of"])
         return a.isocalendar()[:2] == b.isocalendar()[:2]
     if per == "night":
         return key is not None and rec.get("night") == key
