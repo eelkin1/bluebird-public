@@ -223,3 +223,21 @@ def test_factsheet_reads_the_wildcards_worst_case(tmp_path):
     assert factsheet._wild(r)["worst_case"] == "Glaze by dawn."
     _w(r / "challenge" / "wildcard.check.json", {"ok": False, "null": True})
     assert factsheet._wild(r) is None
+
+
+def test_weathernext_is_named_when_it_reaches_only_part_of_the_window(case):
+    """"""
+    from bb import skeleton
+    q = json.loads((case / "question.json").read_text())
+    q["events"][0]["window"]["end_utc"] = (START + timedelta(days=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    (case / "question.json").write_text(json.dumps(q))
+    grid = Series(START - timedelta(hours=10), "temperature_2m", 271.0, 273.7, 276.0)
+    grid.values["temperature_2m_p50"][60] = 270.0
+    out = desk.wn3(CASE, RUN, cache=FakeCache(surface=grid))
+    assert out["events"] == [] and out["reach"] == 1
+    (r,) = json.loads((case / "data" / f"{out['ref']}.json").read_text())["data"]["reach"]
+    assert 2 <= len(r["nights"]) <= 4 and r["nights"][r["far"]]["p50_k"] == 270.0
+    text, code = skeleton.build(CASE, RUN, wn3_ref=out["ref"])
+    below = text.split(skeleton.FOLD)[1]
+    assert "Google's WeatherNext 3 reaches" in below and f"{out['ref']}.reach.0.nights.{r['far']}.p50_k|degF" in below
+    assert "Includes Google DeepMind WeatherNext 3 data" in below and sum("WeatherNext" in c for c in code) == 2

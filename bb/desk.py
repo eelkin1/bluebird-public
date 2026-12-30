@@ -354,6 +354,28 @@ def wn3_event(series, var: str, ev, cfg: dict) -> dict | None:
             "hourly": [[round(x, 2) for x in t] for t in zip(lo, mid, hi)]}
 
 
+def wn3_nights(series, var: str, ev, tz: str) -> list[dict]:
+    """The low (or high) of each whole local day of the window that this run covers, p10/p50/p90 at the day's most extreme hour"""
+    import math
+    from datetime import timedelta
+    from zoneinfo import ZoneInfo
+    if f"{var}_p50" not in series.values:
+        return []
+    by: dict = {}
+    for i, h in enumerate(series.lead_h):
+        t = series.init + timedelta(hours=int(h))
+        v = [float(series.values[f"{var}_{st}"][i]) for st in ("p10", "p50", "p90")]
+        if ev.start <= t < ev.end and all(math.isfinite(x) for x in v):
+            by.setdefault(t.astimezone(ZoneInfo(tz)).date().isoformat(), []).append(v)
+    pick = min if ev.kind == "temp_min" else max
+    out = []
+    for d, vs in sorted(by.items()):
+        if len(vs) >= 23:                 # a whole day (23 hours when the clocks go forward)
+            lo, mid, hi = pick(vs, key=lambda v: v[1])
+            out.append({"date": d, "p10_k": round(lo, 2), "p50_k": round(mid, 2), "p90_k": round(hi, 2)})
+    return out
+
+
 def _arrived(cache, init, kind: str) -> str | None:
     """When the run was first seen: in the files for the station head, in BigQuery for the grid
     (files if BigQuery has no time yet). None when the fetch log has no row for the run."""
@@ -372,7 +394,7 @@ def wn3(case: str, run: str, cache=None) -> dict:
     q = _q(case)
     places = config.load("places")["places"]
     near = float(cfg["desk"]["event_near_deg"])
-    rows, gaps = [], []
+    rows, gaps, reach = [], [], []
     newest = None
     if cache is None:
         try:
@@ -416,12 +438,19 @@ def wn3(case: str, run: str, cache=None) -> dict:
             rows.append(got)
         else:
             gaps.append(f"{ev.id}: no stored WN3 run covers the whole window at {place}")
+            s = cache.newest(place, "surface") if cache else None
+            nights = wn3_nights(s, "temperature_2m", ev, places[place].get("tz") or "America/New_York") if s is not None else []
+            if nights:
+                far = (min if ev.kind == "temp_min" else max)(range(len(nights)), key=lambda i: nights[i]["p50_k"])
+                reach.append({"event": ev.id, "kind": ev.kind, "place": place, "init_utc": s.init.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                              "arrived_utc": _arrived(cache, s.init, "surface"), "nights": nights, "far": far})
+                newest = max(newest, s.init) if newest else s.init
     rec = output.Record("bb wn3 event", "wn3-cache (Google DeepMind WeatherNext 3 summary layer)",
-                        datetime.now(timezone.utc), {"events": rows, "attribution": cfg["attribution"]},
+                        datetime.now(timezone.utc), {"events": rows, "reach": reach, "attribution": cfg["attribution"]},
                         runmeta.current(), model_run_utc=newest, native_step_h=1.0, gaps=gaps)
     ref, _ = output.save(rec, case)
     return {"ok": True, "ref": ref, "events": [{"event": r["event"], "index": i, "source": r["source"]}
-                                                for i, r in enumerate(rows)], "gaps": gaps,
+                                                for i, r in enumerate(rows)], "reach": len(reach), "gaps": gaps,
             "attribution": cfg["attribution"]}
 
 

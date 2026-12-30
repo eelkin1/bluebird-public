@@ -13,7 +13,8 @@ from pathlib import Path
 from bb import alert, config, plans, pushtable, pushwords, whereabouts
 
 UTC = timezone.utc
-KINDS = ("minute_alert", "minute_warning")
+KINDS = ("minute_alert", "minute_warning", "look_up")
+KIND = {"warning": "minute_warning", "lookup": "look_up"}
 CARD = "now/minute/here"
 
 
@@ -43,7 +44,16 @@ def _spot(when: datetime, root: Path) -> dict | None:
         off = not m                      # by name, so an edited date can't lose it; without a spot nothing is sent
         if m:
             name, pt = m["place"], (m["lat"], m["lon"])
-    return {"place": name, "lat": pt[0], "lon": pt[1], "tz": here["tz"], "off": off} if pt else None
+    return {"place": name, "lat": pt[0], "lon": pt[1], "tz": here["tz"], "off": off, "glow": _glow(pt)} if pt else None
+
+
+def _glow(pt) -> float | None:
+    """"""
+    try:
+        from bb import nightsky
+        return nightsky.glow(pt[0], pt[1])
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def moves(now: datetime, root: Path, days: int = 10) -> list[datetime]:
@@ -95,7 +105,7 @@ def take(rows: list[dict], run: str, root: Path) -> list[str]:
         f = d / f"{aid}.json"
         if f.exists():
             continue
-        f.write_text(json.dumps({"alert_id": aid, "kind": "minute_warning" if r["what"] == "warning" else "minute_alert", "family": "minute",
+        f.write_text(json.dumps({"alert_id": aid, "kind": KIND.get(r["what"], "minute_alert"), "family": "minute",
                                  "status": "sent", "sent_utc": r["at"], "line": f"{r['title']}. {r['text']}", "run": run,
                                  "channel": "ntfy", "phone_after_s": r.get("phone_after_s")}, indent=1) + "\n")
         out.append(aid)
@@ -132,6 +142,12 @@ def notices(now: datetime, health: dict, problem: str | None, c: dict) -> list[d
         out.append({"id": "minute-cert", "title": "The alert server's web certificate isn't renewing",
                     "why": f"It {'runs out in ' + str(int(left)) + ' day(s)' if left >= 1 else 'is about to run out'}. Alerts would still buzz your phone, but its "
                            "alerts page and the app's 2-hour strip would stop. Tell Claude in the Bluebird project and it will fix it."})
+    for name, what in (("northern lights", "northern lights"), ("meteor showers", "meteor showers"), ("look up", "northern lights and meteor showers")):
+        e = (health.get("errors") or {}).get(name)
+        if e and now - datetime.fromisoformat(str(e.get("since") or e["at"]).replace("Z", "+00:00")) > timedelta(hours=c["look_up_down_h"]):
+            out.append({"id": "look-up", "title": f"Alerts for {what} are down", "why": "The feed behind them has failed for a day. Rain and storm alerts still work. "
+                        "Tell Claude in the Bluebird project if it stays."})
+            break
     from zoneinfo import ZoneInfo
     today = now.astimezone(ZoneInfo("America/New_York")).date()
     if not g["switched"] and g["notice_from"] <= today and (today <= g["ends"] or problem):

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import math
+import statistics
 from datetime import date, datetime, timedelta
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
@@ -22,6 +23,7 @@ from zoneinfo import ZoneInfo
 from bb import config, net
 
 IN_TO_M = 0.0254
+COUNT_DAYS = 7
 KINDS = {"snow_total": "snow", "precip_total": "pcpn", "temp_min": "mint", "temp_max": "maxt"}
 
 
@@ -104,11 +106,23 @@ def score(daily: dict[str, float | None], ev, d0: date, d1: date, years: int, ma
         got = [v for v in vals if v is not None]
         x = sum(got) if elem in ("snow", "pcpn") else (min(got) if elem == "mint" else max(got))
         rows.append({"start": a.isoformat(), "end": b.isoformat(), "value": round(x, 4), "hit": bool(ev.hit(x)),
-                     "missing_days": miss})
+                     "missing_days": miss} | ({"days_hit": sum(bool(ev.hit(v)) for v in got), "daily": got} if elem in ("mint", "maxt") else {}))
     hits = sum(r["hit"] for r in rows)
     return {"p": (hits / len(rows)) if rows else None, "years": len(rows), "hits": hits,
             "first_window": rows[-1]["start"] if rows else None, "last_window": rows[0]["end"] if rows else None,
             "rows": rows}
+
+
+def days(rows: list[dict], n_days: int) -> dict | None:
+    """How many days of the window met the line in past years, and the usual low (or high)"""
+    got = [r for r in rows if "days_hit" in r]
+    if n_days < COUNT_DAYS or not got:
+        return None
+    hit = [r["days_hit"] for r in got]
+    marks = sorted({5 * round(n_days * f / 5) for f in (1 / 3, 1 / 2, 2 / 3)} - {0})
+    return {"days": n_days, "years": len(got), "typical": int(statistics.median_low(hit)), "fewest": min(hit), "most": max(hit),
+            "typical_k": round(statistics.median(v for r in got for v in r["daily"]), 2),
+            "at_least": [{"days": k, "years": sum(h >= k for h in hit)} for k in marks]}
 
 
 def event_entry(ev_json: dict, ev, getter=None) -> tuple[dict | None, list[str]]:
@@ -137,5 +151,5 @@ def event_entry(ev_json: dict, ev, getter=None) -> tuple[dict | None, list[str]]
         return None, [f"history: only {r['years']} complete past windows"]
     return {"p": r["p"], "years": r["years"], "hits": r["hits"], "station": sid,
             "first_window": r["first_window"], "last_window": r["last_window"],
-            "local_days": [d0.isoformat(), d1.isoformat()],
+            "local_days": [d0.isoformat(), d1.isoformat()], "days": days(r["rows"], (d1 - d0).days + 1),
             "product": f"ACIS official daily record ({sid}), same calendar window, {r['years']} most recent years"}, []

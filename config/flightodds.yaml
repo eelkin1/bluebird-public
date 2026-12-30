@@ -1,0 +1,24 @@
+# The chance a US flight runs late or is cancelled (bb/flightodds.py; Product Document section 16, `bb air --conditional`).
+# Learned from the government's record of every US airline flight (BTS on-time data, free) set beside the National Blend forecast that stood
+# before each one. The model and the history tables are made off-line by reports/flightodds/ and saved here.
+model: data/flights/model.json.gz
+history: data/flights/history.json.gz
+bucket: https://noaa-nbm-grib2-pds.s3.amazonaws.com       # the same free National Blend station bulletins the scoring log reads
+products: {S: blend_nbstx, E: blend_nbetx}               # S: every 3 hours, about 3 days out; E: every 12 hours, about a week out
+max_back_h: 12
+reach: {S: 71, E: 186}                                    # hours from the run to landing (S) or take-off (E) that the model learned from
+gone_h: 1                                                  # odds stop this long after the scheduled landing
+faa: https://nasstatus.faa.gov/api/airport-status-information
+faa_h: 14                                                  # the FAA's live list is about the next hours, so it shows on the day of travel only
+far_words: {higher: 1.25, much: 2.0, lower: 0.8}           # today's chance over the usual one, and the word for it
+same_points: 0.02                                          # closer than this to the usual chance reads "about the usual"
+slot_near_h: 2                                             # other take-off times that day, at least this many hours apart
+notable:                                                    # what a driver line names, in the bulletin's own units (knots, hundreds of feet, tenths of a mile, %)
+  gst: 25
+  ifc: 30
+  ifv: 30
+  t03: 15
+  snow: 3                                                   # tenths of an inch around the flight
+  pzr: 10
+  p06: 60
+trail_keep: 60                                             # past hourly numbers kept per flight, for the line on its page

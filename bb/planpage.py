@@ -43,12 +43,15 @@ def _z(t: datetime | None) -> str | None:
 # ---------------------------------------------------------------- what the Weather Service says
 
 def windows(p: dict) -> list[dict]:
-    """[{role, place, start, end}]: the plan's spots and when it is at each. A flight is at one airport, then the other."""
+    """[{role, place, start, end}]: the plan's spots and when it is at each. A flight is at one airport, then the other;
+    a drive or train has both its towns."""
     s, e = _t(p["start"]), _t(p["end"])
     if p.get("type") == "flight" and p.get("to"):
         m = timedelta(hours=float(config.load("wants")["hours"]["around_flight_h"]))
         return [{"role": "from", "place": p["place"], "start": s - m, "end": s + m},
                 {"role": "to", "place": p["to"], "start": e - m, "end": e + m}]
+    if p.get("type") in planhours.ROAD and p.get("to"):
+        return [{"role": r, "place": p[k], "start": s, "end": max(e, s + timedelta(hours=1))} for r, k in (("from", "place"), ("to", "to"))]
     return [{"role": "there", "place": p["place"], "start": s, "end": max(e, s + timedelta(hours=1))}]
 
 
@@ -150,6 +153,9 @@ def fetch(p: dict, now: datetime, session=None) -> list[dict]:
     return out
 
 
+LIVE = fetch                                      # a test's own `fetch` brings no delay odds with it
+
+
 # ---------------------------------------------------------------- the judgement
 
 def _day(d: str) -> str:
@@ -221,6 +227,10 @@ def figures(page: dict) -> list[dict]:
             words = " then ".join(dict.fromkeys(b for x in _parts(d) if x["words"] for b in x["words"].split(" then ")))
             out.append({"key": f"{i}:day:{d['date']}", "days": [_day(d["date"]).lower()], "short": f"{_day(d['date'])[:3]}: {_short(d)}",
                         "text": f"{_day(d['date'])} in {where}: {words}; {_short(d)}"})
+    late = page.get("flight") or {}
+    if late.get("p"):
+        from bb import flightodds
+        out.append({"key": "flight:late", "days": [], "short": flightodds.sentence(late), "text": f"The flight itself: {flightodds.sentence(late)}"})
     return out
 
 
@@ -425,10 +435,11 @@ def _last_good(p: dict, spots: list[dict], reads: dict, now: datetime) -> None:
 def page_cards(now: datetime, root: Path | None = None, version: str | None = None, writer: str = "planpage", fetch=fetch,
                only: str | None = None) -> list[dict]:
     """One card per plan that isn't over. A plan whose every read failed gets none: the last page stands, with its time."""
-    from bb import plans
+    from bb import flightodds, plans
     root, out = root or config.ROOT, []
     if fetch is None:
         return out
+    blend = flightodds.Blend(now) if fetch is LIVE else None              # one read of the Blend's files for every flight
     known = config.load("wants")["defaults"]
     reads = _read_json(root / READS)
     for p in plans.read_registry(root).values():
@@ -440,6 +451,9 @@ def page_cards(now: datetime, root: Path | None = None, version: str | None = No
         if not spots or all({"alerts", "forecast"} <= set(s["missing"]) for s in spots):
             continue
         page = {"plan_id": p["id"], "spots": spots}
+        late = flightodds.for_plan(p, now, root=root, blend=blend) if blend else None
+        if late:
+            page["flight"] = late
         page["judgement"] = judge(p["id"], page, now, root)
         out.append(card(p["id"], page, now, version, writer))
     if not only:

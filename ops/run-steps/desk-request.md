@@ -124,7 +124,9 @@ If this session is in plan mode, call ExitPlanMode once with a one-line plan and
      `ops/run-steps/plans-chat.md` steps 2, 4 and 5 with its RUN = this RUN (don't ask a question there: if the
      place or time is unclear, answer with your one question instead and stop at step 5 below). Then run
      `uv run --frozen python -m bb.plans chat apply --run RUN`: it is done at once, and he can take it
-     back. Your answer says in a few words what is now in his plans; reply with `--link plans:<id>` (the printed id) and
+     back. Save it straight away, before you write the answer: `uv run --frozen python -m bb.commit -m "Plan change RUN" --branch main --run RUN
+     --slot RUN plans`, then `uv run --frozen python -m bb.plans list`. One message from him can be two requests worked on at the same moment. That list is his plans as they stand now, with what the other one did, so
+     your answer agrees with it. Your answer says in a few words what is now in his plans; reply with `--link plans:<id>` (the printed id) and
      `--undo CHANGE_ID` (the printed one). A yes or no in words to a plan
      Bluebird found ("yes, add the movie"): step 2 there says how, and your answer is its `words`.
    - A place to watch with no dates ("watch Aspen", "stop watching Aspen"; with dates it is a plan, above): it applies

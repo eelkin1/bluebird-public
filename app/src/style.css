@@ -1181,3 +1181,8 @@ button.watch-row.tap { width: 100%; text-align: left; color: inherit; font: inhe
 .credit-line { margin-top: 24px; font-size: 13px; line-height: 1.4; color: var(--muted); }
 .credit-line button { display: inline; padding: 6px 0; border: 0; background: none; text-align: left; font: inherit; color: inherit; } .credit-line button:hover { text-decoration: underline; text-underline-offset: 3px; }
 .credit-full h3 { font-weight: 700; font-size: 17px; margin: 10px 0 0; } .credit-line a { display: inline-block; padding: 6px 0; color: inherit; text-decoration: underline; text-underline-offset: 3px; } .credit-full a { color: var(--blue-t); overflow-wrap: anywhere; }
+/* a flight: will it run late (bb.flightodds) */
+.late-top { display: flex; gap: 16px; align-items: center; } .late-n { flex: none; font: 300 60px/1 var(--sans); letter-spacing: -2.5px; white-space: nowrap; } .late-top p { margin: 0; } .late-top .small { margin-top: 4px; }
+.late-t { width: 100%; border-collapse: collapse; margin-top: 14px; } .late-t th { text-align: left; font-size: 14px; font-weight: 600; color: var(--muted); padding: 6px 0; } .late-t td { border-top: 1px solid var(--hair); padding: 11px 0; } .late-t th + th, .late-t td + td { text-align: right; white-space: nowrap; padding-left: 14px; } .late-t td + td { font-weight: 700; } .late-t td + td + td { font-weight: 400; color: var(--muted); }
+.late > h3 { margin: 22px 0 6px; } .late > .small { margin-top: 10px; } .late-why { margin: 0; padding-left: 18px; } .late-why li + li { margin-top: 6px; }
+.meter .between > .eyebrow { flex: none; white-space: nowrap; }

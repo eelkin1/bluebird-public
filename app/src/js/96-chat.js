@@ -279,13 +279,13 @@ function chatTools(turn) {
       run: (a) => { const dates = [str(a.start), str(a.end)].filter(Boolean).join(" to "), bits = [str(a.place), dates, str(a.want) ? "want: " + str(a.want) : ""].filter(Boolean).join("; ");
         return doAct(turn, { kind: "add", label: `${str(a.place)}, ${dates}`, doing: "Adding it to your plans", done: "In your plans", did: `added ${str(a.place)}, ${dates}, to his plans` }, { text: `Add this plan: ${words} [${bits}]` }); } },
     { name: "change_plan", description: "Change one of his plans. New times: give both start and end. Anything else (the place, what he wants from the weather): say it in `change`.",
-      inputSchema: T({ plan: S("the plan's id"), start: S("Eastern, YYYY-MM-DDTHH:MM"), end: S("Eastern, YYYY-MM-DDTHH:MM"), change: S("the change in words, when it isn't only the times") }, ["plan"]),
+      inputSchema: T({ plan: S("the plan's id"), start: S("Eastern, YYYY-MM-DDTHH:MM"), end: S("Eastern, YYYY-MM-DDTHH:MM"), change: S("the change in words, when it isn't only the times"), show: S("with `change`: what he reads on the card, said to him in under eight words, e.g. Ends an hour later") }, ["plan"]),
       run: (a) => { const p = findPlan(a.plan), t = str(p.title) || planTitle(p), s = etToUtc(str(a.start).slice(0, 16)), e = etToUtc(str(a.end).slice(0, 16));
         if (!str(a.change)) {
           if (!s || !e || e <= s) throw new Error("give start and end, both as YYYY-MM-DDTHH:MM, end after start");
           return doAct(turn, { kind: "time", label: `${planTitle(p)}, ${planWhen(Object.assign({}, p, { start: s, end: e }))}`, doing: "Changing it", done: "Changed", did: `moved ${planTitle(p)} to ${str(a.start)} until ${str(a.end)}`, undo: `Change the time of this plan: ${t} (plan ${p.id}) to ${p.start}/${p.end}` },
             { text: `Change the time of this plan: ${t} (plan ${p.id}) to ${s}/${e}` }); }
-        return doAct(turn, { kind: "change", label: `${planTitle(p)}: ${str(a.change)}`, doing: "Changing it", done: "Changed", did: `changed the plan ${planTitle(p)}: ${str(a.change)}` },
+        return doAct(turn, { kind: "change", label: planTitle(p) + (str(a.show) ? ": " + str(a.show).slice(0, 60) : ""), doing: "Changing it", done: "Changed", did: `changed the plan ${planTitle(p)}: ${str(a.change)}` },
           { text: `Change my plan ${t} (plan ${p.id}): ${str(a.change)}${s && e ? `. New times: ${str(a.start)} to ${str(a.end)} Eastern` : ""}` }); } },
     { name: "remove_plan", description: "Take a plan off his plans.", inputSchema: T({ plan: S("the plan's id") }, ["plan"]),
       run: (a) => { const p = findPlan(a.plan), t = str(p.title) || planTitle(p); return doAct(turn, { kind: "remove", label: planWords(p), doing: "Removing it", done: "Off your plans", did: `removed ${planWords(p)} from his plans`, undo: `Put this plan back: ${t} (plan ${p.id})` },
@@ -456,7 +456,7 @@ const chatWait = (words) => h("p.chat-wait", { role: "status" }, h("span.chat-do
 function actRow(a) {
   const r = rowOf(a.req), bad = r && requestBad(r), open = !r || requestOpen(r), row = h("div.chat-act", { "data-act-kind": a.kind, "data-state": a.undone ? "undone" : bad ? "bad" : open ? "open" : "done" });
   const yes = !a.undone && r && !open && !bad && str(obj(r.confirm).change_id);
-  const note = a.undone ? "Undone" : bad ? "Didn't go through" : open ? a.doing : yes ? "Waiting for your OK" : a.done;
+  const note = a.undone ? "Undone" : bad ? "Didn't go through" : open ? a.doing + (a.kind === "briefing" ? "" : ". Usually 1 to 2 minutes; you can close this.") : yes ? "Waiting for your OK" : a.done;
   row.append(h("span.chat-tick", { "aria-hidden": "true" }, a.undone || bad || yes ? null : open ? h("span.spinner") : icon("check", 16)), h("div.chat-what", h("b", a.label), h("span", note)));
   if (bad) row.append(h("button.chat-undo", { type: "button", onclick: () => { retryRequest(r, { quiet: true }); } }, "Try again"));
   else if (yes) row.append(...replyActions(r).slice(0, 1));

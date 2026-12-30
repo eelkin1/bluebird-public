@@ -381,6 +381,9 @@ def event_probability(ev_json, paths, nbm_entry, moves, scen=None, cfg=None, wpc
     p0 = base["p_base"]
     if p0 is None:
         return {"event": ev.id, "p_base": None, "p": None}
+    whole, t_rest = ev, None
+    if base["basis"] == "members+history":    # moves act on the days the members reach (JC-FX-9)
+        ev, t_rest = bl.split_temp(ev, snow_entry)
     mv = [m for m in moves if m["event"] == ev.id and m.get("status") in ("applied", "novel")]
     vote = base.get("p_wn3_vote") is not None
     w = member_weights(paths, ev, cfg, wn3=vote)
@@ -419,6 +422,8 @@ def event_probability(ev_json, paths, nbm_entry, moves, scen=None, cfg=None, wpc
                 p = snowstart.combine({"ensembles": ens}, sum(shorts) / len(shorts))[0]
     elif base["basis"] == "members+nbm" and pm_d is not None and pn is not None:
         p = 0.5 * pm_d + 0.5 * pn
+    elif t_rest is not None and pm_d is not None:
+        p = bl.join(whole, pm_d, t_rest)
     elif halves:
         p = halves[0] if base["basis"] != "nbm" or pn is None else pn
     else:

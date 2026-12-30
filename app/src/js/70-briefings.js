@@ -307,7 +307,7 @@ function oddsCard(e) {
     const scale = h("div.scale", { role: "img", "aria-label": codeOnly ? "Models " + base + "%" : "Team " + team + "%" + (base != null ? ", models alone " + base + "%" : "") },
       h("div.scale-track"),
       base != null ? h("div.scale-base", { style: { left: base + "%" } }) : null,
-      codeOnly ? null : h("div.scale-team", { style: { left: team + "%" } }));
+      codeOnly ? null : h("div.scale-team", { style: { left: "clamp(8px, " + team + "%, calc(100% - 8px))" } }));
     card.append(scale);
     if (codeOnly) card.append(h("div.scale-legend", h("span", h("i.k-base"), "Models " + base + "%")));
     else card.append(h("div.scale-legend", h("span", h("i.k-team"), "Team " + team + "%"),

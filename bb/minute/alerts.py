@@ -51,6 +51,7 @@ class State:
     last_strike: float | None = None
     warned: list[str] = field(default_factory=list)
     sent: list[dict] = field(default_factory=list)               # {at, what} of the last two days, delivered only
+    looked: dict[str, float] = field(default_factory=dict)       # sky events told (bb/minute/lookup.py): id -> when
     noted: dict[str, float] = field(default_factory=dict)        # held or failed alerts already in the log, so each is logged once
 
     def dump(self) -> dict:
@@ -128,13 +129,17 @@ def storm(g: dict) -> bool:
 
 
 def decide(st: State, k: Look, where: dict, c: dict) -> list[dict]:
+    """"""
+    return gate(st, candidates(st, k, where["place"], where["tz"], c), k.at, where, c)
+
+
+def gate(st: State, got: list[dict], at: dt.datetime, where: dict, c: dict) -> list[dict]:
     """where: {place, tz, daily_limit, others_today, quiet: {start, end}, paused}. Returns the candidates, each with
     `send` and, when held, `why`. Nothing here counts as told: call `delivered` for each one that reached the phone."""
-    now, tz, a = k.at.timestamp(), where["tz"], c["alerts"]
+    now, tz, a = at.timestamp(), where["tz"], c["alerts"]
     st.sent = [s for s in st.sent if s["at"] > now - 2 * 86400]
     st.noted = {n: t for n, t in st.noted.items() if t > now - 86400}
-    got = candidates(st, k, where["place"], tz, c)
-    night, used = quiet(k.at, tz, where["quiet"]), sent_today(st, k.at, tz) + where.get("others_today", 0)
+    night, used = quiet(at, tz, where["quiet"]), sent_today(st, at, tz) + where.get("others_today", 0)
     for g in got:
         if where.get("paused"):
             why = "paused"
@@ -164,13 +169,15 @@ def delivered(st: State, g: dict, at: dt.datetime) -> None:
         st.kinds_told = st.kinds_told + [g["kind"]]
     elif w == "stop":
         st.stop_told = True
+    elif w == "lookup":
+        st.looked = {i: t for i, t in st.looked.items() if t > now - 300 * 86400} | {g["id"]: now}
     st.sent.append({"at": now, "what": w})
 
 
 def worth_logging(st: State, g: dict, at: dt.datetime, c: dict, state: str) -> bool:
     """A held or failed alert comes back every scan while it is true; it is logged once per warning, else once a spell."""
     key = f"{g['what']}:{g.get('id') or g.get('kind') or ''}:{state}"
-    gap = 86400 if g["what"] == "warning" else 60 * c["alerts"]["again_after_dry_min"]
+    gap = 86400 if g["what"] in ("warning", "lookup") else 60 * c["alerts"]["again_after_dry_min"]
     new = at.timestamp() - st.noted.get(key, -1e12) >= gap
     st.noted[key] = st.noted[key] if not new and g["what"] == "warning" else at.timestamp()
     return new

@@ -31,6 +31,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -173,6 +174,19 @@ def town_blend(parsed: dict, points: dict, near: dict, now: datetime, getter) ->
     return far["by_place"], [f"town temperature curve: {g}" for g in far["gaps"]]
 
 
+def members_end(ev: events.Event, recs: list[dict], ev_json: dict) -> datetime | None:
+    """The last local midnight the temperature members reach, when a whole day or more of the window lies past it; else None. None too
+    when they cover less than a day of it: past years alone are then no worse."""
+    if not config.load("events").get("snow_members", {}).get("split", True):
+        return None
+    last = max((datetime.fromisoformat(t.replace("Z", "+00:00")) for m in recs for v in (m.get("inst") or {}).values() for t in v), default=None)
+    if last is None:
+        return None
+    tz = ZoneInfo((ev_json.get("window") or {}).get("tz") or "America/New_York")
+    cut = last.astimezone(tz).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+    return cut if ev.end - cut >= timedelta(days=1) and cut - ev.start >= timedelta(days=1) else None
+
+
 def pull(case_id: str, run: str, now: datetime | None = None, getter=grib.http_get,
          session: net.Session | None = None, members_fn=None,
          deadline_s: float | None = None, snow_fn=None, history_fn=None, families_fn=None, nbm_snow_fn=None,
@@ -293,6 +307,11 @@ def pull(case_id: str, run: str, now: datetime | None = None, getter=grib.http_g
                 gaps += [f"{eid} rest of window: {x}" for x in g]
                 if r:
                     snow[eid]["history_rest"] = {k: r.get(k) for k in ("p", "years", "hits", "local_days")}
+            elif ev.kind in TEMP and (cut := members_end(ev, [m for m in members if m["point"] == _key(ev)], by_id[eid])):
+                r, g = (history_fn or bbhist.event_entry)(by_id[eid], dataclasses.replace(ev, start=cut))      # JC-FX-9: the same for a low or a high
+                gaps += [f"{eid} members cover the window only to {cut:%Y-%m-%dT%H}Z; past years cover the rest"] + [f"{eid} rest of window: {x}" for x in g]
+                if r:
+                    snow[eid] = {"split_end_utc": cards.utc_text(cut), "history_rest": {k: r.get(k) for k in ("p", "years", "hits", "local_days")}}
     partial_why = [g for g in gaps if g.endswith(LATE)] + partial_why
     inputs: dict = {"members": [], "nbm": {}, "wpc": {}, "snow": snow, "snow_families": families, "nbm_snow": nbm_snow,
                     "history": hist,

@@ -91,4 +91,5 @@ push_table:
   plan_found:       {budget: in, family: plans, cap: {n: 1, per: local_day}, quiet: standard}
   trip_receipt:     {budget: in, family: receipts, cap: {n: 1, per: request}, quiet: standard}
   minute_alert:     {budget: in, family: minute, quiet: standard}
+  look_up:          {budget: in, family: minute, quiet: standard}      # northern lights and meteor showers (bb/minute/lookup.py)
   minute_warning:   {budget: over, family: minute, quiet: none}

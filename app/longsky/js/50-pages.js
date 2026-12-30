@@ -90,6 +90,7 @@ function lsPlanSpot(plan, pg) {
 function lsPlanLead(plan, pg) {
   const L = LS_FACTS.lead, spot = lsPlanSpot(plan, pg), days = spot ? arr(spot.days) : [], today = ymdIn(ET), word = (d) => (d.date === today ? "today" : lsWeekday(d.date)), nums = [];
   let day = null; const put = (d, n, u) => { day = day || d; nums.push({ n, u }); }, top = (f) => days.map((d) => [d, f(d)]).filter((x) => isNum(x[1])).sort((a, b) => b[1] - a[1])[0];
+  const late = obj(obj(obj(pg).flight).p).late60; if (isNum(late)) nums.push({ n: latePct(late), u: "chance of landing an hour late or worse" });
   const gust = top((d) => dayMax(d, "gust_ms")), wet = top((d) => dayMax(d, "pop")), hot = top((d) => d.high_k), cold = top((d) => (isNum(d.low_k) ? -d.low_k : null)), a = plan.answer;
   if (gust && gust[1] >= L.gust_ms) put(gust[0], String(round(msToMph(gust[1]))), "mph gusts " + word(gust[0]));
   if (a && str(a.shown) && isNum(a.line_m) && obj(plan.want).prefer === "yes" && isNum(a.p) && a.p >= L.snow_probability) nums.push({ n: a.shown, u: "chance of " + inchesOf(a.line_m) + " in or more of snow" });

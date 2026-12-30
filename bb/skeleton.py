@@ -84,6 +84,39 @@ def _wn3(case_id: str, wn3_ref: str | None) -> tuple[dict, str | None]:
     return {r["event"]: (i, r) for i, r in enumerate(rows)}, rec["data"].get("attribution")
 
 
+def _wn3_reach(case_id: str, wn3_ref: str | None) -> list[tuple[int, dict]]:
+    """[(index, row)] for each low or high whose window WeatherNext 3 covers only in part (bb.desk wn3_nights); one per place and kind."""
+    rec = _load(bbcase.case_path(case_id) / "data" / f"{wn3_ref}.json") if wn3_ref else None
+    out, seen = [], set()
+    for i, r in enumerate(((rec or {}).get("data") or {}).get("reach") or []):
+        if (r["place"], r["kind"]) not in seen:
+            seen.add((r["place"], r["kind"]))
+            out.append((i, r))
+    return out
+
+
+def _day(iso: str) -> str:
+    d = datetime.fromisoformat(iso)
+    return f"{d:%a} {d.day} {d:%b}"
+
+
+def _wn3_lines(wn3_ref: str | None, reach: list[tuple[int, dict]], evs: list[str], base: dict) -> list[str]:
+    """What Google's WeatherNext says, in code's words, so no briefing leaves it out (rule B-6"""
+    out = []
+    for i, r in reach:
+        n, far = r["nights"], r["far"]
+        at = f"{wn3_ref}.reach.{i}.nights.{far}"
+        name = re.sub(r"\s*\([^)]*\)", "", (config.load("places")["places"].get(r["place"]) or {}).get("name") or r["place"])
+        out.append(f"Google's WeatherNext 3 reaches {_day(n[-1]['date'])}. Its {'lowest low' if r['kind'] == 'temp_min' else 'highest high'} at {name} by then is "
+                   f"{ref(at + '.p50_k', 'degF')} on {_day(n[far]['date'])}, with a range of {ref(at + '.p10_k', 'degF')} to {ref(at + '.p90_k', 'degF')} "
+                   f"(run {_et_clock(r['init_utc'])}). It isn't counted in the number.")
+    side = [e for e in evs if (((base.get(e) or {}).get("snow_beside") or {}).get("google") or {}).get("p") is not None]
+    if side:
+        out.append("Google's WeatherNext 2, to compare and not counted: " + "; ".join(
+            f"{ref(f'q-{e}.line', 'line')}, {ref(f'base-{e}.snow_beside.google.p', 'pctword')}" for e in side) + ".")
+    return out
+
+
 def _wn3_why(gaps: list[str]) -> str:
     for g in gaps:
         if g.startswith("wn3 vote:"):
@@ -163,12 +196,24 @@ def _basis_lines(eid: str, b: dict) -> list[str]:
         if basis == "members+nbm":
             line += ", averaged with the National Blend of Models"
         out.append(line + ".")
+    if basis == "members+history":
+        out.append(f"This number joins two pieces: the ensemble members up to {_et_clock(b.get('snow_split_end_utc')) or 'the end of their reach'} at "
+                   f"{ref(f'base-{eid}.p_raw', 'pct')}, and past years for the days after, where it happened in "
+                   f"{ref(f'base-{eid}.history_rest_hits', 'count')} of the last {ref(f'base-{eid}.history_rest_years', 'count')} years.")
     if basis == "history":
         out.append("No model reaches these dates yet, so the number is history alone, and the team's "
                    "arguments can't move it.")
     if b.get("p_history") is not None and b.get("history_years"):
         out.append(f"In a typical year: it happened in {ref(f'base-{eid}.history_hits', 'count')} of the last "
                    f"{ref(f'base-{eid}.history_years', 'count')} years on these dates (airport records).")
+    d = b.get("history_days")
+    if d:
+        at, low = f"base-{eid}.history_days", b.get("kind") == "temp_min"
+        out.append(f"{ref(f'q-{eid}.line', 'line')} came on {ref(at + '.typical', 'count')} of these {ref(at + '.days', 'count')} days in a typical one of the last "
+                   f"{ref(at + '.years', 'count')} years, {ref(at + '.fewest', 'count')} in the year with the fewest and {ref(at + '.most', 'count')} in the year "
+                   f"with the most. The typical {'low' if low else 'high'} was {ref(at + '.typical_k', 'degF')}.")
+        out.append("How often it was that many: " + "; ".join(
+            f"at least {ref(f'{at}.at_least.{i}.days', 'count')} days in {ref(f'{at}.at_least.{i}.years', 'count')} years" for i in range(len(d["at_least"]))) + ".")
     return out
 
 
@@ -446,6 +491,7 @@ def build(case_id: str, run_id: str, wn3_ref: str | None = None, partial_gaps: l
     q = json.loads((bbcase.case_path(case_id) / "question.json").read_text())
     asm = {e["event"]: e for e in (_load(rdir / "assembled.json") or {}).get("events", [])}
     wn3, attribution = _wn3(case_id, wn3_ref)
+    reach = _wn3_reach(case_id, wn3_ref)
     evs = [e["id"] for e in q["events"]]
     numbered = [e for e in evs if (asm.get(e) or {}).get("p_team") is not None]
     head = numbered[0] if numbered else None
@@ -501,7 +547,9 @@ def build(case_id: str, run_id: str, wn3_ref: str | None = None, partial_gaps: l
                    "the model reference, the other sources with their run times, and any gaps")]
     if (_load(rdir / "staff.json") or {}).get("quiet"):       # step 4 Q3: say so when fewer forecasters met
         lines += ["", c(QUIET_LINE)]
-    if wn3 and attribution:
+    for line in _wn3_lines(wn3_ref, reach, evs, {e["event"]: e for e in (_load(rdir / "baseline.json") or {}).get("events", [])}):
+        lines += ["", c(line)]
+    if (wn3 or reach) and attribution:
         lines += ["", c(attribution)]
     return "\n".join(lines) + "\n", code
 

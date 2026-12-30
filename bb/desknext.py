@@ -282,7 +282,7 @@ def step_baseline(st: dict) -> dict | None:
         code, out = _call(desk.main, ["wn3", "--case", case, "--run", run])
         _log(st, "wn3", code)
         w = _json(out)
-        if code == 0 and w.get("ok") and w.get("events"):
+        if code == 0 and w.get("ok") and (w.get("events") or w.get("reach")):
             wn3ref = w.get("ref")
         st["gaps"] += [f"WeatherNext: {g}" for g in w.get("gaps", [])]
     st["wn3_ref"] = wn3ref
@@ -307,9 +307,9 @@ def step_baseline(st: dict) -> dict | None:
     if not st.get("offline"):
         from bb import official
         place = _place_key(case)
-        if st["words_only"] or any(x == "history" or x.startswith(("snow_members", "precip_members")) for x in bases):
+        if st["words_only"] or any(x.endswith("history") or x.startswith(("snow_members", "precip_members")) for x in bases):
             flags = ["--forecast", "--afd"] if st["words_only"] else []
-            if any(x == "history" or x.startswith(("snow_members", "precip_members")) for x in bases):
+            if any(x.endswith("history") or x.startswith(("snow_members", "precip_members")) for x in bases):
                 flags.append("--cpc")
             code, out = _call(official.main, ["--place", place, *flags, "--case", case])
             _log(st, "official", code)

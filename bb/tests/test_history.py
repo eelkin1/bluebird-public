@@ -91,3 +91,15 @@ def test_precipitation_is_inches_summed_not_a_temperature():
     ev = _ev.Event("E2", "precip_total", ">=", 0.0127, None, None, 35.9, -78.8, "krdu")
     r = history.score(daily, ev, date(2026, 12, 9), date(2026, 12, 11), years=2, max_missing=1)
     assert [x["hit"] for x in r["rows"]] == [True, False] and r["p"] == 0.5
+
+
+def test_past_years_say_how_many_nights_and_how_cold():
+    """"""
+    e = ev("temp_min", "<=", 273.15, "2027-01-01T05:00", "2027-02-01T05:00")
+    # year y (1996 to 2025) freezes on its first y - 1995 nights, at -5 C; the others stay at +5 C
+    daily = {f"{y}-01-{d:02d}": 268.15 if d <= y - 1995 else 278.15 for y in range(1996, 2027) for d in range(1, 32)}
+    r = history.score(daily, e, date(2027, 1, 1), date(2027, 1, 31), 30, 1)
+    got = history.days(r["rows"], 31)
+    assert (got["typical"], got["fewest"], got["most"], got["years"]) == (16, 2, 31, 30) and got["typical_k"] == pytest.approx(268.15)
+    assert got["at_least"] == [{"days": 10, "years": 22}, {"days": 15, "years": 17}, {"days": 20, "years": 12}]
+    assert history.days(r["rows"], 3) is None                 # a weekend isn't a count of nights

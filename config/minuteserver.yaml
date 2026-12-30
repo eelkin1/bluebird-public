@@ -15,6 +15,7 @@ uv: {version: 0.11.32, sha256: aab924fd522efd06f1c5f3b93a243864fc453132c94b2dc49
 cert_warn_days: 14            # the web certificate renews itself about 30 days before it ends: under this, renewal is failing
 google_trial: {notice_from: 2030-03-01, ends: 2030-03-22, switched: false}
 silent_min: 20               # no radar pass or warning check for this long: the hourly run says so
+look_up_down_h: 24            # northern lights and meteor showers failing this long: a line in the app, never a buzz
 out_dir: ops/runs/minute
 sky: {fresh_min: 45, plan_ahead_h: 48, plans: 1, wait_s: 30}
 # A run that Open-Meteo refuses asks through this server (bb/omline.py, JC-AT-9). The switch: false stops it from the next run on.

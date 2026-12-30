@@ -273,6 +273,9 @@ def opening(rdir: Path, sentences: int = 1) -> dict:
 NOW_OR_WHY = re.compile(r"\b(?:right now|currently|at the moment)\b|^\W*(?:why|what(?:'s| is) (?:causing|happening))\b", re.I)
 
 
+HOW_MANY = re.compile(r"\bhow (?:many (?:days|nights|mornings|times)|often|cold|warm|hot|mild)\b|\bnumber of (?:days|nights|mornings)\b|\bshaping up\b", re.I)
+
+
 def advises(rdir: Path) -> bool:
     """"""
     md = rdir / "briefing.md"
@@ -317,6 +320,8 @@ def push_words(case_id: str, run_id: str, now: datetime, hist: list[dict], root:
             return opening(rdir)
         if not models and not pid and any((e.get("place") or {}).get("kind") == "route" for e, _ in evs):
             c = c | opening(rdir, 2)             # a yes-or-no question is answered by the briefing's first sentence, not by rain odds
+        elif not models and not pid and not own_odds and HOW_MANY.search(q.get("question") or "") and (said := opening(rdir)):
+            c = c | {"line": said["line"], "do": "", "said": []}
         elif not models and not pid and NOW_OR_WHY.search(q.get("question") or "") and (said := opening(rdir, 2)):
             tail = pushwords.IN_BRIEFING if advises(rdir) else ""
             c = c | {"line": pushwords.fit([said["line"]], [tail]), "do": "", "said": []}

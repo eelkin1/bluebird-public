@@ -138,7 +138,7 @@ def call(events: list[tuple[dict, float | None]], now: datetime, plan_type: str 
         return when(x["start_utc"], x["end_utc"], now, x.get("tz") or ET) if x.get("start_utc") and x.get("end_utc") else ""
     span = days(ev)
     if (peak := (likeliest or {}).get(first)) and day(peak) not in span and span not in ("", "today"):
-        span += f", most likely {day(peak) if peak - now.astimezone(ZoneInfo(tz)).date() > timedelta(days=6) else f'{peak:%a}'}"
+        span += f", most likely {'today' if peak == now.astimezone(ZoneInfo(tz)).date() else day(peak) if peak - now.astimezone(ZoneInfo(tz)).date() > timedelta(days=6) else f'{peak:%a}'}"
     apart = first != top and days(events[top][0]) not in ("", span)
     said = chance(phrase(ev), p)
     if first != top:

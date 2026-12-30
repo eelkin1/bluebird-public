@@ -16,6 +16,18 @@
 - The forecasters on it: `app/longsky/js/88-radarteam.js`. The alert server finds what stands out and makes every number (`marks` in the radar's document, `bb/minute/radarmarks.py`, settings `map.marks` in
   `config/minute.yaml`); the page draws rings, arrows and labels that ride with the rain, and asks Claude once per opening (`sample`, his own usage; not again within 10 minutes unless he taps "Ask again") which
   are worth his time and why. Their words can't hold a number. No Claude: code's own words. No `marks`: the plain map (the website, for now). How often the marks came true: `reports/radar-marks.md`. Tests: `radarteam.test.js`.
+- Claude looks at the radar itself: `app/longsky/js/89-radareye.js`. The page paints the scans as pictures (whole map, four earlier ones, close round him) on a scale of 0 to 100 and sends them with the same one
+  question (`sample` with `images`, declared as `sample: {images: true}`; the model is Opus 5.6 by name, at Owner's word). Claude hands back strokes on that scale; code turns them into map cells, lets them ride with
+  the rain (`marks.flow`) and measures what they go round. "Circle and ask": he draws round something and asks; one more call. A view that can't send pictures falls back to words alone. Tests: `radareye.test.js`.
+- The other layers: `app/longsky/js/89-radarlayers.js`. The page asks for `form: "layers"` (the server makes them on the first ask, about 6 s: `bb/minute/layers.py`), paints them on the same grid, sends Claude those that
+  aren't empty, and reads off them what a circled spot holds. `model` in there is the newest HRRR run's radar with code's sentence on how far off it is.
+- Its graded call: `89-radarcall.js`. `marks.next` is code's call, `home` what fell over the place in the last 72 hours; calls and grades are kept in the page's `calls` collection. Past-storm test: `reports/radar-eye.md`.
+- The map ahead of now: `87-radarahead.js`, on `form: "ahead"` (`bb/minute/ahead.py`, weights `ahead.npz`, settings `map.ahead`): a picture every quarter hour for two hours. `RAD.ahead` says which one shows, 0 a real scan.
+- On a phone (`lsSmall()`, under 900 pixels wide) the same map has its own layout: `88-radarphone.js` and the last block of `style.css`. One sheet at the foot holds the words, the tabs and the slider; the arrow opens the rest; zoom is by pinch; the ask bar waits behind the chat button. The Mac's layout doesn't pass through it. `tests/radarphone.test.js` measures how much of the screen the map keeps.
+  How it learned and did: `reports/radar-ahead.md`. Tests: `radarahead.test.js`, `bb/tests/test_ahead.py`. A new server needs one `python -m bb.minuteserver update` to have the weights.
+- His photo of the sky: `89-radarshot.js`. Tests of all three: `radardeep.test.js`. Everything Claude points out is a numbered stop in the card (`lsTeamCard`: All, 1 to 5, the next hour): one sketch at a
+  time on the map, code's figures as tiles (`tiles`, `lsEyeFacts`), framed in the part of the screen the card leaves free (`lsTeamFrame`). The layers' answer also carries `ground` (airport reports) and `talk`
+  (the local Weather Service office's discussion), so that Claude can set the radar against what lands. The page must declare `sample: {images: true}` and a `calls` rule (read and write: owner).
 - The 3D sky (`#column-<key>`, "The sky over ...") stands on the same land: `land-`, `box-` and, for its wider area, `far-<spot>`, read by
   `app/longsky/js/80-column.js` and laid on the model's own map grid in `app/src/column3d.js` (`buildLand`). Until they are there it says so and looks again every minute.
 - The Storm Table (`#storm`, `#storm-<spot>`): `app/longsky/js/84-storm.js` (page) and `83-storm3d.js` (drawing), from the card
@@ -33,7 +45,7 @@
   size and turn are `campus` in `config/longsky.yaml`. If it can't draw, Durham's own hills show instead.
 - Live page: https://claude.ai/artifact/EXAMPLE6dc347516b06657 (private to Owner).
 - Capabilities: `db` with rules `cards` read view / write owner, `taps` read view / write owner, `scenes` read view /
-  write owner (V1 The Column, from its first publish), `talk` read view / write owner, `requests` read view / write owner; `sample`,
+  write owner (V1 The Column, from its first publish), `talk` read view / write owner, `requests` read view / write owner; `sample` (with `images: true` since 28 Dec 2026, the radar pictures),
   `dictation`, `mcp` (Claude Code Remote: list_triggers, fire_trigger, create_trigger, update_trigger,
   list_environments; the Ask bar's door to the desk), `ui` claims all, `desktop`.
 - Preview: https://claude.ai/artifact/EXAMPLE6ae06627893f1cc (private; seeded copy of the cards).

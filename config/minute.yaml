@@ -9,8 +9,16 @@ map:                         # the moving radar map (bb/minute/radarpic.py, bb/r
   steps: [15, 20, 25, 30, 35, 40, 50]    # dBZ where each stronger color begins
   loop_min: 60
   loop_step_min: 4           # one scan in two: every picture is still a real scan
+  home_h: 72                 # how long what fell on the place itself is kept, to grade calls about the next hour
+  home_gap_min: 10           # a longer hole between two scans is a time nobody saw
   towns: 90                  # names the page may choose from
   towns_apart: 9             # cells between two of them
+  ahead:                     # the map's pictures ahead of now, a quarter hour apart (bb/minute/ahead.py; reports/radar-ahead.md)
+    least_min: 6             # the first is at least this long after the newest scan
+    most_min: 125            # and the last at most this: beyond it the storms it places are guesses
+    history_min: 20          # scans needed before it can tell how things move
+    sure: [0.5, 0.8]         # how likely rain must be to be drawn as likely, and as near sure
+    keep_min: 7              # a set is used again for this long
   marks:                     # what is worth pointing at on it (bb/minute/radarmarks.py); the forecasters explain it on the page
     most: 5
     apart_km: 22             # two marks nearer than this are one
@@ -33,6 +41,27 @@ map:                         # the moving radar map (bb/minute/radarpic.py, bb/r
       heavy_mm_h: {snow: 2.5, rain: 7.6}
       gap: {dry_p: 0.5, wet_p: 0.6, back_p: 0.1, least_min: 6, far_min: 60}   # from the two-hour strip's own chances
       thin: {from_min: 12, to_min: 80, wide_km: 6, was_wet: 0.75, now_wet: 0.5}
+  layers:                    # what the map can show beyond rain (bb/minute/layers.py), made when the page asks, kept `keep_min`
+    keep_min: 4
+    ground: {max_age_min: 75, most: 120}      # airport reports on the map, nearest first: what really lands, beside what the radar sees above
+    talk: {max_age_h: 14, chars: 3500}        # the local Weather Service office's own discussion, for Claude to reason with
+    storm_step: 6            # rotation and hail count only where rain of this step (35 dBZ) has fallen in the last 40 minutes, or near it: elsewhere it is noise
+    storm_cells: 4
+    clouds_m: 9000           # the height the satellite's slanted view is corrected to: a tall storm's top
+    show:                    # NOAA's file and where each step begins
+      rotation: {file: RotationTrack30min_00.50, steps: [5, 7, 10, 13, 16], in_storms: true}     # the strongest turning in 30 minutes, 0 to 2 km up; thousandths a second
+      hail: {file: MESH_Max_30min_00.50, steps: [6.35, 12.7, 19.05, 25.4, 38.1, 50.8], in_storms: true}   # largest hail the radar suggests, mm: a quarter inch to two inches
+      tops: {file: EchoTop_18_00.50, steps: [4, 7, 9, 11, 13, 15]}     # how high the rain or hail reaches, km
+      lightning: {file: NLDN_CG_015min_AvgDensity_00.00, steps: [0.000001]}      # any ground strike in 15 minutes
+      clouds: {steps: [283, 273, 258, 243, 228, 218, 208]}      # how cold the cloud top is, kelvin: colder is higher
+    model:                   # the HRRR's own radar (1 km up) beside the real one
+      ahead_min: [60, 120]
+      least_dbz: 10
+      least_pct: 3           # less of the map than this is "next to nothing"
+      every: 3               # cells: how finely a shift is looked for
+      most_km: 120
+      least_alike: 0.45      # below this the two are not the same thing in another place
+      better: 0.08           # a shift is only named when it makes them this much more alike
 wet:                         # when the spot counts as wet: the strongest pixel within near_km
   near_km: 1.5
   rate_mm_h: {snow: 0.1, rain: 0.25}   # liquid; about 0.04 in of snow an hour, and a drizzle you would notice
@@ -65,6 +94,44 @@ alerts:
   night_ok: [Tornado Warning, Severe Thunderstorm Warning]
   level_mm_h: {snow: {moderate: 1.0, heavy: 2.5}, rain: {moderate: 2.5, heavy: 7.6}}   # liquid
   round_min: 5
+lookup:
+  enabled: true
+  every_min: 5
+  aurora:                           # told only while NOAA measures the storm, never from a forecast
+    url: "https://services.swpc.noaa.gov/json/planetary_k_index_1m.json"
+    kp_at_51: 6.5                   # the storm needed at geomagnetic latitude 51: Kp 6.67 and up, seen nearby on 10 of 11 such evenings (Kp moves in thirds)
+    kp_per_deg: 0.22                # and this much more for each degree south; at Durham that is 7.8, so Kp 8
+    least_kp: 5
+    fresh_min: 20
+    least_rows: 5                   # readings, one a minute, inside those
+    dark_deg: -10                   # the sun this far down
+    look_min: 25                    # the satellite look may be this old
+    north_km: [8, 45]               # clear overhead within the first, and to the north out to the second (where low lights shine through)
+    clear: 0.7
+  meteors:
+    tell: ["19:30", "23:59"]
+    ahead_h: 12
+    dark_deg: -12
+    least: 10
+    better_soon: [0.6, 4]           # not tonight if a night in the next 4 would bring so many more that tonight is under this share of it
+    near_best: 0.7                  # hours at least this good beside the best one
+    near_km: 12
+    clear_pct: 20                   # the HRRR's cloud at each hour
+    least_h: 2
+    came_clear: 0.85                # the sky was clear in 87% of 1,801 such hours, 83% in the Northeast
+    # Radiant (degrees), brightness ratio r, meteors an hour at best (zhr), the sun's longitude at the peak, and how fast it fades each side.
+    # From the International Meteor Organization's working list.
+    showers:
+      quadrantids: {name: Quadrantids, ra: 230, dec: 49, r: 2.1, zhr: 80, peak: 283.15, fade: 2.5}
+      lyrids: {name: Lyrids, ra: 271, dec: 34, r: 2.1, zhr: 18, peak: 32.32, fade: 0.22}
+      eta_aquariids: {name: Eta Aquariids, ra: 338, dec: -1, r: 2.4, zhr: 50, peak: 45.5, fade: 0.08}
+      perseids: {name: Perseids, ra: 48, dec: 58, r: 2.2, zhr: 100, peak: 140.0, fade: 0.20}
+      orionids: {name: Orionids, ra: 95, dec: 16, r: 2.5, zhr: 20, peak: 208, fade: 0.12}
+      leonids: {name: Leonids, ra: 152, dec: 22, r: 2.5, zhr: 15, peak: 235.27, fade: 0.39}
+      geminids: {name: Geminids, ra: 112, dec: 33, r: 2.6, zhr: 150, peak: 262.2, fade: 0.39}
+      ursids: {name: Ursids, ra: 217, dec: 76, r: 3.0, zhr: 10, peak: 270.7, fade: 0.61}
+  glow: {reach_km: 120, least_km: 3, per_person: 0.0023, unknown: 25}    # bb/nightsky.py: town light from the people around, in natural skies.
+                                    # Fitted to 326 US cities in a map checked against 5,775 sky meter readings (Zenodo 23757708): 0.44 magnitude typical miss
 # The live look at the sky (the Box, plan V5 and V6): bb/minute/sky.py and skydoc.py.
 # Free public files: NOAA's GOES satellites and MRMS radar on AWS, airport reports from aviationweather.gov.
 sky:

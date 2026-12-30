@@ -3,7 +3,7 @@ defaults:
   trip:
     cold: {what: "weather trouble", prefer: "no", groups: [wind, rain, snow, snow_major, ice_hi]}
     warm: {what: "weather trouble", prefer: "no", groups: [wind, rain]}
-  flight:                     # weather at the plan's airport (its `place`) only (not airline delays; real delay odds come later)
+  flight:                     # weather at the plan's airport (its `place`) only (not airline delays: those odds are bb.flightodds, on the flight's page)
     cold: {what: "weather trouble at the airport", prefer: "no", groups: [snow, snow_major, ice_hi, wind]}
     warm: {what: "weather trouble at the airport", prefer: "no", groups: [wind, rain]}
   outing: &around             # a movie, a dinner: getting there and back

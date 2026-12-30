@@ -32,13 +32,15 @@ from pathlib import Path
 
 import yaml
 
+from bb.minute import ahead as AH
 from bb.minute import alerts as A
 from bb.minute import hrrr as H
 from bb.minute import lightning as L
 from bb.minute import official as O
 from bb.minute import product as P
 from bb.minute import radar as R
-from bb.minute import radarmarks, radarpic
+from bb.minute import layers, radarmarks, radarpic
+from bb.minute import lookup as U
 from bb.minute import score as S
 
 UTC = dt.timezone.utc
@@ -86,6 +88,7 @@ def check_where(w: dict) -> dict:
     return {"place": str(w["place"])[:60], "lat": round(lat, 2), "lon": round(lon, 2), "tz": str(w["tz"])[:40],
             "daily_limit": int(w["daily_limit"]), "others_today": int(w.get("others_today", 0)), "reserve": int(w.get("reserve", 0)), "day": str(w.get("day", ""))[:10],
             "quiet": {"start": str(q.get("start", "00:00"))[:5], "end": str(q.get("end", "07:00"))[:5]},
+            "glow": None if w.get("glow") is None else min(5000.0, max(0.0, float(w["glow"]))),
             "paused": bool(w.get("paused")), "off": bool(w.get("off")), "until": str(w.get("until") or "")[:20], "next": [
                 check_where({**w, **n, "next": []}) | {"from": str(n["from"])[:20]} for n in (w.get("next") or [])[:6]]}
 
@@ -116,9 +119,14 @@ class Desk:
         self.spot = raw.get("spot")
         self.scans: list[dict] = []
         self.pics: dict[dt.datetime, object] = {}      # the radar map's last hour
+        self.showers: tuple = (None, None)
         self.ahead: dict | None = None                 # what the newest look says comes to the place, for the map's marks
         self.struck: tuple | None = None               # (time, ground strikes on the map's cells)
         self.marked: tuple | None = None               # (scan, its marks): worked out once a scan, when somebody asks
+        self.deep: tuple | None = None                 # (place, when made, the map's other layers): made when the page asks
+        self.digging = False
+        self.later: tuple | None = None                # (place, when made, the map's pictures ahead of now): the same
+        self.drawing = False
         self.hrrr: list[dict] = []
         self.hrrr_run: dt.datetime | None = None
         self.warned_at: dt.datetime | None = None
@@ -163,7 +171,7 @@ class Desk:
         if self.spot != spot:
             self.scans, self.pics, self.hrrr, self.hrrr_run, self.waiting, self.seen = [], {}, [], None, [], {}
             self.ahead = self.struck = self.marked = None
-            self.state = A.State(sent=self.state.sent, warned=self.state.warned)
+            self.state = A.State(sent=self.state.sent, warned=self.state.warned, looked=self.state.looked)
             self.spot = spot
 
     def load_scans(self, w: dict, at: dt.datetime, wait_flag_s: float = 25.0) -> bool:
@@ -206,6 +214,24 @@ class Desk:
         self.pics[t] = radarpic.coarse(radarpic.codes(z, f, c), c["every"])
         old = max(self.pics) - dt.timedelta(minutes=c["loop_min"] + 4)
         self.pics = {k: v for k, v in self.pics.items() if k >= old}
+        self.guard("radar map at home", self.fell, t, self._load("fell.json", {}), c)
+
+    def fell(self, t: dt.datetime, kept: dict, c: dict) -> None:
+        """What each scan had over the place itself, for grading a call about the next hour: [[scan, code], ...], a line only where it changes."""
+        a = self.pics[t]
+        code, spot, rows = int(a[a.shape[0] // 2, a.shape[1] // 2]), list(self.spot or []), kept.get("rows", [])
+        if kept.get("spot") != spot:
+            kept, rows = {"spot": spot, "from": iso(t)}, []
+        if rows and iso(t) <= kept.get("to", ""):
+            return
+        if rows and (t - dt.datetime.fromisoformat(kept["to"].replace("Z", "+00:00"))).total_seconds() > 60 * c["home_gap_min"]:
+            rows.append([kept["to"], radarpic.UNSEEN])                  # the server was away: nobody knows
+        if not rows or rows[-1][1] != code:
+            rows.append([iso(t), code])
+        old = iso(t - dt.timedelta(hours=c["home_h"]))
+        while len(rows) > 1 and rows[1][0] < old:
+            rows.pop(0)
+        self._save("fell.json", {**kept, "to": iso(t), "rows": rows})
 
     def radar(self) -> dict:
         """"""
@@ -218,6 +244,9 @@ class Desk:
             return {"kind": "radar", "v": 1, "wait": True}
         doc = radarpic.pack(w["place"], w["lat"], w["lon"], w["tz"], [(t, pics[t]) for t in radarpic.keep(list(pics), self.c["map"])], self.c["map"])
         got = self.guard("radar marks", self.marks, w, pics)      # without them the map still opens
+        home = self._load("fell.json", {})
+        if home.get("spot") == [w["lat"], w["lon"]]:
+            doc["home"] = {k: home[k] for k in ("to", "rows")}
         return {**doc, "marks": got} if got else doc
 
     def marks(self, w: dict, pics: dict) -> dict | None:
@@ -235,6 +264,61 @@ class Desk:
                 if self.spot == [w["lat"], w["lon"]]:
                     self.marked = (t, got)
         return got
+
+    def layers(self, start=lambda fn: threading.Thread(target=fn, daemon=True).start()) -> dict:
+        """Rotation, hail, storm height, lightning, clouds and the model's own radar (bb/minute/layers.py). They take some seconds to fetch,
+        so the first ask starts that and answers {wait}; the page asks again."""
+        at = now()
+        with self.lock:
+            w, pics, here, kept = self.where(at), dict(self.pics), self.spot, self.deep
+        spot = [w["lat"], w["lon"]] if w else None
+        if not w or w.get("off") or not R.covered(w["lat"], w["lon"], 50):
+            return {"kind": "layers", "v": 1, "none": True}
+        if kept and kept[0] == spot and (at - kept[1]).total_seconds() < 60 * self.c["map"]["layers"]["keep_min"]:
+            return kept[2]
+        if here == spot and pics and (at - max(pics)).total_seconds() <= 60 * STALE_MIN:
+            with self.lock:
+                busy, self.digging = self.digging, True
+            if not busy:
+                def dig() -> None:
+                    try:
+                        doc = self.guard("radar layers", layers.look, w, self.c, self.get, self.get_range, sorted(pics.items()),
+                                         lambda name, e: self.bad(f"radar layer {name}", e))
+                        for name in (doc or {}).get("layers", {}):
+                            self.ok(f"radar layer {name}")
+                        for name in ("model", "ground", "talk"):
+                            if doc and name in doc:
+                                self.ok(f"radar layer {name}")
+                        with self.lock:
+                            self.deep = (spot, now(), doc or {"kind": "layers", "v": 1, "none": True})
+                    finally:
+                        self.digging = False
+                start(dig)
+        return {"kind": "layers", "v": 1, "wait": True}
+
+    def coming(self, start=lambda fn: threading.Thread(target=fn, daemon=True).start()) -> dict:
+        """The map's pictures ahead of now (bb/minute/ahead.py). They take some seconds, so the first ask starts that and answers {wait}."""
+        at = now()
+        with self.lock:
+            w, pics, here, kept = self.where(at), dict(self.pics), self.spot, self.later
+        spot = [w["lat"], w["lon"]] if w else None
+        if not w or w.get("off") or not AH.WEIGHTS.exists() or not R.covered(w["lat"], w["lon"], 50):
+            return {"kind": "ahead", "v": 1, "none": True}
+        if kept and kept[0] == spot and (at - kept[1]).total_seconds() < 60 * self.c["map"]["ahead"]["keep_min"]:
+            return kept[2]
+        if here == spot and pics and (at - max(pics)).total_seconds() <= 60 * STALE_MIN:
+            with self.lock:
+                busy, self.drawing = self.drawing, True
+            if not busy:
+                def work() -> None:
+                    try:
+                        doc = self.guard("radar ahead", AH.look, w, self.c, self.get_range, sorted(pics.items()))
+                        with self.lock:
+                            self.later = (spot, now(), doc or {"kind": "ahead", "v": 1, "none": True})
+                    finally:
+                        self.drawing = False
+                start(work)
+        return {"kind": "ahead", "v": 1, "wait": True}
 
     def lightning(self, w: dict, at: dt.datetime) -> tuple[dict | None, float | None]:
         b, out = self.box(w), [None, None]
@@ -385,6 +469,34 @@ class Desk:
                 self.save()
         return told
 
+    def shower(self, w: dict, at: dt.datetime, c: dict) -> dict | None:
+        """Tonight's meteor shower, worked out once for each run of the model."""
+        ready = self.c["hrrr"]["ready_min"]
+        key = [w["lat"], w["lon"], iso(at - dt.timedelta(minutes=ready))[:13]]
+        if not U.due(at, w["tz"], c):
+            return None
+        if self.showers[0] != key:
+            self.showers = (key, U.meteors(w, at, c, ready, self.get_range))
+        return self.showers[1]
+
+    def lookup_pass(self, at: dt.datetime, look=lambda: None) -> list[dict]:
+        """"""
+        w, c = self.where(at), self.c["lookup"]
+        if not w or w.get("off") or not U.in_reach(w):
+            return []
+        with self.lock:
+            self.moved(w)
+        got = [self.guard("northern lights", U.aurora, w, at, c, self.get, look),
+               self.guard("meteor showers", self.shower, w, at, c)]
+        with self.lock:
+            got = [g for g in got if g and g["id"] not in self.state.looked]
+            if self.spot != [w["lat"], w["lon"]] or not got:
+                return []
+            told = A.gate(self.state, got, at, w, self.c)
+            self.tell(told, at, None)
+            self.save()
+        return told
+
     def _version(self) -> str | None:
         try:
             return Path("/var/lib/ntfy-version").read_text().strip()[:80]
@@ -428,11 +540,11 @@ class Desk:
                 "strip": self._load("strip.json", None), "sent_today": A.sent_today(self.state, now(), w["tz"]) if w else 0}
 
 
-NAMES = re.compile(r"(bb/__init__|bb/minute/[a-z_]+)\.py|config/minute(_fit\.json|\.yaml)")
+NAMES = re.compile(r"(bb/__init__|bb/minute/[a-z_]+)\.py|bb/minute/ahead\.npz|config/minute(_fit\.json|\.yaml)")
 
 
 def install(blob: bytes, root: Path, check=None) -> str:
-    """A signed code update: a zip of this package and its two config files, nothing else. It is unpacked beside the running
+    """A signed code update: a zip of this package, the weights ahead.py reads and its two config files, nothing else. It is unpacked beside the running
     copy, tried, and only then made current; a bad one changes nothing, and one that starts but isn't healthy within a few
     minutes is undone by wayback.py. Returns the new release's name."""
     z = zipfile.ZipFile(io.BytesIO(blob))
@@ -780,7 +892,15 @@ def main(argv: list[str] | None = None) -> int:
         while True:
             desk.guard("hrrr", desk.hrrr_pass, now())
             time.sleep(60)
-    for loop in (warn_loop, hrrr_loop, *([sky.loop] if sky else [])):
+    def look() -> dict | None:
+        here = sky.here() if sky else None
+        with (sky.lock if sky else desk.lock):
+            return (sky.now.get(sky.key(here)) or {}).get("look") if here else None
+    def lookup_loop() -> None:
+        while True:
+            time.sleep(60 * c["lookup"]["every_min"])
+            desk.guard("look up", desk.lookup_pass, now(), look)
+    for loop in (warn_loop, hrrr_loop, *([sky.loop] if sky else []), *([lookup_loop] if (c.get("lookup") or {}).get("enabled") else [])):
         threading.Thread(target=loop, daemon=True).start()
     try:                    # Linux keeps this per thread: reading a dozen scans after a move never slows the warnings
         os.setpriority(os.PRIO_PROCESS, threading.get_native_id(), 10)

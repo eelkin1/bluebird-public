@@ -28,6 +28,7 @@ Inputs come from one JSON file (written by `bb pull --full` from level 3.3; test
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 import sys
 from datetime import datetime
@@ -181,6 +182,22 @@ def wn3_vote_p(entry: dict, ev: events.Event, cfg: dict, delta_k: float = 0.0) -
     return max(ps)
 
 
+def split_temp(ev: events.Event, entry: dict | None) -> tuple[events.Event, float | None]:
+    """JC-FX-9: a low or high asked over more days than the members reach. (the part they cover, past years' chance for the rest);
+    (ev, None) when they reach the end."""
+    cut, rest = (entry or {}).get("split_end_utc"), ((entry or {}).get("history_rest") or {}).get("p")
+    if ev.kind not in ("temp_min", "temp_max") or not cut or rest is None:
+        return ev, None
+    return dataclasses.replace(ev, end=_t(cut)), float(rest)
+
+
+def join(ev: events.Event, part: float, rest: float) -> float:
+    """One chance for the whole window from its two parts, taken as independent (JC-89): "20 or colder at least once" needs either part,
+    "never colder than 32" needs both."""
+    either = (ev.kind == "temp_min") == (ev.op in ("<", "<="))
+    return 1 - (1 - part) * (1 - rest) if either else part * rest
+
+
 def event_baseline(ev_json: dict, paths: list[events.MemberPath], nbm_entry: dict | None,
                    cfg: dict | None = None, wpc_entry: dict | None = None, wn3_entry: dict | None = None,
                    snow_entry: dict | None = None, history_entry: dict | None = None,
@@ -196,7 +213,8 @@ def event_baseline(ev_json: dict, paths: list[events.MemberPath], nbm_entry: dic
         nbm_day_entry, nbm_entry = nbm_day_entry or nbm_entry["day"], None
     elif nbm_day_entry is None and nbm_entry:
         nbm_day_entry = nbm_entry.get("day")
-    rows = events.member_hits(paths, ev, cfg)
+    seen, t_rest = split_temp(ev, snow_entry)
+    rows = events.member_hits(paths, seen, cfg)
     if ev.kind == "temp_max":                # level 5.3 R2 (JC-187): per-centre high bias, where it passed
         from bb import yrlive
         shift, note = yrlive.high_shift(ev)
@@ -272,6 +290,10 @@ def event_baseline(ev_json: dict, paths: list[events.MemberPath], nbm_entry: dic
         pb, basis = ps, (f"{mem}+history" if split else mem)
     elif raw is not None and pn is not None:
         pb, basis = 0.5 * raw["p"] + 0.5 * pn, "members+nbm"
+    elif raw is not None and t_rest is not None:
+        pb, basis = join(ev, raw["p"], t_rest), "members+history"
+        split = {"p_part": None, "p_rest": t_rest, "end_utc": snow_entry["split_end_utc"],
+                 "rest_years": snow_entry["history_rest"].get("years"), "rest_hits": snow_entry["history_rest"].get("hits")}
     elif raw is not None:
         pb, basis = raw["p"], "members"
     elif pn is not None:
@@ -302,7 +324,7 @@ def event_baseline(ev_json: dict, paths: list[events.MemberPath], nbm_entry: dic
         out["label"] = fb.get("label", "calibrated")   # KRDU winter highs: F's number, labelled uncalibrated (D1)
     h = history_entry or {}
     return out | {"p_uncalibrated": p_g if fb is not None else None, "basis_uncalibrated": basis_g if fb is not None else None,
-                  "fitted_blend": fb,"p_history": h.get("p"), "history_years": h.get("years"), "history_hits": h.get("hits"),"p_raw": None if raw is None else raw["p"],
+                  "fitted_blend": fb,"p_history": h.get("p"), "history_years": h.get("years"), "history_hits": h.get("hits"), "history_days": h.get("days"), "p_raw": None if raw is None else raw["p"],
                   "centres": None if raw is None else raw["centres"],
                   "p_nbm": pn, "nbm_product": (nbm_entry or {}).get("product"),
                   "p_snow_members": ps,

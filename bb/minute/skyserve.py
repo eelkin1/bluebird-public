@@ -38,11 +38,11 @@ TOOL = {
     "name": "look_at_sky", "title": "Look at the sky",
     "description": "What the sky over a place in the United States looks like right now, measured: cloud cover, how high and how thick the cloud is (weather satellite, "
                    "every 5 minutes), its underside (nearest airports), rain, snow and lightning (radar). With no place given it is the place Owner is at now. "
-                   "Leave `form` out for an answer in words; the Bluebird app asks for `picture` or `radar` (the last hour of radar where he is), which are long and only it can draw.",
+                   "Leave `form` out for an answer in words; the Bluebird app asks for `picture`, `radar` (the last hour of radar where he is) `layers` (hail, rotation and more on the same map) or `ahead` (that map for the next two hours), which are long and only it can draw.",
     "inputSchema": {"type": "object", "additionalProperties": False, "properties": {
         "lat": {"type": "number", "minimum": -90, "maximum": 90}, "lon": {"type": "number", "minimum": -180, "maximum": 180},
         "place": {"type": "string", "maxLength": 60, "description": "What to call the place"}, "tz": {"type": "string", "maxLength": 40},
-        "form": {"type": "string", "enum": ["words", "picture", "radar"]}}},
+        "form": {"type": "string", "enum": ["words", "picture", "radar", "layers", "ahead"]}}},
     "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": True},
 }
 
@@ -312,6 +312,10 @@ class Sky:
             if ask.get("form") == "radar":
                 self.note(radar_asked=D.iso(self.clock()))
                 return say(result={"content": [{"type": "text", "text": json.dumps(self.desk.radar(), separators=(",", ":"))}]})
+            if ask.get("form") == "layers":
+                return say(result={"content": [{"type": "text", "text": json.dumps(self.desk.layers(), separators=(",", ":"))}]})
+            if ask.get("form") == "ahead":
+                return say(result={"content": [{"type": "text", "text": json.dumps(self.desk.coming(), separators=(",", ":"))}]})
             r = self.answer(ask)
             self.note(**{"app_asked" if ask.get("form") == "picture" else "chat_asked": D.iso(self.clock())})
             text = json.dumps(r if ask.get("form") == "picture" else plain_words(r), separators=(",", ":"))

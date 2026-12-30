@@ -6,7 +6,7 @@ Object.assign(model, {
     const p = obj(c.payload), now = Date.now();
     const spots = arr(p.spots).map((s) => Object.assign({}, s, { alerts: arr(s.alerts).filter((a) => !a.ends_utc || Date.parse(a.ends_utc) > now),
       days: arr(s.days).filter((d) => d.date >= ymdIn(str(s.tz) || ET)) }));
-    return { spots, judgement: p.judgement && str(p.judgement.headline) ? p.judgement : null, card: c };
+    return { spots, judgement: p.judgement && str(p.judgement.headline) ? p.judgement : null, flight: isNum(obj(obj(p.flight).p).late60) || str(obj(p.flight).none) ? p.flight : null, card: c };
   },
   /** The hour-by-hour chart nearest a spot (its own, or a place within 3 km); else the station the plan's odds are for. */
   hoursAt(spot, plan) {
@@ -125,6 +125,31 @@ function wantParts(plan, daily) {
   if (ln) c.append(ln);
   return c.childNodes.length ? c : null;
 }
+/** "14%", never a bare 0. To the point, not to the nearest 5 as the weather odds are: millions of flights stand behind it. */
+const latePct = (p) => (p < 0.01 ? "under 1%" : Math.round(p * 100) + "%");
+/** A flight's chance of running late or being cancelled (bb.flightodds), each number saying what it is a chance of, beside what is usual for it. */
+function lateCard(plan, x) {
+  if (!isNum(obj(x.p).late60)) return h("div.card.late", h("p", "No delay odds for this flight: " + str(x.none) + "."));
+  const f = flightParts(plan), end = (role) => plainPlaces(role === "from" ? f.from : f.to), u = obj(x.usual), byFc = x.by === "forecast", c = h("div.card.late");
+  c.append(h("div.late-top", h("b.late-n.tabnum", latePct(x.p.late60)), h("div", h("p", "chance of landing an hour or more late, or being cancelled"),
+    h("p.small", byFc ? cap(str(x.word)) + ". This flight's usual chance at this time of year is " + latePct(u.late60) + "." : "This is the flight's usual chance at this time of year. " + (str(x.missed) ? cap(str(x.missed)) + "." : "The weather forecast doesn't reach it yet.")))));
+  c.append(h("table.late-t.tabnum", h("tr", h("th", "Chance of"), h("th", "This flight"), byFc ? h("th", "Usually") : null), ...[["late30", "Landing 30 minutes late or worse"], ["late60", "Landing an hour late or worse"], ["late120", "Landing 2 hours late or worse"], ["cancel", "Being cancelled or diverted"]]
+    .map(([k, t]) => h("tr", h("td", t), h("td", latePct(x.p[k])), byFc ? h("td", latePct(u[k])) : null))), h("p.small", "The three late rows count a cancelled flight as late."));
+  if (byFc) {
+    const say = arr(x.drivers).map((d) => h("li", h("b", end(d.at) + " around " + (d.at === "from" ? "take-off" : "landing") + ": "), d.say));
+    c.append(h("h3.title-m", "What could slow it down"), say.length ? h("ul.late-why", ...say) : h("p", "Nothing in the forecast at either airport that usually slows flights."));
+    const m = obj(x.moved), big = [["airline", "the weather at the airline's other airports"], ["from", "the weather at " + end("from")], ["to", "the weather at " + end("to")]].filter(([k]) => m[k] >= 0.02).sort((a, b) => m[b[0]] - m[a[0]])[0];
+    if (big) c.append(h("p.small", "What adds most to the chance: " + big[1] + "."));
+  }
+  if (arr(x.faa).length) c.append(h("h3.title-m", "The FAA says now"), h("ul.late-why", ...x.faa.map((a) => h("li", h("b", (a.airport === x.from ? end("from") : end("to")) + ": "), [a.what, a.why ? "because of " + a.why : "", a.detail].filter(Boolean).join(", ")))), h("p.small", "The chance above doesn't count this yet."));
+  else if (x.faa) c.append(h("p.small", "The FAA lists no delays at either airport right now."));
+  else if (x.faa_missed) c.append(h("p.small", "The FAA's list of airport delays couldn't be read this hour."));
+  if (arr(x.slots).length) c.append(h("h3.title-m", "The same trip at other times that day"), h("table.late-t.tabnum", h("tr", h("th", "Leaving around"), h("th", "An hour late or worse")), ...x.slots.map((s) => h("tr", h("td", ((s.hour + 11) % 12 + 1) + (s.hour < 12 ? " am" : " pm")), h("td", latePct(s.late60))))), h("p.small", "The same airline, at the hours it has flown this route lately. Check that it flies then on your day."));
+  const ln = arr(x.trail).length > 2 ? chanceLine(x.trail.map((t) => [t.at_utc, t.late60]), x.at_utc, ET, "chance of landing an hour late or worse") : null;
+  if (ln) c.append(ln);
+  c.append(h("p.small", "Learned from " + str(obj(x.record).words) + ". It can't see where your plane is, or crew and repair trouble."));
+  return c;
+}
 /** No daily forecast on the page card (abroad, or just added): the town's own from bb.localcast, when the app has it. */
 function townDays(plan) { const t = townForecast(plan); return t ? h("div.card", t) : null; }
 function planAsk(plan) {
@@ -160,6 +185,7 @@ VIEWS.plan = (id) => {
     if (warn.length || unread) root.append(h("div.stack.plan-warnings", ...warn, unread ? h("p.small", "Official warnings couldn't be checked this hour" + (asOf("alerts") ? "; these are from " + asOf("alerts") : "") + ".") : null));
     if (pg && pg.judgement) root.append(judgeCard(pg.judgement, plan, spots.some((s) => s.days.length || s.alerts.length)));
     else { const chg = changedSince(plan.changed, plan.dots && plan.dots.line_m); if (chg) root.append(h("div.card", chg)); }
+    if (pg && pg.flight) add("Will it run late?", lateCard(plan, pg.flight));
     add("Each day", spots.filter((s) => s.days.length).map((s) => [two ? h("h3.title-m", plainPlaces(s.name)) : null, dayList(s)]).flat(),
       spots.some((s) => s.days.length) || plan.adding || plan.updating ? null : townDays(plan), spots.some((s) => arr(s.missing).includes("forecast")) ? h("p.small", "The daily forecast couldn't be read this hour" + (asOf("days") ? "; this one is from " + asOf("days") : "") + ".") : null,
       spots.filter((s) => s.days.length && str(s.through)).slice(0, 1).map((s) => h("p.small", "The daily forecast stops at " + dateLabel(s.through) + ". Later days fill in as they come within reach.")));

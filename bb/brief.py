@@ -108,6 +108,11 @@ def render(q: dict, seat: str, run_id: str, root: Path | None = None) -> str:
                      "Where his question turns on them, say which ones matter and why.\n")
     except Exception:  # noqa: BLE001 - a brief never fails on its side reading
         pass
+    try:
+        from bb import flightodds
+        text += flightodds.for_forecasters(q, root)
+    except Exception:  # noqa: BLE001 - a brief never fails on its side reading
+        pass
     try:                   # what became of this forecaster's own past forecasts (JC-LB-1)
         from bb import case as bbcase, lookback, skillq
         text += lookback.section(q, seat, skillq.read(bbcase.case_path(q["case"], root)))

@@ -796,7 +796,7 @@ def chat_apply(run_id: str, now: datetime, root: Path | None = None, c: dict | N
                 fh.write(json.dumps(dict(r, learned_utc=_utc(now), run_id=run_id), sort_keys=True) + "\n")
         written.append(c["aliases_file"])
     f.unlink()
-    return {"ok": True, "id": p["id"], "status": p["status"], "change_id": f"p-{run_id}", "paths": written}
+    return {"ok": True, "id": p["id"], "status": p["status"], "change_id": f"p-{run_id}.{p['id']}", "paths": written}
 
 
 
@@ -983,13 +983,12 @@ def retime(run_id: str, pid: str, start: str, end: str, now: datetime, root: Pat
 
 
 def undo(run_id: str, change_id: str, now: datetime, root: Path | None = None, c: dict | None = None) -> dict:
-    """Take back what `chat apply` did in run RUN (change id `p-RUN`): the plan goes back to what it was, and one that was
-    added comes off. Taking it back twice changes nothing. -> {id, words, already}. ValueError says what's wrong."""
+    """Take back what `chat apply` did in run RUN (change id `p-RUN.PLAN`)"""
     c = c or cfg()
     root = root or config.ROOT
-    of, path = change_id[2:], root / c["registry_file"]
+    (of, _, named), path = change_id[2:].partition("."), root / c["registry_file"]
     lines = [x for x in map(json.loads, filter(str.strip, path.read_text().splitlines())) if isinstance(x, dict)] if path.exists() else []
-    made = next((i for i, x in enumerate(lines) if x.get("run_id") == of), None)
+    made = next((i for i, x in enumerate(lines) if x.get("run_id") == of and named in ("", x["id"])), None)
     if made is None:
         raise ValueError("that plan change isn't there any more")
     pid = lines[made]["id"]

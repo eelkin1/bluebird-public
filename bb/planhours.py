@@ -1,7 +1,7 @@
 """The Standing Watch answers "will the weather cause trouble that day"; this answers "what will it be like when I'm out". For
 a plan of a day or less that starts within the hourly forecast's reach: the coldest and warmest hour, the highest rain or
 snow chance, the strongest wind and the office's own words, over the plan's hours. A flight gets the hour around departure
-and the hour around landing, each at its own airport. Nothing is interpolated: only whole forecast hours the plan touches.
+and the hour around landing, each at its own airport; a drive or train gets all its hours at both ends. Nothing is interpolated: only whole forecast hours the plan touches.
 """
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 
 from bb import config, nwsapi, units
 
+ROAD = ("drive", "train")
 _NUM = re.compile(r"\d+(?:\.\d+)?")
 
 
@@ -29,7 +30,8 @@ def windows(p: dict, now: datetime) -> list[dict]:
         m = timedelta(hours=float(c["around_flight_h"]))
         out = [{"place": p["place"], "start": s - m, "end": s + m}, {"place": p["to"], "start": e - m, "end": e + m}]
     else:
-        out = [{"place": p["place"], "start": s, "end": max(e, s + timedelta(hours=1))}]
+        ends = [p["place"], p["to"]] if p.get("type") in ROAD and p.get("to") else [p["place"]]
+        out = [{"place": x, "start": s, "end": max(e, s + timedelta(hours=1))} for x in ends]
     last = now + timedelta(days=float(c["reach_days"]))
     return [dict(w, start=max(w["start"], now)) for w in out if w["end"] > now and w["end"] <= last]
 

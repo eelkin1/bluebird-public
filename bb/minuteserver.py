@@ -42,10 +42,11 @@ def cfg() -> dict:
     return config.load("minuteserver")
 
 
-def bundle() -> bytes:
-    """The zip the server runs: the bb.minute package and its two config files. The same files give the same bytes."""
+def bundle(weights: bool = False) -> bytes:
+    """The zip the server runs: the bb.minute package and its two config files. The same files give the same bytes. `weights`: with what the radar
+    map ahead of now learned, too big for the first-boot file; a new server draws that map from its first update on."""
     out = io.BytesIO()
-    files = [REPO / "bb/__init__.py", *sorted((REPO / "bb/minute").glob("*.py")), REPO / "config/minute.yaml", REPO / "config/minute_fit.json"]
+    files = [REPO / "bb/__init__.py", *sorted((REPO / "bb/minute").glob("*.py")), REPO / "config/minute.yaml", REPO / "config/minute_fit.json", *([REPO / "bb/minute/ahead.npz"] if weights else [])]
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for f in files:
             z.writestr(zipfile.ZipInfo(str(f.relative_to(REPO)), (2026, 1, 1, 0, 0, 0)), f.read_bytes(), zipfile.ZIP_DEFLATED)
@@ -241,9 +242,9 @@ def call(host: str, path: str, body: bytes | None = None, timeout: float = 90) -
     return json.loads(gzip.decompress(b) if b[:2] == b"\x1f\x8b" else b)
 
 
-def update(host: str, ask=call, nap=time.sleep, tries: int = 20) -> dict:
+def update(host: str, ask=call, nap=time.sleep, tries: int = 20, weights: bool = True) -> dict:
     """Send the code, then wait until the server says the new copy is healthy or that it went back."""
-    new = ask(host, "/minute/bundle", bundle())["release"]
+    new = ask(host, "/minute/bundle", bundle(weights))["release"]
     h: dict = {}
     for _ in range(tries):
         nap(30)
@@ -261,6 +262,7 @@ def update(host: str, ask=call, nap=time.sleep, tries: int = 20) -> dict:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m bb.minuteserver", description=__doc__.splitlines()[0])
     ap.add_argument("cmd", choices=["plan", "prepare", "create", "tidy", "update", "ntfy", "front", "report", "test"])
+    ap.add_argument("--code-only", action="store_true", help="for a server too old to take the weights: update again without this after")
     ap.add_argument("--night", action="store_true")
     ap.add_argument("--host", default=cfg().get("host") or "")
     a = ap.parse_args(argv)
@@ -274,7 +276,7 @@ def main(argv: list[str] | None = None) -> int:
     elif a.cmd == "tidy":
         print(json.dumps(tidy(a.host)))
     elif a.cmd == "update":
-        print(json.dumps(update(a.host)))
+        print(json.dumps(update(a.host, weights=not a.code_only)))
     elif a.cmd == "front":
         print(json.dumps(front(a.host)))
     elif a.cmd == "test":

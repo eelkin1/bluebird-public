@@ -157,6 +157,9 @@ def build(case_id: str, run_id: str, wn3_ref: str | None = None, partial_gaps: l
                   "they moved it, or that a change was turned down.")
         for line in sk._basis_lines(e, b):
             s.ready(f" ({e})", line)
+        if b.get("history_days") and e == next(x for x in numbered if (base.get(x) or {}).get("history_days")):
+            s.say(f"If he asked how many days or nights, or how cold or warm it will be, open with {e}'s past counts and typical temperature above: "
+                  "say they are past years, not a forecast, and which way this year leans. The chance of it happening once doesn't answer that.")
 
     _told(s, case_id, now, tz)
 
@@ -175,6 +178,11 @@ def build(case_id: str, run_id: str, wn3_ref: str | None = None, partial_gaps: l
                   + ("one of the votes inside the team number" if votes else
                      "not in the team number: " + sk._wn3_why((base.get(e) or {}).get("gaps", [])))
                   + f"; run {sk._et_clock(row.get('init_utc'))}, arrived {sk._et_clock(row.get('arrived_utc')) or 'not logged'}")
+    if sk._wn3_lines(wn3_ref, reach := sk._wn3_reach(case_id, wn3_ref), evs, base):
+        s.say("The draft already says what WeatherNext gives, in code's line at the end. Say more only where it matters to the answer.")
+    for i, r in reach:
+        for n, d in enumerate(r["nights"][:7]):
+            s.num(f"{wn3_ref}.reach.{i}.nights.{n}.p50_k", "degF", f"WeatherNext 3's {'low' if r['kind'] == 'temp_min' else 'high'} for {sk._day(d['date'])} at {r['place'].upper()}, middle of its range")
     if attribution:
         s.say(f"If any WeatherNext 3 number appears, include this line as it is: \"{attribution}\"")
     for e in evs:

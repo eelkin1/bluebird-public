@@ -2,7 +2,10 @@
 
 The forecasters explain these on the page (app/longsky/js/88-radarteam.js); they choose and they explain, and no number is theirs.
 
-    marks(scans, place, c, ahead) -> {"at", "moving", "all", "marks": [...]}
+    marks(scans, place, c, ahead) -> {"at", "moving", "all", "flow", "marks": [...]}
+
+`flow`: how the rain moves over the map, for whatever else is pointed at: `n` = [rows, columns] of points spread evenly over it (the middles of
+that many equal boxes), and `v` = east and south in cells an hour for each, row by row.
 
 A mark: {id, kind, x, y (cells of the map from its northwest corner, on the newest scan), rx, ry, turn (its shape: an ellipse, degrees),
 vx, vy (cells an hour: where it was on an earlier scan, and where it goes if nothing changes), label (code's own few words), fact (code's
@@ -383,6 +386,30 @@ def ahead(v: Seen, d: dict) -> list[dict]:
     return out
 
 
+def quarters(v: Seen, look: dict | None, ahead: tuple[int, ...] = (15, 30, 45, 60)) -> list[dict]:
+    """Code's own call for the place, every quarter hour from the scan on: {at, code} in the map's own steps (0: nothing falls). The strip's
+    minute nearest each time; the strip counts from its own scan."""
+    if not look or not look.get("minutes"):
+        return []
+    late = (v.at - look["at"]).total_seconds() / 60
+    out = []
+    for m in ahead:
+        q = min(look["minutes"], key=lambda q: abs(q["min"] - m - late))
+        snow, hard = look.get("kind") == "snow", q["mm_h"]
+        step = 0 if q["p"] < 0.5 else ((2, 4, 5) if snow else (3, 5, 7))[int(np.digitize(hard, (1.0, 2.5) if snow else (2.5, 7.6)))]
+        out.append({"at": f"{v.at + dt.timedelta(minutes=m):%Y-%m-%dT%H:%M:%SZ}", "code": 2 * step + snow if step else 0})
+    return out
+
+
+def flow(v: Seen, n: tuple[int, int] = (5, 7)) -> dict:
+    out = []
+    for j in range(n[0]):
+        for i in range(n[1]):
+            s, e = v.speed((i + 0.5) * v.W / n[1], (j + 0.5) * v.H / n[0])
+            out += [round(e / v.km[1], 1), round(s / v.km[0], 1)]
+    return {"n": list(n), "v": out}
+
+
 def marks(scans: list[tuple[dt.datetime, np.ndarray]], place: dict, edge: dict, c: dict, motion: dict, look: dict | None = None, strikes: np.ndarray | None = None) -> dict | None:
     """`scans`: (time, coded map) oldest first. None when there is too little to compare."""
     m = c["marks"]
@@ -406,4 +433,4 @@ def marks(scans: list[tuple[dt.datetime, np.ndarray]], place: dict, edge: dict, 
     wide = [f"{round(100 * a)}% of the map has something falling, {round(100 * (old > 1).mean())}% at {clock(t, v.tz)}",
             f"heavy: {square(b.sum() * v.km[0] * v.km[1]) if b.any() else 0} square miles on the map, {square(was.sum() * v.km[0] * v.km[1]) if was.any() else 0} at {clock(t, v.tz)}"]
     s, e = v.speed(v.x0, v.y0) if v.motion.known else (0.0, 0.0)
-    return {"at": f"{v.at:%Y-%m-%dT%H:%M:%SZ}", "moving": heading(s, e) if v.motion.known else "", "all": wide, "marks": out}
+    return {"at": f"{v.at:%Y-%m-%dT%H:%M:%SZ}", "moving": heading(s, e) if v.motion.known else "", "all": wide, "heavy": dict(m["heavy_step"]), "next": quarters(v, look), **({"flow": flow(v)} if v.motion.known else {}), "marks": out}

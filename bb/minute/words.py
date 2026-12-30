@@ -72,3 +72,13 @@ def warning(event: str, place: str, tz: str, until: dt.datetime) -> tuple[str, s
     what = {"Tornado Warning": "Take shelter now: a low floor, an inside room, away from windows.",
             "Severe Thunderstorm Warning": "Go indoors, away from windows. Damaging wind or large hail is likely."}[event]
     return f"{event}: {place}", f"{what} In effect until {clock(until, tz)} (National Weather Service)."
+
+
+def meteors(name: str, place: str, tz: str, a: dt.datetime, b: dt.datetime, rate: float, clear: float) -> tuple[str, str]:
+    return f"Shooting stars tonight: {place}", (f"{name}, best between {span(a, b, tz)}: about {max(5, round(rate / 5) * 5)} an hour. {pct(clear)} chance it's clear then. "
+                                               "Look high, any direction, away from lights.")
+
+
+def aurora(place: str, tz: str, at: dt.datetime) -> tuple[str, str]:
+    return f"Northern lights possible now: {place}", (f"A strong solar storm at {clock(at, tz)}, and a clear sky. Look low in the north, away from lights. "
+                                                     "Your phone's night mode shows more than your eye.")
