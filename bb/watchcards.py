@@ -16,7 +16,7 @@ import sys
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from bb import cards, config, lastgood, planpush, render, units, watch, watchpush
+from bb import cards, config, lastgood, planpush, render, rivers, units, watch, watchpush
 
 HIDE_CLOSED_H = 24
 
@@ -195,6 +195,16 @@ def wn3_text(w: dict) -> str:
         + config.load("wn3")["attribution"] + "."
 
 
+def river_words(rec: dict) -> tuple[str, str] | None:
+    """"""
+    got = rec.get("rivers") or {}
+    at = [p for p in rec["places"] if got.get(p["id"])]
+    if not at:
+        return None
+    said = [f"{'Flood warnings' if len(got[p['id']]) > 1 else 'A flood warning'} near {p.get('name') or 'you'}: {rivers.words(got[p['id']])}." for p in at]
+    return at[0].get("name") or "you", " ".join([*said, "Roads by the water may be closed, so check your route."])
+
+
 def build(rec: dict, prev: dict | None, slot: str, now: datetime, version: str | None = None,
           refresh: dict | None = None) -> list[dict]:
     """`refresh` (bb.nowrefresh, the hourly code-only refresh): {updated: text}; every card carries it
@@ -243,11 +253,13 @@ def build(rec: dict, prev: dict | None, slot: str, now: datetime, version: str |
             continue
         if c["id"] not in open_ids and not merged(c) and c["last"] >= (today - timedelta(days=1)).isoformat():
             what = watchpush.WHAT.get(c["group"], c["group"])
-            how = "is over" if c["last"] < today.isoformat() else "fizzled"
+            how = "is over" if c["first"] < today.isoformat() else "fizzled"
+            wet = (rec.get("rivers") or {}).get(c["place"]) if c["group"] == "rain" else None
             out.append(_card(f"now/{c['id']}/watch", slot, now,
                              {"kind": "standing_watch", "level": "closed",
                               "title": f"Closed: {what.lower()} {watchpush.place_words(c, prev)} "
                                        f"{watchpush._when(c['first'], c['last'])} {how}",
+                              **({"why": f"Rivers nearby are still under a flood warning: {rivers.words(wet)}."} if wet else {}),
                               "hide_after_utc": cards.utc_text(now + timedelta(hours=HIDE_CLOSED_H))}, runs, version))
     n = len(rec["cards"])
     if not rec["places"]:
@@ -260,6 +272,13 @@ def build(rec: dict, prev: dict | None, slot: str, now: datetime, version: str |
         hu = sum(1 for c in rec["cards"] if c["level"] == "heads_up")
         title = f"Standing Watch: {n} case{'s' if n != 1 else ''}" + (f", {hu} Heads-up" if hu else "")
         why = "Next check: tomorrow 7:12 am."
+    flooded = river_words(rec)
+    if flooded and rec["places"]:
+        if n == 0 and not lastgood.blind(rec):
+            title = f"River flood warnings near {flooded[0]}"
+            why = f"{flooded[1]} Nothing else to watch for the next 10 days. {why}"
+        else:
+            why = f"{flooded[1]} {why}"
     if refresh and rec["places"]:
         why = why.replace("Next check: tomorrow 7:12 am.", "Numbers refresh as new model runs come out; cases open "
                           "and close at the 7:12 am check.")

@@ -227,7 +227,7 @@ def _day(utc: str, tz: str) -> str:
 
 def _row(d: dict) -> dict:
     tz, f, w = d["place"]["tz"], d.get("forecast"), d.get("went") or {}
-    out = {"day": _day(d["pass_utc"], tz), "place": d["place"]["name"], "counted": d["counted"], "why": d.get("why")}
+    out = {"day": _day(w.get("at_utc") or d["pass_utc"], tz), "place": d["place"]["name"], "counted": d["counted"], "why": d.get("why")}
     if not f:
         return out
     went = w["name"] or "None of the ways on the page"

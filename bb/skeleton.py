@@ -117,6 +117,16 @@ def _wn3_lines(wn3_ref: str | None, reach: list[tuple[int, dict]], evs: list[str
     return out
 
 
+def _wn_apart(evs: list[str], base: dict, asm: dict) -> list[str]:
+    """"""
+    pts, out = float(config.load("tripwires")["watch"]["push"]["changed_points"]), []
+    for e in evs:
+        g, p = (((base.get(e) or {}).get("snow_beside") or {}).get("google") or {}).get("p"), (asm.get(e) or {}).get("p_team")
+        if g is not None and p is not None and abs(display_pct(float(g)) - display_pct(float(p))) >= pts:
+            out.append(e)
+    return out
+
+
 def _wn3_why(gaps: list[str]) -> str:
     for g in gaps:
         if g.startswith("wn3 vote:"):
@@ -547,8 +557,12 @@ def build(case_id: str, run_id: str, wn3_ref: str | None = None, partial_gaps: l
                    "the model reference, the other sources with their run times, and any gaps")]
     if (_load(rdir / "staff.json") or {}).get("quiet"):       # step 4 Q3: say so when fewer forecasters met
         lines += ["", c(QUIET_LINE)]
-    for line in _wn3_lines(wn3_ref, reach, evs, {e["event"]: e for e in (_load(rdir / "baseline.json") or {}).get("events", [])}):
-        lines += ["", c(line)]
+    base = {e["event"]: e for e in (_load(rdir / "baseline.json") or {}).get("events", [])}
+    apart = _wn_apart(evs, base, asm)
+    for line in _wn3_lines(wn3_ref, reach, evs, base):
+        why = " " + slot(f"one plain sentence, no numbers, on why WeatherNext is so far from the team on {' and '.join(apart)} and whether it matters; if nobody "
+                         "knows why, say that") if apart and "WeatherNext 2" in line else ""
+        lines += ["", c(line) + why]
     if (wn3 or reach) and attribution:
         lines += ["", c(attribution)]
     return "\n".join(lines) + "\n", code

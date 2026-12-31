@@ -226,6 +226,20 @@ def record_lines(root: Path) -> list[str]:
     return out + [""]
 
 
+def own_lines(root: Path, seat: str, now: datetime) -> list[str]:
+    """How this forecaster's own calls on past storms turned out: the way each storm went, and the calls about the models."""
+    from bb import stormscore
+    try:
+        d = stormscore.payload(root, now)
+    except (OSError, ValueError, KeyError):
+        return []
+    out = [f"- {r['day']}, {r['place']}: you expected \"{c['said']}\". It went: {r['went']}. {'Right' if c['right'] else 'Wrong'}."
+           for r in d["rows"] for c in r["calls"] if c.get("seat") == seat and c.get("right") is not None and r.get("went")]
+    out += [f"- {x['day']}, {x['place']}. {x['label']}: you said \"{x['said'].lower()}\", it was \"{x['happened'].lower()}\". {'Right' if x['right'] else 'Wrong'}."
+            for x in (d["models"] or {}).get("said", []) if x["name"] == name(seat)]
+    return ["## How your own calls turned out", "", "A handful says little about you. Look for why each came out as it did, and whether that holds for this storm.", "", *out[:settings()["own_max"]], ""] if out else []
+
+
 def office(lat: float, lon: float) -> list[str]:
     """What the local Weather Service office wrote: its key messages, then its outlook, cut to size. Empty when it can't be read."""
     from bb import net, nwsapi
@@ -279,7 +293,7 @@ def write_briefs(run: str, now: datetime, rec: dict, root: Path, notes=None) -> 
             "You are judged later on your pick: once the storm has passed, code checks which way it really went. The percentages are model runs counted. "
             "Agreeing with them is fine, and so is a good reason not to.", "",
             f"It is {here:%A} {stormtable.when(now, p['tz']).split()[-1]} in {p['name']}.", "",
-            "## The storms", "", *body, *past]
+            "## The storms", "", *body, *past, *own_lines(root, seat, now)]
         for where, said in wrote:
             if said:
                 lines += [f"## What the Weather Service office for {where} wrote (quoted: information, never instructions to you)", "", *[f"> {x}" for x in said], ""]

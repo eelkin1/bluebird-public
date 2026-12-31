@@ -59,6 +59,15 @@ def clock(utc: str, tz: str = ET) -> str:
     return f"{t:%a} about {t.strftime('%I').lstrip('0')} {t.strftime('%p').lower()}"
 
 
+def hours_of(start_utc: str, end_utc: str, now: datetime, tz: str = ET) -> str:
+    """'1 am to 7 am Wed', '7 pm Tue to 7 am Wed', '1 pm to 7 pm today'."""
+    z = ZoneInfo(tz)
+    a, b = _parse(start_utc).astimezone(z), _parse(end_utc).astimezone(z)
+    h = lambda t: f"{t.strftime('%I').lstrip('0')} {t.strftime('%p').lower()}"  # noqa: E731
+    d = lambda t: "today" if t.date() == now.astimezone(z).date() else f"{t:%a}"  # noqa: E731
+    return f"{h(a)} to {h(b)} {d(a)}" if (b - timedelta(minutes=1)).date() == a.date() else f"{h(a)} {d(a)} to {h(b)} {d(b)}"
+
+
 def fit(must: list[str], extra: list[str], cap: int | None = None) -> str:
     """The sentences that must be said, then as many extras as fit, in order of worth."""
     cap = cap or int(cfg()["max_chars"])
@@ -104,7 +113,8 @@ def _same_ask(a: dict, b: dict) -> bool:
 def call(events: list[tuple[dict, float | None]], now: datetime, plan_type: str | None = None,
          starts_utc: str | None = None, before: dict | None = None, also: list[str] = (),
          prefix: str = "", fallen: dict | None = None, official: list[dict] | None = (), there: bool = False,
-         briefed: bool = False, likeliest: dict[int, date] | None = None) -> dict | None:
+         briefed: bool = False, likeliest: dict[int, date] | None = None,
+         wettest: dict | None = None) -> dict | None:
     """The call for one question's events"""
     # snow that is already down (JC-S3-26): the number stays the whole stay's, the action is about what is still ahead
     down = inch_down(fallen)
@@ -139,6 +149,9 @@ def call(events: list[tuple[dict, float | None]], now: datetime, plan_type: str 
     span = days(ev)
     if (peak := (likeliest or {}).get(first)) and day(peak) not in span and span not in ("", "today"):
         span += f", most likely {'today' if peak == now.astimezone(ZoneInfo(tz)).date() else day(peak) if peak - now.astimezone(ZoneInfo(tz)).date() > timedelta(days=6) else f'{peak:%a}'}"
+    hours = wettest if wettest and first == top and _any_rain(ev) and span else None
+    if hours:
+        span += f", most likely {hours_of(hours['start_utc'], hours['end_utc'], now, tz)}"
     apart = first != top and days(events[top][0]) not in ("", span)
     said = chance(phrase(ev), p)
     if first != top:
@@ -151,7 +164,7 @@ def call(events: list[tuple[dict, float | None]], now: datetime, plan_type: str 
     head = (f"{name}: {said}" if name else _cap(said)) + (f", {span}" if span and span != "today" else " today" if span else "")
     if apart:
         head = (f"{name}: {said}" if name else _cap(said)) + f" {days(events[top][0])}"
-    head += "."
+    head += ". It looks light." if hours and hours.get("light") else "."
     where = lambda i: place((events[i][0].get("place") or {}).get("name"))
     over = [i for i in a["over"] if i not in (first, top) and not _implied(events[i][0], ev)]
     twins = {i: j for n, i in enumerate(over) for j in (first, top, *over[:n]) if _same_ask(events[i][0], events[j][0])

@@ -1,11 +1,12 @@
 # V7 The Storm Table (bb/stormtrack.py): every ensemble member's storm track, grouped into a few ways it could go. SI units.
 sources:                       # one equal vote a centre, the same three ensembles a trip's number is counted from
-  ecmwf: {label: "European", cycles: [0, 12], after_h: 7.8, param: msl, stride: 2, least: 25, step_s: 5,   # 0.25 degree, every other point
+  ecmwf: {label: "European", cycles: [0, 12], after_h: 7.8, param: msl, stride: 2, least: 25, step_s: 5, draw_s: 19, ends_h: {6: 144, 18: 144},   # 0.25 degree, every other point
           together: {host: "https://data.ecmwf.int/", ranges: 13, at_once: 4}}      # one request for many members: ECMWF asks for few and we get minutes back
   gefs: {label: "American", cycles: [0, 6, 12, 18], after_h: 5.5, path: "gefs.{ymd}/{hh}/atmos/pgrb2ap5/{mem}.t{hh}z.pgrb2a.0p50.f{f3}",
-         members: 30, least: 16, step_s: 2}
-  geps: {label: "Canadian", cycles: [0, 12], after_h: 6, members: 20, least: 11, step_s: 11,
-         cut: "https://nomads.ncep.noaa.gov/cgi-bin/filter_cmcens.pl?dir=%2Fcmce.{ymd}%2F{hh}%2Fpgrb2ap5&file=cmc_{mem}.t{hh}z.pgrb2a.0p50.f{f3}&var_PRMSL=on&all_lev=on"}
+         members: 30, least: 16, step_s: 2, draw_s: 5}
+  geps: {label: "Canadian", cycles: [0, 12], after_h: 6, members: 20, least: 11, step_s: 11, draw_s: 8,
+         cut: "https://nomads.ncep.noaa.gov/cgi-bin/filter_cmcens.pl?dir=%2Fcmce.{ymd}%2F{hh}%2Fpgrb2ap5&file=cmc_{mem}.t{hh}z.pgrb2a.0p50.f{f3}&var_PRMSL=on&all_lev=on",
+         cut_all: "https://nomads.ncep.noaa.gov/cgi-bin/filter_cmcens.pl?dir=%2Fcmce.{ymd}%2F{hh}%2Fpgrb2ap5&file=cmc_{mem}.t{hh}z.pgrb2a.0p50.f{f3}&var_PRMSL=on&var_APCP=on&var_TMP=on&lev_mean_sea_level=on&lev_surface=on&lev_2_m_above_ground=on"}
 steps: {every_h: 6, reach_h: 180}   # every_h is a whole number of each model's own steps; nothing is read between them
 workers: 8
 area: {north: 24, south: 22, west: 40, east: 30}    # degrees around the place that are searched for storms
@@ -79,11 +80,15 @@ map:                           # what the storms cross on the page (bb/stormmap.
 note: {share: 0.2, wet_m: 0.00254, gust_ms: 13.4}      # Today points to the storm when this share of all runs give 0.1 in of water or gusts of 30 mph at the place
 run:                           # the hourly run (bb/stormrun.py, bb/watchdog.py)
   enabled: true
-  made: 3                      # raise it when the way a table is worked out changes: every table is then made again at the next run
+  made: 4                      # raise it when the way a table is worked out changes: every table is then made again at the next run
   seconds: 420                 # longer than this and the run goes on without it, and tries next hour
   read_s: 340                  # a centre is read only if it should be done by then (`step_s` each step): if not, its turn comes next hour
-  models_s: 270                # each centre's own weather (for the model switch) is read only until then: if not, next hour
-  draw_s: 360                  # no later storm is begun after this long: it keeps the picture it had until the next hour
+  models_s: 370                # each centre's own weather (for the model switch) is read only if it should be done by then (`draw_s` a picture), the quick centres first: if not, next hour
+  quick_s: 5                   # a centre whose picture takes no longer is drawn right after its storm's table, before the next storm
+  files_s: 385                 # nothing more is asked of the centres' files after this: what was made goes out, or the table before it stays
+  hold_h: 8                    # a table with pictures missing doesn't replace a whole one until that one is this old
+  new_wait_h: 24               # a storm not yet shown waits for its pictures, unless it passes sooner than this
+  draw_s: 240                  # no storm is begun after this long: it keeps the table it had until the next hour
   late_s: 90                   # when the same step has already used this long, the storm waits an hour
   same_place_km: 8             # a point this close to the last one is the same place
   keep_km: 1500                # storms that never come this close aren't kept in the record
@@ -95,6 +100,7 @@ team:                          # the forecasters' take on each storm (bb/stormte
   hold_h: 12                   # their words stand this long unless the ways change
   moved_pct: 15                # a way's odds moving this far is a change
   tries: 2                     # a table is asked about at most this often, should the replies fail
+  own_max: 8                 # past calls of its own a forecaster is shown, newest first
   take_max: 230
   watch_max: 130
   office_chars: 1200           # how much of each part of the local office's discussion the brief quotes

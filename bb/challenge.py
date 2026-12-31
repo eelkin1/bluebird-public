@@ -11,7 +11,8 @@ Two ways to say it, both accepted:
   every snow or rain event when left out);
 - plain words, in the memo's bottom line or a move's reason: "drop the European", "leave out the Canadian
   snow", "I don't trust the Blend here", "ignore GEFS". Code maps the words; nothing is refused for its format.
-  A negated phrase ("don't drop the European", "no reason to ignore ...") is not a challenge.
+  A negated phrase ("don't drop the European", "no reason to ignore ...") is not a challenge, nor is one taken back
+  ("I no longer ask to leave out the American").
 
 Sources: the three ensembles (noaa, ecmwf, canada) and the short-range products (nbm, wpc). Dropping must leave at
 least one ensemble; dropping every ensemble is reported, not computed. The recompute is bb.snowstart.combine on what
@@ -39,6 +40,8 @@ NAMES = {"noaa": "the American ensemble", "ecmwf": "the European ensemble", "can
 VERBS = r"(?:drop|dropping|ignore|ignoring|exclude|excluding|leave out|leaving out|throw out|" \
         r"don'?t trust|do not trust|distrust|take out)"
 NEG = re.compile(r"\b(?:don'?t|do not|not|no reason to|no need to|shouldn'?t|should not|never)\s+(?:\w+\s+){0,1}$", re.I)
+TAKEN_BACK = re.compile(r"\b(?:no longer (?:\w+ )?(?:ask|want|think|propos|suggest|recommend|argu|call|say|believ|see)\w*|withdr[ae]w\w*|(?:take|took|taking) back|"
+                        r"dropp(?:ed|ing) (?:my|the|that) (?:ask|request|call|objection|challenge))\b[^.!?;]*$", re.I)
 _ALIAS = sorted(((a, s) for s, al in SOURCES.items() for a in al), key=lambda x: -len(x[0]))
 _SRC_RE = "|".join(re.escape(a) for a, _ in _ALIAS)
 _GAP = r"[^\w;:.!?]+"                    # a word gap that never crosses a clause or sentence end
@@ -76,13 +79,13 @@ def from_text(text: str | None) -> list[str]:
             continue                        # "the European's help", "the 06Z GEFS run": not a drop of the source
         if _CYCLE.search(m.group(1) or ""):
             continue                        # one cycle named ("excluding the 06Z GEFS"), not the ensemble
-        if NEG.search(text[: m.start()]):
+        if NEG.search(text[: m.start()]) or TAKEN_BACK.search(text[: m.start()]):
             continue
         add(m.group(2))
         for n in re.findall(rf"({_SRC_RE})", m.group(3) or "", re.I):
             add(n)
     for m in AFTER.finditer(text):
-        if NEG.search(text[: m.start()]):
+        if NEG.search(text[: m.start()]) or TAKEN_BACK.search(text[: m.start()]):
             continue
         add(m.group(1) or m.group(2))
     return out
@@ -97,7 +100,7 @@ def from_memo(memo: dict) -> list[dict]:
         if isinstance(d, dict) and d.get("source") in SOURCES:
             out.append({"seat": seat, "source": d["source"], "event": d.get("event"), "why": (d.get("why") or "")[:300],
                         "said": "structured"})
-    seen = {(c["source"], c["event"]) for c in out}
+    seen = {(c["source"], None) for c in out}       # said in the memo's own field, with its event: the words repeat it, never widen it
     texts = [memo.get("bottom_line") or ""] + [str(mv.get("why") or mv.get("reason") or "")
                                                for mv in memo.get("moves") or [] if isinstance(mv, dict)]
     for t in texts:

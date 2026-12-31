@@ -22,6 +22,9 @@ from bb import challenge as ch
     ("Of the three, the Canadian is the one to drop.", ["canada"]),
     ("There is no reason to ignore the European.", []),
     ("Don't drop the Canadian.", []),
+    ("Heavy snow is unlikely, but I no longer ask to leave out the American members: the radar shows they are plausible.", []),
+    ("I withdraw my call to drop the European.", []),
+    ("The European no longer fits the radar, so leave out the European.", ["ecmwf"]),
     ("The European is wetter than the American.", []),
     ("Drop the clipper totals by a third.", []),
 ])
@@ -90,3 +93,10 @@ def test_annotate_adds_without_beside_p_base(tmp_path):
 def test_skeleton_names_match():
     from bb import skeleton
     assert skeleton.DROP_NAMES == ch.NAMES
+
+
+def test_words_never_widen_a_drop_the_memo_names_an_event_for():
+    """"""
+    cs = ch.from_memo({"seat": "ensemble-analyst", "bottom_line": "Leave out the American members for wind.", "moves": [],
+                       "drop_sources": [{"source": "noaa", "event": "E2", "why": "gusts too strong"}]})
+    assert [(c["source"], c["event"]) for c in cs] == [("noaa", "E2")]

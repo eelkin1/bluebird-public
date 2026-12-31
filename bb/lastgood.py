@@ -93,6 +93,7 @@ def missing_words(gaps: list[str]) -> str:
 
 def wrap(src, keep: LastGood):
     """`src` (bb.watch.Sources) with the sources a card leans on answered from their last good reply when they fail."""
+    rivers0 = src.rivers
     nbm0, gefs0, alerts0, gusts0, spc0 = src.nbm, src.gefs, src.alerts, src.gusts, src.spc
 
     def odds(name: str, fetch, d: date, pts: dict) -> list[dict]:
@@ -113,13 +114,17 @@ def wrap(src, keep: LastGood):
         got = keep.read("alerts", f"{lat:.3f},{lon:.3f}", lambda: alerts0(lat, lon))
         return [a for a in got if not a.get("ends") or _at(a["ends"]) > keep.now]
 
+    def rivers(lat: float, lon: float) -> list[dict]:
+        got = keep.read("alerts", f"rivers {lat:.3f},{lon:.3f}", lambda: rivers0(lat, lon))
+        return [r for r in got if not r.get("ends") or _at(r["ends"]) > keep.now]
+
     def gusts(lat: float, lon: float) -> dict[str, float]:
         return keep.read("gusts", f"{lat:.3f},{lon:.3f}", lambda: gusts0(lat, lon))
 
     def spc(lat: float, lon: float, today: date) -> list[dict]:
         return keep.read("spc", f"{lat:.3f},{lon:.3f}", lambda: spc0(lat, lon, today))
 
-    src.nbm, src.gefs, src.alerts, src.gusts, src.spc, src.last = nbm, gefs, alerts, gusts, spc, keep
+    src.nbm, src.gefs, src.alerts, src.gusts, src.spc, src.rivers, src.last = nbm, gefs, alerts, gusts, spc, rivers, keep
     return src
 
 

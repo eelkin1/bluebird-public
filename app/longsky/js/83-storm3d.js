@@ -14,7 +14,7 @@ window.BBStorm = (() => {
     const cr = (c) => { const p0 = p(i - 1)[c], p1 = p(i)[c], p2 = p(i + 1)[c], p3 = p(i + 2)[c]; return 0.5 * (2 * p1 + (p2 - p0) * u + (2 * p0 - 5 * p1 + 4 * p2 - p3) * u * u + (3 * p1 - p0 - 3 * p2 + p3) * u * u * u); };
     return { x: cr(1), y: cr(2), pa: cr(3), on: fade * fade * (3 - 2 * fade) };
   }
-  const unpack = (f) => { const r = bytes(f.r), s = bytes(f.s), R = new Float32Array(r.length), S = new Float32Array(r.length); for (let k = 0; k < r.length; k++) { R[k] = (r[k] / 28) ** 2; S[k] = R[k] * s[k] / 255; } return { P: new Int16Array(bytes(f.p).buffer), R, S }; };
+  const unpack = (f) => { const r = bytes(f.r), s = bytes(f.s), R = new Float32Array(r.length), S = new Float32Array(r.length); for (let k = 0; k < r.length; k++) { R[k] = (r[k] / 28) ** 2; S[k] = R[k] * s[k] / 255; } return { P: new Int16Array(bytes(f.p).buffer), R, S, to: f.to == null ? 1e9 : f.to }; };
   const CONE = 96;                         // cells across the map on which a cone is worked out; between them it is a smooth curve
   /** How far each cell is outside a cone (100 km, below 0 inside): the cone is every circle along its middle, joined up. */
   function outside(band, km) {
@@ -134,8 +134,8 @@ gl_FragColor=vec4(c,o*max(i*mix(.09,.2,smoothstep(0.,2.2,-d)),l*.62)*(1.-smooths
      * gives back where that storm is, its pressure, and whether something is still fading in. */
     function show(views, h, dots, now) {
       const near = D.views.map((v, i) => ({ v, i, k: views[i] })).filter((q) => q.k > 0.002), sum = near.reduce((a, q) => a + q.k, 0) || 1; let busy = false;
-      // the weather: a view that has none yet leaves the picture of the one before it, fading out
-      const wet = near.filter((q) => has && q.v.wx && q.v.mid), into = (q) => { const f = q.v.since ? clamp((now - q.v.since) / 700, 0, 1) : 1; if (f < 1) busy = true; return q.k * f * f * (3 - 2 * f); }, W = wet.map(into), tot = W.reduce((a, k) => a + k, 0), key = h.toFixed(4) + wet.map((q, i) => q.i + ":" + W[i].toFixed(4));
+      // the weather: a view that has none yet leaves the picture of the one before it, fading out; one whose run has ended (`to`) fades too
+      const wet = near.filter((q) => has && q.v.wx && q.v.mid), into = (q) => { const f = q.v.since ? clamp((now - q.v.since) / 700, 0, 1) : 1, e = clamp((q.v.wx.to + 3 - h) / 3, 0, 1); if (f < 1) busy = true; return q.k * f * f * (3 - 2 * f) * e * e * (3 - 2 * e); }, W = wet.map(into), tot = W.reduce((a, k) => a + k, 0), key = h.toFixed(4) + wet.map((q, i) => q.i + ":" + W[i].toFixed(4));
       u.wx.value = tot / sum;
       if (tot > 0.002 && key !== last) { last = key; G.fill(0); wet.forEach((q, i) => { if (W[i] > 0.002) add(q.v, W[i] / tot, h); }); for (let i = 0; i < G.length; i++) half[i] = toHalf(G[i]); field.needsUpdate = true; }
       // the cones: one changes into the next, and fades where a view has none

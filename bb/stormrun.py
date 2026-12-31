@@ -11,7 +11,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from bb import cards, column, config, net, stormfields, stormmap, stormtable, stormtrack
+from bb import cards, column, config, natens, net, stormfields, stormmap, stormtable, stormtrack
 
 UTC = timezone.utc
 RECORDS = Path("ops/runs/storm")
@@ -144,6 +144,10 @@ def reuse(puller, old: dict | None, seen: dict, late: list, s: dict, began: floa
                 late.append(fam)
             else:
                 got = puller(lat, lon, now, first_h=first_h, last_h=last_h, get=get, fams=(fam,), inits=inits, log=log)
+                if time.monotonic() - began > s["files_s"]:      # its last requests were refused for lack of time: tracks with holes in them
+                    out["gaps"].append(f"{fam}: left for the next hour")
+                    late.append(fam)
+                    got = {"gaps": [], "families": {}}
                 out["gaps"] += got["gaps"]
                 for f, v in got["families"].items():
                     seen[f] = out["families"][f] = v | {"hours": [first_h, last_h], "reach": reach}
@@ -200,7 +204,14 @@ def bake(run: str, now: datetime, root: Path | None = None, out: Path | None = N
     out.mkdir(parents=True, exist_ok=True)
     keep = lambda: (out / READ).write_text(json.dumps(rec | {"families": fams()}, separators=(",", ":")))                   # noqa: E731
     find = lambda got, t: along(got, t, there)                                                                              # noqa: E731
-    pulled = stormtable.pull(p["lat"], p["lon"], now, get, reuse(puller or stormtrack.pull, old, seen, late, s, began, keep), log, inits, find)
+    spent = lambda: time.monotonic() - began                                                                                     # noqa: E731
+
+    def in_time(u, rng=None):                     # one slow file must not cost the run what it has already made
+        if spent() > s["files_s"]:
+            raise TimeoutError("no time left")
+        return (get or natens._fetch)(u, rng)
+    files = stormfields.remember(in_time)
+    pulled = stormtable.pull(p["lat"], p["lon"], now, files, reuse(puller or stormtrack.pull, old, seen, late, s, began, keep), log, inits, find)
     storms = [x for x in find(pulled, now) if covered(x["at"], p)] if pulled else []
     rec["families"] = fams()
     if not storms:
@@ -220,57 +231,80 @@ def bake(run: str, now: datetime, root: Path | None = None, out: Path | None = N
                 res["docs"].append({"doc_id": q["id"], "file": str(out / f"{name}_{i}.json")})
             return {"bytes": index["bytes"], "sha256": index["sha256"], "parts": index["parts"]}
         made: list = []
-        gaps, briefs, stale = list(pulled["gaps"]) + [f"{n}: too far off to look for storms there yet" for n in unseen], [], []
+        left = lambda fam=None: spent() + stormtrack.cfg()["sources"].get(fam, {}).get("draw_s", 0) < s["models_s"]              # noqa: E731
+
+        read = models or (stormfields.models if fields is None else lambda *_: None)                                             # noqa: E731
+
+        def own_weather(j: int, table: dict, left, have: dict | None = None) -> dict | None:
+            """Each centre's own pictures of a storm, for the page's switch: `have` with what was still missing."""
+            try:
+                more = read(table, files, left, *([have] if have else []))
+                return more and more | {"gaps": [*(have or {}).get("gaps", []), *more.get("gaps", [])]}
+            except (net.Throttled, OSError, KeyError, ValueError) as x:
+                gaps.append(f"storm {j + 1}, each centre's own weather: {type(x).__name__}: {x}"[:160])
+                late.append(f"storm {j + 1}, each centre's own weather")
+                return (have or {"by": {}}) | {"short": True, "missing": (have or {}).get("missing", 1)}
+        quick = lambda fam=None: left(fam) and stormtrack.cfg()["sources"].get(fam, {}).get("draw_s", 0) <= s["quick_s"]           # noqa: E731
+        own: dict = {}
+        gaps, stale = list(pulled["gaps"]) + [f"{n}: too far off to look for storms there yet" for n in unseen], []
+        shown: dict[int, tuple[dict, dict]] = {}          # storm: (what the record keeps, what the card says)
+
+        def hold(j: int, was: tuple[dict, dict]) -> None:
+            shown[j] = was
+            late.append(f"storm {j + 1}")
         for j, storm in enumerate(storms):
             was, at = _was(storm, old), storm["at"]
             mk = maps_of[(at["lat"], at["lon"])]
             try:
-                if j and time.monotonic() - began > s["draw_s"]:
+                if (j or was) and spent() > s["draw_s"]:
                     raise TimeoutError("no time left")
                 table = stormtable.finish(pulled | {"lat": at["lat"], "lon": at["lon"]}, now, at["tz"], get, weather, sea, was and was[0], storm) | {"at": at, "map": mk}
-                doc = {k: v for k, v in table.items() if k != "at"} | {"place": at["name"], "fields": (fields or stormfields.bake)(table)}
-                if mk not in have | set(rec["maps"]):
-                    (out / f"{mk}.json").write_text(json.dumps((maps or stormmap.bake)(at["lat"], at["lon"]), separators=(",", ":")))
-                    res["docs"].append({"doc_id": mk, "file": str(out / f"{mk}.json")})
-                    rec["maps"].append(mk)
-            except (net.Throttled, OSError, KeyError, ValueError) as x:       # a later storm that can't be made now keeps the picture it had, until next hour
-                if not j:
+                doc = {k: v for k, v in table.items() if k != "at"} | {"place": at["name"], "fields": fields(table) if fields else stormfields.bake(table, files)}
+            except (net.Throttled, OSError, KeyError, ValueError) as x:       # a storm that can't be made now keeps the table it had, until next hour
+                if not (j or was):
                     raise
-                late.append(f"storm {j + 1}")
                 gaps.append(f"storm {j + 1}: {type(x).__name__}: {x}"[:160])
-                if was:
-                    briefs.append(was[0])
-                    rec["entries"].append(was[1])
-                    rec["parts"] += _ids(was[1])
+                hold(j, was) if was else late.append(f"storm {j + 1}")
                 continue
+            made.append((j, table, doc, was))
+            own[j] = own_weather(j, table, quick)
+        # last, the rest of what each centre says by itself
+        for j, table, doc, was in made:
+            more = own_weather(j, table, left, own[j]) if own[j] is None or own[j].get("missing") or own[j].get("short") else own[j]
+            said = [*doc["gaps"], *doc["fields"].pop("gaps", []), *(more.pop("gaps", []) if more else [])]
+            lacks = doc["fields"].pop("missing", 0) + (more.pop("missing", int(more.get("short", False))) if more else 0)
+            if lacks:
+                gaps.append(f"storm {j + 1}: {lacks} picture{'s' * (lacks > 1)} not drawn")
+                late.append(f"storm {j + 1}'s pictures")
+                if was and _whole(was[0], lacks) and not _over(was[0], now) and (now - cards.parse_utc(was[0]["made_utc"], "made")).total_seconds() < 3600 * s["hold_h"]:
+                    hold(j, was)
+                    continue
+                if not was and len(storms) > 1 and any(k in shown for k in range(len(storms))) and (storm_h := (cards.parse_utc(table["storm"]["pass_utc"], "pass") - now).total_seconds() / 3600) > s["new_wait_h"]:
+                    gaps.append(f"storm {j + 1}: first shown when it is whole, {storm_h:.0f} h before it passes")
+                    continue
             stale += table.get("stale") or []
-            doc["gaps"] = doc["gaps"] + doc["fields"].pop("gaps", [])
-            gaps += [g for g in doc["gaps"] if g not in gaps]
-            briefs.append(_brief(table))
-            rec["entries"].append(entry(table, put(doc, f"part_{j}", f"s{j + 1}-" if j else ""), None if at is p or _same(at, p) else at))
-            made.append((j, table, rec["entries"][-1]))
-        # last, what each centre says by itself, for the page's switch: without it the page shows that centre's path and band, and no weather
-        left = lambda: time.monotonic() - began < s["models_s"]                                                                 # noqa: E731
-        read = models or (stormfields.models if fields is None else lambda *_: None)                                             # noqa: E731
-        for j, table, e in made:
-            try:
-                more = read(table, get, left)
-            except (net.Throttled, OSError, KeyError, ValueError) as x:
-                gaps.append(f"storm {j + 1}, each centre's own weather: {type(x).__name__}: {x}"[:160])
-                late.append(f"storm {j + 1}, each centre's own weather")
-                continue
+            doc["gaps"] = said
+            gaps += [g for g in said if g not in gaps]
+            mk, at = table["map"], table["at"]
+            if mk not in have | set(rec["maps"]):
+                (out / f"{mk}.json").write_text(json.dumps((maps or stormmap.bake)(at["lat"], at["lon"]), separators=(",", ":")))
+                res["docs"].append({"doc_id": mk, "file": str(out / f"{mk}.json")})
+                rec["maps"].append(mk)
+            e = entry(table, put(doc, f"part_{j}", f"s{j + 1}-" if j else ""), None if at is p or _same(at, p) else at)
             if more:
-                gaps += more.pop("gaps", [])
-                if more.pop("short", False):
-                    late.append(f"storm {j + 1}, each centre's own weather")
+                more.pop("short", None)
                 if any(x for row in more["by"].values() for x in row):
                     e["model_index"] = put(more, f"model_{j}", f"m{j + 1}-")
+            shown[j] = (_brief(table) | {"made_utc": cards.utc_text(now), "missing": lacks}, e)
+        briefs = [shown[j][0] for j in sorted(shown)]
+        rec["entries"] = [shown[j][1] for j in sorted(shown)]
         for e in rec["entries"]:
             rec["parts"] += [q for q in _ids(e) if q not in rec["parts"]]
         rec["table"], rec["more"], rec["gaps"] = briefs[0], briefs[1:], gaps
         # a centre that didn't arrive is asked for once more next hour; one that only ran out of time, every hour until it has;
         # and so is a storm some of whose weather was still an older run's
         short = any((pulled["families"].get(f) or {}).get("init_utc") != t for f, t in text.items())
+        short = short or any(": no map (" in g and "its run ends" not in g for g in gaps)          # nor is a way left without its picture until the next run
         rec["again"] = bool(late or stale) or (short and not (old and old["asked"] == text and old.get("again")))
         card = storm_card(key, p, rec["entries"], now, run)
         res["result"] = "; ".join(f"{len(t['ways'])} way{'s' * (len(t['ways']) > 1)}, storm {t['storm']['pass_utc'][:13]}Z" for t in briefs)
@@ -281,6 +315,11 @@ def bake(run: str, now: datetime, root: Path | None = None, out: Path | None = N
         (out / "deletes.json").write_text(json.dumps({"writer": run, "writes": [{"op": "delete", "collection": "scenes", "doc_id": d} for d in res["delete_ids"]]}, indent=1))
         res["deletes"] = str(out / "deletes.json")
     return res | {"record": rec}
+
+
+def _whole(brief: dict, lacks: int) -> bool:
+    """"""
+    return "made_utc" in brief and brief.get("missing", lacks) < lacks
 
 
 def _ids(e: dict) -> list[str]:

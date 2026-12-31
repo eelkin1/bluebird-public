@@ -181,7 +181,8 @@ def step(now: datetime, root: Path, get=None, reader=None, snow=None) -> list[Pa
     done = {d["id"]: d for d in graded(root)}
     todo = []
     for i, k in enumerate(storms):
-        if k[0][0] <= 0 or now < t0 + timedelta(hours=k[-1][0] + cfg()["over_h"]) or sum(M.inside(q[1], q[2]) for q in k) < 2:
+        here = [q[0] for q in k if M.inside(q[1], q[2])]        # one that has gone out to sea is over for us, however long it lives there
+        if k[0][0] <= 0 or len(here) < 2 or now < t0 + timedelta(hours=here[-1] + cfg()["over_h"]):
             continue                        # already under way when the record starts, still going, or not over this half of the country
         key = name(t0, k)
         if key not in done:

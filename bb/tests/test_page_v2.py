@@ -42,6 +42,10 @@ def _playwright() -> bool:
     return r.returncode == 0
 
 
+# A test file about something only one of the two pages has skips itself whole on the other
+ONE_PAGE = {("macwindow.test.js", "page.html"), ("storm.test.js", "page-classic.html")}
+
+
 @pytest.mark.skipif(not _playwright(), reason="node or playwright not available")
 @pytest.mark.parametrize("name", sorted(p.name for p in (APP / "tests").glob("*.test.js") if p.name != "assist.test.js"))
 @pytest.mark.parametrize("page", ["page.html", "page-classic.html"])      # the live page, and the way back
@@ -49,7 +53,7 @@ def test_page_in_browser(name, page):
     r = subprocess.run([NODE, "--test", str(APP / "tests" / name)], capture_output=True, text=True, timeout=600, cwd=APP,
                        env={**os.environ, "BB_PAGE": str(APP / page)})
     assert r.returncode == 0, r.stdout[-4000:] + r.stderr[-2000:]
-    assert "# fail 0" in r.stdout and ("# pass 0" not in r.stdout or name == "macwindow.test.js" and page == "page.html")
+    assert "# fail 0" in r.stdout and ("# pass 0" not in r.stdout or (name, page) in ONE_PAGE)
 
 
 def test_preview_build_turns_requests_off(tmp_path):

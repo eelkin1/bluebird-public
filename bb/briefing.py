@@ -283,6 +283,44 @@ def advises(rdir: Path) -> bool:
     return bool(m) and not re.match(r"(?:nothing|no need)\b", m.group(1), re.I)
 
 
+def wettest(ev: dict, cdir: Path, now: datetime) -> dict | None:
+    """{start_utc, end_utc, light}: the hours that carry the chance of rain in what is left of the window, from the newest rain record the
+    desk pulled for that point (`bb rain`, the National Blend's own 6-hour steps). None when no stretch of at most `PEAK_H` hours stands out."""
+    from bb import pushwords
+    pl, w = ev.get("place") or {}, ev.get("window") or {}
+    if pl.get("lat") is None or not (w.get("start_utc") and w.get("end_utc")):
+        return None
+    t = lambda s: cards.parse_utc(s, "time")  # noqa: E731
+    a, b = max(t(w["start_utc"]), now), t(w["end_utc"])
+    best = None
+    for f in (cdir / "data").glob("*.json"):
+        r = _read(f) or {}
+        d = r.get("data") or {}
+        if r.get("command") != "bb rain" or len(d.get("covers") or []) != 2 or t(d["covers"][0]) > a or t(d["covers"][1]) < b:
+            continue
+        try:
+            la, lo = (float(x) for x in str(d.get("place")).split(","))
+        except ValueError:
+            continue                              # a station's own record
+        if max(abs(la - float(pl["lat"])), abs(lo - float(pl["lon"]))) < 0.02 and r.get("retrieved_utc", "") > (best or {}).get("retrieved_utc", ""):
+            best = r
+    steps = [x for x in ((best or {}).get("data") or {}).get("buckets") or [] if x.get("pop") is not None and t(x["end_utc"]) > a and t(x["start_utc"]) < b]
+    top = max((x["pop"] for x in steps), default=0.0)
+    wet = [i for i, x in enumerate(steps) if x["pop"] > top / 2]
+    if len(steps) < 3 or pushwords.unlikely(top) or wet != list(range(wet[0], wet[-1] + 1)):
+        return None
+    s, e = t(steps[wet[0]]["start_utc"]), t(steps[wet[-1]]["end_utc"])
+    if e - s > timedelta(hours=PEAK_H):
+        return None
+    most = next(top_ for top_, said in config.load("column")["why"]["intensity_mm_h"] if said == "light")
+    # the wet end of the Blend's range, as an average over each step: at most the rate Bluebird calls light
+    rate = [x["qpf_m"]["90"] * 1000 / ((t(x["end_utc"]) - t(x["start_utc"])).total_seconds() / 3600) for x in steps if (x.get("qpf_m") or {}).get("90") is not None]
+    return {"start_utc": cards.utc_text(max(s, a)), "end_utc": cards.utc_text(e), "light": len(rate) == len(steps) and max(rate) <= most}
+
+
+PEAK_H = 12          # a longer spell than this isn't an hour to name
+
+
 def push_words(case_id: str, run_id: str, now: datetime, hist: list[dict], root: Path, models: bool = False) -> dict:
     """What the briefing's push says (step 4 Q2, bb.pushwords): {line, plan_id, p, lead_event, events, likely_utc, do}.
     From the team's numbers, or with `models` from the run's own baseline (the team didn't finish). A words-only
@@ -313,7 +351,8 @@ def push_words(case_id: str, run_id: str, now: datetime, hist: list[dict], root:
                            before=planpush.before(hist, pid, own, now) if own else None, official=pushofficial.standing(evs, now),
                            there=bool(plan.get("start")) and cards.parse_utc(plan["start"], "start").astimezone(planpush.TZ).date() < now.astimezone(planpush.TZ).date(),
                            briefed=not models and advises(rdir), also=["That's the forecasters' own estimate."] if his else [],
-                           likeliest=planpush.likeliest(evs, pid, screen))
+                           likeliest=planpush.likeliest(evs, pid, screen),
+                           wettest=next((wettest(e, cdir, now) for e, p in evs if p is not None and pushwords._any_rain(e)), None))
         if c is None:
             if models:
                 return {}

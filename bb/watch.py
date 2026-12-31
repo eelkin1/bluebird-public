@@ -287,6 +287,7 @@ class Sources:
     rain: Callable[[float, float, list, dict], tuple] = lambda lat, lon, wins, thr: ({}, [])      # ensemble members' rain over a storm
     tide: Callable[[float, float, datetime, datetime], dict | None] = lambda lat, lon, now, until: None    # bb.tide.reading
     town_wind: Callable[[list, dict, date], list[dict]] = lambda places, gusts, today: []       # bb.townwind.rows
+    rivers: Callable[[float, float], list[dict]] = lambda lat, lon: []      # bb.rivers.near: rivers under a flood warning around the point
     keep: object | None = None      # bb.enskeep.Keep: the last good ensemble pull, saved into the record
     last: object | None = None      # bb.lastgood.LastGood: the last good answer of the Blend and the Weather Service, saved too
     beside: Callable[[float, float, list, dict], tuple] = lambda lat, lon, wins, thr: ({}, [])
@@ -350,6 +351,14 @@ def live_sources(refresh_at: datetime | None = None, keep=None) -> Sources:
     def alerts(lat: float, lon: float) -> list[dict]:
         return nwsapi.alerts(lat, lon, s)
 
+    flooded: dict = {}
+
+    def rivers_(lat: float, lon: float) -> list[dict]:
+        from bb import rivers
+        if "doc" not in flooded:           # one list for the country, read once a run: rivers don't stop at a state line
+            flooded["doc"] = json.loads(s.get(rivers.URL, cache=False))
+        return rivers.near(flooded["doc"], lat, lon)
+
     grids: dict = {}
 
     def grid(lat: float, lon: float) -> dict:
@@ -410,7 +419,7 @@ def live_sources(refresh_at: datetime | None = None, keep=None) -> Sources:
                                     fams=dict(snowfamilies.FAMILIES, gefs=snowfamilies.GEFS_OM))
 
     return Sources(nbm, gefs, spc, alerts, heat_index, cones, wn3s, wpcs, families, split_families,
-                   scorecard=refresh_at is None, gusts=gusts, tide=tides, rain=rain, town_wind=town_wind, keep=keep, beside=beside)
+                   scorecard=refresh_at is None, gusts=gusts, tide=tides, rain=rain, town_wind=town_wind, rivers=rivers_, keep=keep, beside=beside)
 
 
 def wn3_days(series, tz: str = "America/New_York", wet_m_per_h: float | None = None) -> dict:
@@ -797,6 +806,21 @@ def _alert_flags(alerts: list[dict], pid: str, today: date, now: datetime) -> li
     return out
 
 
+def _rivers(rec: dict, pls: list[dict], src: "Sources", today: date, gaps: list[str]) -> None:
+    """rec["rivers"]"""
+    from bb import rivers
+    got = {}
+    for p in rivers.his_places(pls, today):
+        try:
+            rows = src.rivers(p["lat"], p["lon"])
+            if rows:
+                got[p["id"]] = rows
+        except Exception as e:  # noqa: BLE001 - a warnings list that didn't come in: no card may call it clear (bb.lastgood.blind)
+            gaps.append(f"nws alerts rivers {p['id']}: {type(e).__name__}"[:160])
+    if got:
+        rec["rivers"] = got
+
+
 def _tides(cards_: list[dict], pls: list[dict], src: "Sources", now: datetime, gaps: list[str]) -> None:
     """Each coastal flooding card gets the nearest tide gauge's highest water ahead (bb.tide). No gauge, or no answer: the
     card still names the product."""
@@ -1112,6 +1136,7 @@ def screen(now: datetime, run: str, src: Sources, root: Path | None = None,
            "wn3": wn3_shown, "wpc_shown": wpc_shown, "trip_days": trip_days(pls, odds, dates, ens),
            "blend_days": blend, "nws_gusts": gusts, **({"airport_wind": airport_wind} if airport_wind else {}), **({"town_wind": town_wind} if town_wind else {}), **({"station_wires": station_wires} if station_wires else {})}
     rec["cards"] = cards_from(rec, prev)
+    _rivers(rec, pls, src, today, gaps)
     _tides(rec["cards"], pls, src, now, gaps)
     _rain_more(rec["cards"], odds)
     rain_storms(rec["cards"], pls, src, gaps, today)

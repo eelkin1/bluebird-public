@@ -82,9 +82,9 @@ function lsStormFill() {
   E.ways.style.setProperty("--n", W.length);
   const M = lsStormModels(D); E.models = M.length > 1 ? h("div.st-models", { role: "group", "aria-label": "Which model" }, ...M.map((m, i) => h("button", { type: "button", onclick: () => lsStormModel(i) }, h("b", m ? ST_MODEL[m.model] : `All ${M.length - 1}`), h("small", m ? lsStormSays(D, m) : "Blended")))) : null;
   const F = D.early ? null : D.far, was = D.was && ["", "One way", "Two ways", "Three ways", "Four ways"][W.length] + " now. There " + (D.was === 1 ? "was one" : "were " + ["", "", "two", "three", "four"][D.was]) + " in the update before.", far = F && (F.pct ? `In about ${F.pct}% of runs it never comes near.` : `It never comes near in ${F.runs === 1 ? "one run" : F.runs + " runs"}.`);
-  E.far = far || was ? h("p.st-far", [far, was].filter(Boolean).join(" ")) : null; E.h1 = h("h1"); E.sub = h("p.st-sub"); E.sum = h("div.st-sum"); E.team = h("button.st-team", { type: "button", "aria-haspopup": "dialog", hidden: "", onclick: lsStormTeamSheet }); E.when = h("strong"); E.note = h("span"); E.go = h("button.st-go", { type: "button", onclick: lsStormPlay });
+  E.far = far || was ? h("p.st-far", [far, was].filter(Boolean).join(" ")) : null; E.h1 = h("h1"); E.sub = h("p.st-sub"); E.sum = h("div.st-sum"); E.wait = h("p.st-wait", { role: "status", hidden: "" }); E.team = h("button.st-team", { type: "button", "aria-haspopup": "dialog", hidden: "", onclick: lsStormTeamSheet }); E.when = h("strong"); E.note = h("span"); E.go = h("button.st-go", { type: "button", onclick: lsStormPlay });
   E.tl = h("div.st-tl", { role: "slider", tabindex: "0", "aria-label": "Time", "aria-valuemin": "0", "aria-valuemax": String(Math.round(ST.to - ST.from)) });
-  sheet.replaceChildren(...(E.models ? [E.models] : []), ...(W.length > 1 ? [E.ways] : []), ...(E.far ? [E.far] : []), E.h1, E.sub, E.sum, E.team, ...lsStormTrend(), h("div.st-time", h("div.st-head", E.when, E.note), E.go, E.tl), creditLine());
+  sheet.replaceChildren(...(E.models ? [E.models] : []), ...(W.length > 1 ? [E.ways] : []), ...(E.far ? [E.far] : []), E.h1, E.sub, E.sum, E.wait, E.team, ...lsStormTrend(), h("div.st-time", h("div.st-head", E.when, E.note), E.go, E.tl), creditLine());
   const seek = (e) => { const r = E.tl.getBoundingClientRect(); lsStormSeek(ST.from + lsClamp((e.clientX - r.left) / r.width, 0, 1) * (ST.to - ST.from)); }; let held = false;
   E.tl.addEventListener("pointerdown", (e) => { held = true; try { E.tl.setPointerCapture(e.pointerId); } catch (x) { /* a test's pointer */ } seek(e); }); E.tl.addEventListener("pointermove", (e) => { if (held) seek(e); });
   for (const k of ["pointerup", "pointercancel"]) E.tl.addEventListener(k, () => { held = false; });
@@ -116,9 +116,15 @@ function lsStormModel(i) {
   if (m) { const n = D.ways.map((w) => obj(obj(w.by)[m.model]).runs || 0); ST.way = n.reduce((a, x, k) => (x > n[a] ? k : a), 0); lsStormMore(); }
   lsStormSay();
 }
+function lsStormBare() {
+  const v = ST.ready && ST.world && ST.ready.views[lsStormView()]; if (!v || !v.mid) return "";
+  if (v.wx) return ST.v.h > v.wx.to ? "This run ends here, so the map has no rain after it." : "";
+  return ST.more === "asked" ? "Getting this model's rain for the map…" : "This map's rain isn't in yet. That doesn't mean it's dry.";
+}
+function lsStormWait() { const e = ST.el.wait, said = e ? lsStormBare() : ""; if (e && e.textContent !== said) { e.textContent = said; e.hidden = !said; } }
 function lsStormMore() {
   const p = ST.p, doc = ST.doc, turn = ST.turn; if (ST.more || !ST.world || !obj(p.model_index).parts) return; ST.more = "asked";
-  loadScene(p.model_index).then((q) => { if (ST.doc !== doc || ST.turn !== turn) return; window.BBStorm.weather(ST.ready, q, performance.now()); lsStormWake(true); }).catch(() => { if (ST.doc === doc) ST.more = null; });
+  loadScene(p.model_index).then((q) => { if (ST.doc !== doc || ST.turn !== turn) return; window.BBStorm.weather(ST.ready, q, performance.now()); ST.more = "in"; lsStormWait(); lsStormWake(true); }).catch(() => { if (ST.doc === doc) { ST.more = null; lsStormWait(); } });
 }
 /** The words and numbers of the way on show. */
 function lsStormSay() {
@@ -135,7 +141,7 @@ function lsStormSay() {
   E.sum.replaceChildren(...[q.rain ? cell(lsStormIn(q.rain.p50) + " in", `rain, ${lsStormIn(q.rain.p10)} to ${lsStormIn(q.rain.p90)}`, "kr") : null, q.gust ? cell(5 * Math.round(q.gust.p50 / 0.44704 / 5) + " mph", "top gust") : null, q.snow && !D.early ? cell(Math.round(q.snow.share * 100) + "%", "chance of 1 in snow", "ks") : null].filter(Boolean));
   if (!E.sum.childNodes.length) E.sum.append(h("div", few ? `Too few ${who} runs to say what it would bring.` : "This way's rain and wind haven't come in yet."));
   E.note.textContent = q.six ? "Rain every 6 hours" : "";
-  lsStormKey(); lsStormTeamRow();
+  lsStormWait(); lsStormKey(); lsStormTeamRow();
   E.go.replaceChildren(icon(ST.play ? "stop" : "play", 20)); E.go.setAttribute("aria-label", ST.play ? "Stop" : "Play"); lsStormWake(true);
 }
 /** The key on the map: what the cone is and how many runs keep to it. A tap shows each run as a dot. */
@@ -190,7 +196,7 @@ function lsStormChart() {
 function lsStormTime() {
   const D = ST.doc, c = ST.chart, v = ST.v; if (!c) return; const H = c.heres || (c.heres = lsStormHeres()); c.head.setAttribute("transform", `translate(${c.X(v.h).toFixed(2)})`);
   c.bars.forEach(([hi, md], i) => { let m = 0, p = 0; v.view.forEach((k, j) => { const r = k && arr(obj(H[j]).six)[i]; if (r) { m += k * r[1]; p += k * r[2]; } }); for (const [e, x] of [[md, m], [hi, p]]) { e.setAttribute("y", c.Y(x)); e.setAttribute("height", Math.max(0, c.Y(0) - c.Y(x))); } });
-  const t = Date.parse(D.start_utc) + Math.round(v.h) * HOUR, said = lsWeekday(lsYmd(t, D.tz)) + ", " + lsShortTime(t, D.tz); if (said !== c.said) { c.said = said; ST.el.when.textContent = said; ST.el.tl.setAttribute("aria-valuenow", String(Math.round(v.h - ST.from))); ST.el.tl.setAttribute("aria-valuetext", said); }
+  const t = Date.parse(D.start_utc) + Math.round(v.h) * HOUR, said = lsWeekday(lsYmd(t, D.tz)) + ", " + lsShortTime(t, D.tz); if (said !== c.said) { c.said = said; lsStormWait(); ST.el.when.textContent = said; ST.el.tl.setAttribute("aria-valuenow", String(Math.round(v.h - ST.from))); ST.el.tl.setAttribute("aria-valuetext", said); }
 }
 
 function lsStormMount(host) {

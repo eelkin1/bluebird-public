@@ -118,10 +118,10 @@ def test_a_centre_that_is_split_is_said_to_be():
 
 def test_only_the_weather_the_page_does_not_have_is_drawn(monkeypatch):
     asked = []
-    monkeypatch.setattr(stormfields, "_drawer", lambda table, get: ({"steps": [], "gaps": []}, lambda mid, name: asked.append(tuple(mid)) or {"p": ""}))
+    monkeypatch.setattr(stormfields, "_drawer", lambda table, get: ({"steps": [], "gaps": []}, lambda mid, name: asked.append(tuple(mid)) or {"p": ""}, lambda fam: True))
     by = lambda n, m: {"runs": n, "middle": m}                                                       # noqa: E731
     d = {"ways": [{"name": "a", "middle": ["ecmwf", "pf01"], "by": {"ecmwf": by(20, ["ecmwf", "pf01"]), "gefs": by(2, ["gefs", "gep01"]), "geps": by(9, ["geps", "gep07"])}},
                   {"name": "b", "away": True, "by": {"ecmwf": {"runs": 6}, "gefs": {"runs": 9}, "geps": {"runs": 1}}}]}
     got = stormfields.models(d)
-    assert asked == [("geps", "gep07")] and got["by"]["geps"] == [{"p": ""}, None] and got["by"]["ecmwf"] == [None, None]
-    assert stormfields.models(d, left=lambda: False)["short"] is True
+    assert asked == [("geps", "gep07"), ("gefs", "gep01")] and got["by"]["geps"] == got["by"]["gefs"] == [{"p": ""}, None] and got["by"]["ecmwf"] == [None, None]
+    assert stormfields.models(d, left=lambda fam: False)["short"] is True
