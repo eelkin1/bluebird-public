@@ -276,11 +276,15 @@ NOW_OR_WHY = re.compile(r"\b(?:right now|currently|at the moment)\b|^\W*(?:why|w
 HOW_MANY = re.compile(r"\bhow (?:many (?:days|nights|mornings|times)|often|cold|warm|hot|mild)\b|\bnumber of (?:days|nights|mornings)\b|\bshaping up\b", re.I)
 
 
-def advises(rdir: Path) -> bool:
+def advises(rdir: Path) -> bool | str:
     """"""
+    from bb import pushwords
     md = rdir / "briefing.md"
-    m = re.search(r"\*\*What to do[:.]?\*\*[:.]?[ \t]*(\S.*)", md.read_text()) if md.is_file() else None
-    return bool(m) and not re.match(r"(?:nothing|no need)\b", m.group(1), re.I)
+    m = re.search(r"\*\*What to do[:.]?\*\*[:.]?[ \t]*(\S.*)((?:\n+[-*] .*)*)", md.read_text()) if md.is_file() else None
+    if not m:
+        return False
+    named = pushwords.watch_for(re.findall(r"^[-*] \*\*(.+?)\*\*", m.group(2), re.M))
+    return named or not re.match(r"(?:nothing|no need)\b", m.group(1), re.I)
 
 
 def wettest(ev: dict, cdir: Path, now: datetime) -> dict | None:
@@ -362,7 +366,8 @@ def push_words(case_id: str, run_id: str, now: datetime, hist: list[dict], root:
         elif not models and not pid and not own_odds and HOW_MANY.search(q.get("question") or "") and (said := opening(rdir)):
             c = c | {"line": said["line"], "do": "", "said": []}
         elif not models and not pid and NOW_OR_WHY.search(q.get("question") or "") and (said := opening(rdir, 2)):
-            tail = pushwords.IN_BRIEFING if advises(rdir) else ""
+            told = advises(rdir)
+            tail = told if isinstance(told, str) else pushwords.IN_BRIEFING if told else ""
             c = c | {"line": pushwords.fit([said["line"]], [tail]), "do": "", "said": []}
         lead = own or evs[c["lead"]][0]
         return {"line": c["line"], "do": c["do"], "plan_id": pid if own else None, "p": next(p for e, p in evs if e is lead), "likely_utc": begins,

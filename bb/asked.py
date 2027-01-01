@@ -133,6 +133,15 @@ def rank(evs: list[dict], rec: dict | None) -> list[dict]:
     return [dict(ev, id=f"E{i + 1}") for i, ev in enumerate(out)]
 
 
+def wanted_first(ranked: list[dict], evs: list[dict], want: dict | None) -> list[dict]:
+    """"""
+    from bb import planpush
+    mine = {planpush.GROUP_VAR[g][0] for g in (want or {}).get("groups") or [] if g in planpush.GROUP_VAR}
+    lead = [e for e in evs if e["variable"] in mine]
+    out = lead + [e for e in ranked if e["variable"] not in mine]
+    return [dict(ev, id=f"E{i + 1}") for i, ev in enumerate(out)]
+
+
 def _here(ev: dict, rec: dict) -> tuple[set, str, str]:
     """(the watch's places at the event, its first and last local day)."""
     from zoneinfo import ZoneInfo

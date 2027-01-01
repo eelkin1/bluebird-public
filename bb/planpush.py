@@ -151,6 +151,26 @@ def covered(hist: list[dict], now: datetime, root: Path) -> set[str]:
     return out
 
 
+def briefed_here(place: dict, hist: list[dict], now: datetime, root: Path) -> bool:
+    """"""
+    from bb import answers
+    today = now.astimezone(TZ).date()
+    if place.get("lat") is None or str(place.get("to_date") or place.get("from")) != today.isoformat():
+        return False
+    km = float(config.load("near")["same_town_km"])
+    for h in today_pushes(hist, now):
+        if h.get("kind") != "briefing_ready" or not h.get("case"):
+            continue
+        try:
+            q = json.loads((root / "cases" / str(h["case"]) / "question.json").read_text())
+            if q.get("plan_id") and any(answers._km(place["lat"], place["lon"], e["place"]["lat"], e["place"]["lon"]) <= km
+                                        and _t(e["window"]["start_utc"]).astimezone(TZ).date() == today for e in q["events"]):
+                return True
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return False
+
+
 def plan_told(hist: list[dict], plan_id: str) -> list[dict]:
     """Pushes that gave this plan's own number, oldest first."""
     return sorted((h for h in hist if h.get("plan_id") == plan_id and h.get("status") in SENT and h.get("p") is not None
@@ -355,7 +375,7 @@ def plan_line(place: dict, rec: dict, hist: list[dict], now: datetime, riders: l
     rode = [r for r in riders if r["group"] == "snow" or _rode(r, rec, now, line)
             or (r["group"] == "snow_major" and "4 inches or more" in line)]
     return {"line": line, "p": evs[0][1], "lead_event": event_note(*evs[0]), "likely_utc": starts(row),
-            "inch_utc": (inch(row, now) or {}).get("likely_utc"), "events": [event_note(*evs[i]) for i in c["said"] if i < len(evs)] + [event_note(card_event(r, rec), r.get("p_max")) for r in rode],
+            "news": bool(c["act"] or out), "inch_utc": (inch(row, now) or {}).get("likely_utc"), "events": [event_note(*evs[i]) for i in c["said"] if i < len(evs)] + [event_note(card_event(r, rec), r.get("p_max")) for r in rode],
             "rode": [r["id"] for r in rode]}
 
 
@@ -421,7 +441,7 @@ def _general_line(place: dict, rec: dict, hist: list[dict], now: datetime, rider
     told = {(n["variable"], n["value"]) for n in notes}
     rode = [r for r in riders if _rode(r, rec, now, c["line"]) or (GROUP_VAR.get(r["group"], ("",))[0], group_line(r["group"])) in told]
     return {"line": c["line"], "p": lead[1], "lead_event": event_note(*lead), "likely_utc": None, "inch_utc": None,
-            "events": notes + [event_note(card_event(r, rec), r.get("p_max")) for r in rode if r in also], "rode": [r["id"] for r in rode]}
+            "news": bool(c["act"] or out), "events": notes + [event_note(card_event(r, rec), r.get("p_max")) for r in rode if r in also], "rode": [r["id"] for r in rode]}
 
 
 def morning(rec: dict, hist: list[dict], now: datetime, root: Path, heads: list[dict] = ()) -> list[dict]:
@@ -434,8 +454,11 @@ def morning(rec: dict, hist: list[dict], now: datetime, root: Path, heads: list[
     for p in active_plans(rec, now):
         if p["id"] in done or desk_working(p["id"], now, root):
             continue
-        c = plan_line(p, rec, hist, now, [h for h in heads if h["place"] == p["id"] and in_plan(h, rec)],
+        mine = [h for h in heads if h["place"] == p["id"] and in_plan(h, rec)]
+        c = plan_line(p, rec, hist, now, mine,
                       snowy=p["id"] not in reg or wants.wants_snow(reg[p["id"]], now))
+        if c and not c.pop("news") and not mine and briefed_here(p, hist, now, root):
+            continue
         if c:
             out.append({"kind": "trip_daily", "case": f"trip-{p['id']}", "plan_id": p["id"],
                         "group": "snow" if c["p"] is not None and c["p"] >= 0.5 and c["lead_event"]["variable"] == SNOW else "trip",      # the storm reserve

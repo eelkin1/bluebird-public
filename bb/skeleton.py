@@ -489,6 +489,15 @@ def _failure(rdir: Path) -> dict | None:
     return {"slot": ask + ("; code names the first sign after it" if x.get("line") else "; name the first thing he would notice, in words"), "sign": bool(x.get("line"))}
 
 
+def _flood(rdir: Path) -> str | None:
+    """'major flooding on the Example River' from the run's ground.md (bb.ground.WORST; read as text, so this K-ville-path module imports nothing new)."""
+    try:
+        m = re.search(r"^\*\*The worst the Weather Service says[^*]*\*\* ([^.<>{}|\d]+)\.", (rdir / "ground.md").read_text(), re.M)
+    except (OSError, ValueError):
+        return None
+    return m.group(1) if m else None
+
+
 def build(case_id: str, run_id: str, wn3_ref: str | None = None, partial_gaps: list[str] | tuple = (),
           words_only: bool = False, official_ref: str | None = None,
           now: datetime | None = None) -> tuple[str, list[str]]:
@@ -549,6 +558,9 @@ def build(case_id: str, run_id: str, wn3_ref: str | None = None, partial_gaps: l
               "plainly, in words; ")
            + "why in two to four plain sentences; " + ("" if fail else "what would change it and when (his time zone too); ")
            + "what to do only if a plan of his depends on it")
+    flood = _flood(rdir)
+    if flood:
+        top += f"; if flooded roads or rivers come up, how bad the Weather Service expects it, in its own word ({flood})"
     if partial_gaps:
         top += "; one plain sentence on missing data only if it matters to the answer (" + \
                "; ".join(partial_gaps)[:200] + ")"

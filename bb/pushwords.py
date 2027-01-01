@@ -54,6 +54,23 @@ def when(start_utc: str, end_utc: str, now: datetime, tz: str = ET) -> str:
     return f"{s:%a} {s.day} to {day(e.date())}" if s.month == e.month else f"{day(s.date())} to {day(e.date())}"
 
 
+def part_of_today(start_utc: str, end_utc: str, now: datetime, tz: str = ET) -> str | None:
+    """'this evening' for a question about a few hours of today"""
+    z = ZoneInfo(tz)
+    s, e = _parse(start_utc).astimezone(z), (_parse(end_utc) - timedelta(minutes=1)).astimezone(z)
+    if s.date() != now.astimezone(z).date() or _parse(end_utc) - _parse(start_utc) > timedelta(hours=PART_H):
+        return None
+    if s.hour >= 17:
+        return "this evening" if e.date() == s.date() else "tonight"
+    if e.date() != s.date():
+        return None
+    parts = [w for w, a, b in (("morning", 0, 12), ("afternoon", 12, 17), ("evening", 17, 24)) if s.hour < b and e.hour >= a]
+    return "this " + " and ".join(parts) if len(parts) < 3 else None
+
+
+PART_H = 9           # a longer question than this is about the day
+
+
 def clock(utc: str, tz: str = ET) -> str:
     t = _parse(utc).astimezone(ZoneInfo(tz))
     return f"{t:%a} about {t.strftime('%I').lstrip('0')} {t.strftime('%p').lower()}"
@@ -113,10 +130,11 @@ def _same_ask(a: dict, b: dict) -> bool:
 def call(events: list[tuple[dict, float | None]], now: datetime, plan_type: str | None = None,
          starts_utc: str | None = None, before: dict | None = None, also: list[str] = (),
          prefix: str = "", fallen: dict | None = None, official: list[dict] | None = (), there: bool = False,
-         briefed: bool = False, likeliest: dict[int, date] | None = None,
+         briefed: bool | str = False, likeliest: dict[int, date] | None = None,
          wettest: dict | None = None) -> dict | None:
     """The call for one question's events"""
     # snow that is already down (JC-S3-26): the number stays the whole stay's, the action is about what is still ahead
+    pointer = briefed if isinstance(briefed, str) else IN_BRIEFING
     down = inch_down(fallen)
     left = [(e, fallen["ahead"][_snow_group(e)] if down and x is not None and _snow_group(e) else x) for e, x in events]
     a = skeleton.advice(left, plan_type)
@@ -130,9 +148,9 @@ def call(events: list[tuple[dict, float | None]], now: datetime, plan_type: str 
                                    and not unlikely(x)), key=lambda i: (-events[i][1], i))[:1]
         if worse:
             own = skeleton.advice([left[worse[0]]], plan_type) or {}
-            a = {**a, "lead": worse[0], "over": [i for i in a["over"] if i != a["lead"]]} | ({"do": own["do"]} if own.get("act") else {"do": IN_BRIEFING, "act": False} if briefed else {"act": False})
+            a = {**a, "lead": worse[0], "over": [i for i in a["over"] if i != a["lead"]]} | ({"do": own["do"]} if own.get("act") else {"do": pointer, "act": False} if briefed else {"act": False})
     if briefed and (not a["act"] or _any_rain(events[a["lead"]][0])) and a["do"]:      # an umbrella is never the briefing's advice
-        a = {**a, "do": IN_BRIEFING, "act": False}
+        a = {**a, "do": pointer, "act": False}
     top = a["lead"]
     if there and a["do"].startswith("Pack "):
         a = {**a, "do": skeleton.advice([left[top]], None)["do"]}
@@ -145,7 +163,10 @@ def call(events: list[tuple[dict, float | None]], now: datetime, plan_type: str 
     name = place((ev.get("place") or {}).get("name"))
     def days(e: dict) -> str:
         x = e.get("window") or {}
-        return when(x["start_utc"], x["end_utc"], now, x.get("tz") or ET) if x.get("start_utc") and x.get("end_utc") else ""
+        if not (x.get("start_utc") and x.get("end_utc")):
+            return ""
+        z = x.get("tz") or ET
+        return part_of_today(x["start_utc"], x["end_utc"], now, z) or when(x["start_utc"], x["end_utc"], now, z)
     span = days(ev)
     if (peak := (likeliest or {}).get(first)) and day(peak) not in span and span not in ("", "today"):
         span += f", most likely {'today' if peak == now.astimezone(ZoneInfo(tz)).date() else day(peak) if peak - now.astimezone(ZoneInfo(tz)).date() > timedelta(days=6) else f'{peak:%a}'}"
@@ -161,7 +182,7 @@ def call(events: list[tuple[dict, float | None]], now: datetime, plan_type: str 
         began = _parse(w["start_utc"]).astimezone(ZoneInfo(tz)).date()
         if began < now.astimezone(ZoneInfo(tz)).date():
             span = f"since {day(began)}"
-    head = (f"{name}: {said}" if name else _cap(said)) + (f", {span}" if span and span != "today" else " today" if span else "")
+    head = (f"{name}: {said}" if name else _cap(said)) + (f" {span}" if span.startswith(("today", "this ", "tonight")) else f", {span}" if span else "")
     if apart:
         head = (f"{name}: {said}" if name else _cap(said)) + f" {days(events[top][0])}"
     head += ". It looks light." if hours and hours.get("light") else "."
@@ -214,6 +235,15 @@ def his_question(ev: dict) -> dict | None:
 
 
 IN_BRIEFING = "What to do is in the briefing."
+# ...but what to look out for can be named, in code's own words, from the label each piece of advice carries there
+LOOK_OUT = ((r"\b(?:ice|icy|slick|refreez\w*)\b", "icy spots"), (r"\bflood\w*", "flooded roads"), (r"\bsnow\w*", "snowy roads"), (r"\b(?:wind\w*|gusts?)\b", "strong wind"),
+            (r"\bfog\w*", "fog"), (r"\b(?:thunder\w*|lightning)\b", "thunderstorms"), (r"\bpower\b", "power cuts"), (r"\bheat\b", "heat"))
+
+
+def watch_for(labels: list[str]) -> str | None:
+    """'Watch for icy spots and flooded roads; what to do is in the briefing.' from the briefing's own labels ("Ice:", "Flooding:")."""
+    got = list(dict.fromkeys(say for x in labels for rx, say in LOOK_OUT if re.search(rx, x, re.I)))[:3]
+    return f"Watch for {', '.join(got[:-1]) + ' and ' + got[-1] if len(got) > 1 else got[0]}; what to do is in the briefing." if got else None
 
 INCH_DOWN = "The models think an inch has already fallen."
 

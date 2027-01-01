@@ -82,7 +82,7 @@ def _get(url: str) -> dict:   # pragma: no cover - network
 
 def gather(q: dict, now: datetime, get=None) -> dict:
     """{alerts: [...], rivers: [...], reports: [...], gaps: [...]}, times in UTC."""
-    from bb import nwsapi
+    from bb import nwsapi, rivers
     get, c = get or _get, cfg()
     out: dict = {"alerts": [], "rivers": [], "reports": [], "gaps": []}
     routes = legs(q)
@@ -109,7 +109,7 @@ def gather(q: dict, now: datetime, get=None) -> dict:
                 if not re.search(r"\bRiver|\bBrook|\bCreek|\bStream", body.split("* WHAT")[0]):
                     continue                       # a county-wide flood warning: it is in the list above already
                 out["rivers"].append({"km": round(d), "ends": p.get("ends") or p.get("expires"), "sent": p.get("sent"),
-                                      "text": river_words(body, int(c["text_chars"]))})
+                                      "river": rivers.name(body), "level": rivers.level(body), "text": river_words(body, int(c["text_chars"]))})
     except Exception as e:  # noqa: BLE001
         out["gaps"].append(f"river flood warnings: {type(e).__name__}")
     try:
@@ -158,6 +158,18 @@ def last_reading(q: dict, now: datetime, root: Path | None = None) -> dict | Non
     return None
 
 
+WORST = "**The worst the Weather Service says is happening or forecast:**"       # bb.skeleton reads this line
+
+
+def worst(rows: list[dict]) -> str | None:
+    """'major flooding on the Example River' (at most two rivers), when any warning says major, else moderate; None for less."""
+    for lvl in ("major", "moderate"):
+        names = list(dict.fromkeys(r["river"] for r in rows if r.get("level") == lvl and r.get("river")))[:2]
+        if names:
+            return f"{lvl} flooding on the {' and the '.join(names)}"
+    return None
+
+
 def text(got: dict, now: datetime, tz: str = "America/New_York") -> str:
     z = ZoneInfo(tz)
 
@@ -181,6 +193,9 @@ def text(got: dict, now: datetime, tz: str = "America/New_York") -> str:
     L += [f"- {r['what']}, {r['place']}, {at(r['at_utc'])}, about {r['km']} km from the route or place: {r['text'] or 'no details'}"
           for r in got["reports"]] or none("storm reports", "None nearby in this period.")
     L += ["", "## Rivers with a flood warning", ""]
+    bad = worst(got["rivers"])
+    if bad:
+        L += [f"{WORST} {bad}. When you mention flooding, say this, in the Weather Service's own word.", ""]
     L += [f"- About {r['km']} km away, until {at(r['ends'])}, issued {at(r['sent'])}: {r['text']}" for r in got["rivers"]] or none("river", "None nearby.")
     if got["gaps"]:
         L += ["", "## Didn't answer", ""] + [f"- {g}" for g in got["gaps"]]

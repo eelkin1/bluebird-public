@@ -347,7 +347,7 @@ def pick(now: datetime, root: Path | None = None) -> dict | None:
         framed, plan_id, plan_type = plan_events(p, now, cold), p["id"], p.get("type")
         q0, book0, evs0 = framed
         if not wants.wants_snow(p, now):
-            evs0 = asked.rank(evs0, _screen(root))
+            evs0 = asked.wanted_first(asked.rank(evs0, _screen(root)), evs0, p.get("want"))
             framed = (q0, book0, evs0)
         if len(evs0) < 4:
             try:
