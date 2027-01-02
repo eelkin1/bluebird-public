@@ -309,13 +309,17 @@ def ledger_rows(lines: list[dict], cases: Path) -> list[dict]:
 def _place_at(key: str | None) -> tuple[float, float] | None:
     if not key:
         return None
-    m = re.fullmatch(r"tp-\d{8}-(\d{4})n(\d{4,5})w", key)          # a plan's own point is in its id
+    m = re.fullmatch(r"(?:tp|dr|tr)-\d{8}-(\d{4})n(\d{4,5})w", key)          # a plan's own point is in its id
     if m:
         return int(m.group(1)) / 100, -int(m.group(2)) / 100
     p = config.load("places")["places"].get(key)
     if not p:                    # the daily skill questions' airports are scored too, and only their own list has them all
         p = next((q for q in config.load("skillq")["fixed"]["places"] if f"k{q['asos'].lower()}" == key), None)
-    return (p["lat"], p["lon"]) if p else None
+    if not p:                    # the far end of a drive, flight or train has the plan's id with "-to" (bb.plans)
+        from bb import plans
+        plan = plans.read_registry(config.ROOT).get(key.removesuffix("-to")) or {}
+        p = plan.get("to") if key.endswith("-to") else plan.get("place")
+    return (p["lat"], p["lon"]) if p and p.get("lat") is not None else None
 
 
 def amount_rows(root: Path) -> list[dict]:

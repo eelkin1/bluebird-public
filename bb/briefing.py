@@ -351,8 +351,9 @@ def push_words(case_id: str, run_id: str, now: datetime, hist: list[dict], root:
         begins, when = planpush.starts(row), planpush.inch(row, now)
         screen = planpush.newest(now, root, carry_h=12) if pid else None
         evs = [(planpush.rain_only(e, pid, screen), p) if e is not own else (e, p) for e, p in evs]
+        official = pushofficial.standing(evs, now)
         c = pushwords.call(evs, now, kind, starts_utc=begins, fallen=when,
-                           before=planpush.before(hist, pid, own, now) if own else None, official=pushofficial.standing(evs, now),
+                           before=planpush.before(hist, pid, own, now) if own else None, official=official,
                            there=bool(plan.get("start")) and cards.parse_utc(plan["start"], "start").astimezone(planpush.TZ).date() < now.astimezone(planpush.TZ).date(),
                            briefed=not models and advises(rdir), also=["That's the forecasters' own estimate."] if his else [],
                            likeliest=planpush.likeliest(evs, pid, screen),
@@ -369,6 +370,10 @@ def push_words(case_id: str, run_id: str, now: datetime, hist: list[dict], root:
             told = advises(rdir)
             tail = told if isinstance(told, str) else pushwords.IN_BRIEFING if told else ""
             c = c | {"line": pushwords.fit([said["line"]], [tail]), "do": "", "said": []}
+        elif not models and pid and not his and official == []:
+            calm = pushwords.quiet(c, evs, opening(rdir).get("line"), [(x or {}).get("name") for x in (plan.get("place"), plan.get("to"), plan, *(e.get("place") for e, _ in evs))], now)
+            # the trip's own snow chance is what tomorrow's push is compared with, so it is always said
+            c = calm if not own or next(i for i, (e, _) in enumerate(evs) if e is own) in calm["said"] else c
         lead = own or evs[c["lead"]][0]
         return {"line": c["line"], "do": c["do"], "plan_id": pid if own else None, "p": next(p for e, p in evs if e is lead), "likely_utc": begins,
                 "inch_utc": (when or {}).get("likely_utc"),

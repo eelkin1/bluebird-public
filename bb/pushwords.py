@@ -248,6 +248,46 @@ def watch_for(labels: list[str]) -> str | None:
 INCH_DOWN = "The models think an inch has already fallen."
 
 
+_HOUR = r"\d{1,2}(?::\d\d)?\s*(?:am|pm)(?:\s+ET)?"
+_LEG = r"(?:take-?off|departure|flight|landing|arrival|drive|trip|train)"
+OWN_HOUR = (re.compile(rf"(\b(?:your|the)\s+){_HOUR}\s+(?={_LEG}\b)", re.I), re.compile(rf"(\b{_LEG})\s+(?:at|around)\s+(?:about\s+)?{_HOUR}", re.I))
+# What still can't go on a lock screen or doubles the chance: a clock time, a flight's number, a percentage
+NOT_ON_LOCK = re.compile(r"\d\s*(?:am|pm|a\.m|p\.m)\b|\d:\d\d|\b(?:noon|midnight|o'clock)\b|\d{3}|\bflight\s+\w*\d|%", re.I)
+PLAIN_NAMES = set("Monday Tuesday Wednesday Thursday Friday Saturday Sunday January February March April May June July August September "
+                  "October November December Christmas I".split())
+
+
+def lock_safe(sentence: str, places: list[str]) -> str | None:
+    """A briefing's sentence about a plan as a lock screen may show it"""
+    s = OWN_HOUR[1].sub(r"\1", OWN_HOUR[0].sub(r"\1", sentence or ""))
+    known = PLAIN_NAMES | set(re.findall(r"[A-Z][a-z]+", " ".join(x for x in places if x)))
+    names = re.findall(r"(?<![.!?:] )(?<!^)\b[A-Z]\w*", s) + [w for w in re.findall(r"^[A-Z]\w*(?='s\b)", s)]
+    return None if not s or s.endswith("…") or NOT_ON_LOCK.search(s) or any(n not in known for n in names) else s
+
+
+def nothing_rough(c: dict, events: list[tuple[dict, float | None]]) -> bool:
+    """"""
+    return not c["act"] and not any(e.get("asked") for e, _ in events) \
+        and all(p is None or render.word(render.display_pct(p)) in ("almost no chance", "very unlikely") for _, p in events)
+
+
+def quiet(c: dict, events: list[tuple[dict, float | None]], opening: str | None, places: list[str], now: datetime) -> dict:
+    """The call for a plan with nothing rough in it"""
+    said = lock_safe(opening, places)
+    if not said or not nothing_rough(c, events):
+        return c
+    i = max((i for i, (_, p) in enumerate(events) if p is not None), key=lambda i: (render.display_pct(events[i][1]), i == c["lead"], -i))
+    ev, p = events[i]
+    w, name = ev.get("window") or {}, place((ev.get("place") or {}).get("name"))
+    z = ZoneInfo(w.get("tz") or ET)
+    far = bool(w.get("start_utc") and w.get("end_utc")) and _parse(w["start_utc"]).astimezone(z).date() - now.astimezone(z).date() > timedelta(days=6)
+    tag = [name] if name and name.split()[0] not in said else []
+    tag += [when(w["start_utc"], w["end_utc"], now, z.key)] if far else []         # "Tuesday" alone is the coming one
+    odds = _cap(chance(phrase(ev), p)) + "."
+    line = fit([f"{', '.join(tag)}: {said}" if tag else said, c["do"]], [odds])
+    return c if len(line) > int(cfg()["max_chars"]) else c | {"line": line, "lead": i, "p": p, "said": [i] if line.endswith(odds) else []}
+
+
 def inch_down(fallen: dict | None) -> bool:
     """Enough members (dots.inch_pooled `fallen`) already have their inch to say so."""
     least = float(config.load("tripwires")["watch"]["push"]["fallen_min_p"])
